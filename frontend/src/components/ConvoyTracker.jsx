@@ -5,7 +5,6 @@ import { submitTelemetry, getConvoyLocations } from '../api/telemetry';
 import {
   calculateHaversineDistance,
   DEFAULT_CONVOY_LAG_THRESHOLD_KM,
-  calculateConvoyCentroid,
   getMemberLocationStatus,
   buildBroadcastTelemetryPayload,
   getValidConvoyVehicles,
@@ -19,6 +18,7 @@ import {
   createSimulationSessionId,
   SIMULATED_CAR_IDS,
 } from '../utils/convoySimulator';
+import ConvoyMap from './ConvoyMap';
 import '../styles/convoy.css';
 
 // Helper to render accessible status pill for convoy member cards
@@ -496,14 +496,14 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
     return members;
   }, [isSimulating, simulatedMembers, members]);
 
-  // Centroid & Lag Calculations across visible vehicles
-  const { leader, validVehicles, laggingMembers, centroid } = useMemo(() => {
+  // Lag calculations use only fresh or stale positions.
+  const { leader, laggingMembers } = useMemo(() => {
     // Limit validVehicles strictly to members with valid coordinates and 'fresh' or 'stale' status
     // Drops 'unavailable' (>300s expired) and 'hidden' (ghost) members from radar, centroid, and lag alerts
     const valid = getValidConvoyVehicles(displayedMembers, clock);
 
     if (valid.length === 0) {
-      return { leader: null, validVehicles: [], laggingMembers: [], centroid: null };
+      return { leader: null, laggingMembers: [] };
     }
 
     // Lead vehicle is designated (sim-car-1 / is_lead) or the one with highest speed
@@ -534,9 +534,16 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
       }
     });
 
-    const cent = calculateConvoyCentroid(valid);
-    return { leader: lead, validVehicles: valid, laggingMembers: lagging, centroid: cent };
+    return { leader: lead, laggingMembers: lagging };
   }, [displayedMembers, clock]);
+
+  const mapMembers = useMemo(() => displayedMembers.map((member) => {
+    const status = getMemberLocationStatus(member, clock);
+    if (status === 'unavailable') {
+      return { ...member, latitude: null, longitude: null, location_status: status };
+    }
+    return status === member.location_status ? member : { ...member, location_status: status };
+  }), [displayedMembers, clock]);
 
   return (
     <div className="convoy-tracker-container">
@@ -716,91 +723,11 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
         </div>
       )}
 
-      {/* Main Body: Radar Display + Convoy Member Roster */}
+      {/* Main Body: Live Map + Convoy Member Roster */}
       <div className="convoy-body-grid">
-        {/* Radar HUD Screen */}
-        <div className="radar-display-panel">
-          <svg className="radar-screen-svg" viewBox="0 0 340 340">
-            <defs>
-              <linearGradient id="sweepGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.4" />
-                <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-
-            {/* Radar Background & Range Rings */}
-            <circle cx="170" cy="170" r="150" fill="none" stroke="rgba(56, 189, 248, 0.15)" strokeWidth="1.5" />
-            <circle cx="170" cy="170" r="105" fill="none" stroke="rgba(56, 189, 248, 0.15)" strokeWidth="1" strokeDasharray="4 4" />
-            <circle cx="170" cy="170" r="60" fill="none" stroke="rgba(56, 189, 248, 0.2)" strokeWidth="1" />
-            <circle cx="170" cy="170" r="18" fill="rgba(56, 189, 248, 0.1)" stroke="#38bdf8" strokeWidth="1.5" />
-
-            {/* Crosshairs */}
-            <line x1="170" y1="20" x2="170" y2="320" stroke="rgba(56, 189, 248, 0.15)" strokeWidth="1" />
-            <line x1="20" y1="170" x2="320" y2="170" stroke="rgba(56, 189, 248, 0.15)" strokeWidth="1" />
-
-            {/* Rotating Radar Sweep Line */}
-            <g className="radar-sweep-line">
-              <line x1="170" y1="170" x2="170" y2="20" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" />
-              <path d="M 170 170 L 170 20 A 150 150 0 0 1 276 64 Z" fill="url(#sweepGrad)" />
-            </g>
-
-            {/* Render Vehicle Markers relative to Centroid */}
-            {validVehicles.map((veh, idx) => {
-              // Calculate relative offset on radar canvas (scaling coordinates)
-              const refLat = centroid ? centroid.latitude : 15.2993;
-              const refLng = centroid ? centroid.longitude : 74.1240;
-              const xOffset = (veh.longitude - refLng) * 3500;
-              const yOffset = (veh.latitude - refLat) * -3500;
-
-              const clampedX = Math.max(35, Math.min(305, 170 + xOffset));
-              const clampedY = Math.max(35, Math.min(305, 170 + yOffset));
-              const isLead = leader && leader.user_id === veh.user_id;
-
-              return (
-                <g key={veh.user_id || idx} style={{ transition: 'all 0.4s ease-out' }}>
-                  {/* Halo pulse */}
-                  <circle cx={clampedX} cy={clampedY} r="12" fill={isLead ? 'rgba(56, 189, 248, 0.2)' : 'rgba(129, 140, 248, 0.2)'} />
-                  {/* Marker Dot */}
-                  <circle
-                    cx={clampedX}
-                    cy={clampedY}
-                    r="5"
-                    fill={isLead ? '#38bdf8' : '#a855f7'}
-                    stroke="#ffffff"
-                    strokeWidth="1.5"
-                  />
-                  {/* Vehicle Label Tag */}
-                  <text
-                    x={clampedX}
-                    y={clampedY - 9}
-                    textAnchor="middle"
-                    fill="#f8fafc"
-                    fontSize="9"
-                    fontWeight="700"
-                    filter="drop-shadow(0 1px 2px rgba(0,0,0,0.8))"
-                  >
-                    {isLead ? 'Lead ★' : (veh.name || `Car ${idx + 1}`)}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-
-          {/* Radar Legend */}
-          <div className="radar-legend">
-            <div className="legend-item">
-              <span className="legend-dot" style={{ background: '#38bdf8' }} />
-              <span>Lead Vehicle (★)</span>
-            </div>
-            <div className="legend-item">
-              <span className="legend-dot" style={{ background: '#a855f7' }} />
-              <span>Convoy Member</span>
-            </div>
-            <div className="legend-item">
-              <span className="legend-dot" style={{ background: '#64748b' }} />
-              <span>Ghost (Hidden from Radar)</span>
-            </div>
-          </div>
+        {/* Leaflet uses the tracker clock to remove expired positions. */}
+        <div className="radar-display-panel convoy-map-panel">
+          <ConvoyMap members={mapMembers} leaderId={leader?.user_id} />
         </div>
 
         {/* Convoy Roster & Metrics Feed */}
