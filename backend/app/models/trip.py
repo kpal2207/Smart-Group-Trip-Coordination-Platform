@@ -22,6 +22,14 @@ class MemberRole(str, enum.Enum):
     member = "member"
 
 
+class RSVPStatus(str, enum.Enum):
+    """RSVP response status for a trip member."""
+    pending = "pending"
+    going = "going"
+    maybe = "maybe"
+    declined = "declined"
+
+
 class Trip(Base):
     """A group trip created by one user (the host)."""
 
@@ -35,6 +43,7 @@ class Trip(Base):
     destination = Column(String(200), nullable=False)
     start_date  = Column(Date, nullable=False)
     end_date    = Column(Date, nullable=False)
+    rsvp_deadline = Column(DateTime, nullable=True)
 
     # Creator / host (never trust user-supplied value — set server-side)
     host_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -68,6 +77,8 @@ class TripMember(Base):
     trip_id = Column(Integer, ForeignKey("trips.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     role    = Column(SAEnum(MemberRole), default=MemberRole.member, nullable=False)
+    rsvp_status     = Column(SAEnum(RSVPStatus), default=RSVPStatus.pending, nullable=False)
+    rsvp_updated_at = Column(DateTime, nullable=True)
 
     joined_at = Column(
         DateTime,

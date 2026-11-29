@@ -13,6 +13,7 @@ const CreateTrip = () => {
     destination: '',
     start_date: '',
     end_date: '',
+    rsvp_deadline: '',
   });
 
   const [errors, setErrors] = useState({});
@@ -77,6 +78,7 @@ const CreateTrip = () => {
         description: formData.description.trim() ? formData.description.trim() : null,
         start_date: formData.start_date,
         end_date: formData.end_date,
+        rsvp_deadline: formData.rsvp_deadline ? new Date(formData.rsvp_deadline).toISOString() : null,
       };
 
       const res = await createTrip(payload);
@@ -254,6 +256,17 @@ const CreateTrip = () => {
               />
               {errors.end_date && <span className="error-text">{errors.end_date}</span>}
             </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="rsvp_deadline">RSVP Deadline (optional)</label>
+            <input
+              id="rsvp_deadline"
+              name="rsvp_deadline"
+              type="datetime-local"
+              value={formData.rsvp_deadline}
+              onChange={handleChange}
+            />
           </div>
 
           <div className="form-group">
