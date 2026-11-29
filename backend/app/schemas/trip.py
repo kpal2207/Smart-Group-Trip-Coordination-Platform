@@ -3,7 +3,7 @@ Pydantic schemas for Trip creation, join, and responses.
 """
 
 from datetime import date, datetime
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class TripCreate(BaseModel):
