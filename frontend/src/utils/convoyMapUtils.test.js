@@ -136,29 +136,48 @@ describe('ConvoyMap helpers', () => {
       assert.equal(counts.ghost, 1);
     });
 
-    it('shows a Ghost vehicle at its flagged last-known position when one was seen earlier', () => {
+    it('removes a Ghost vehicle pin completely even if it was seen earlier or a lastKnown cache is provided', () => {
       const cache = new Map();
       const live = generateConvoySimulationStep(4);
-      buildMapEntries(live.vehicles, { lastKnown: cache });
       const car3Live = live.vehicles[2];
+      cache.set(car3Live.user_id, {
+        latitude: car3Live.latitude,
+        longitude: car3Live.longitude,
+        at: Date.now(),
+      });
+
+      buildMapEntries(live.vehicles, { lastKnown: cache });
 
       const ghost = generateConvoySimulationStep(5, { ghostMode: true });
-      const { markers } = buildMapEntries(ghost.vehicles, { lastKnown: cache });
-      const car3 = markers.find((m) => m.id === 'sim-car-3');
-      assert.ok(car3, 'ghost car should still be plotted from cache');
-      assert.equal(car3.status, 'ghost');
-      assert.equal(car3.isLastKnown, true);
-      assert.deepEqual(car3.position, [car3Live.latitude, car3Live.longitude]);
-      // live cars keep moving
-      assert.ok(markers.find((m) => m.id === 'sim-car-1').position[0] > live.leadVehicle.latitude);
+      const { markers, unplotted, counts } = buildMapEntries(ghost.vehicles, { lastKnown: cache });
+      assert.equal(markers.find((m) => m.id === 'sim-car-3'), undefined, 'ghost car must never be plotted on the map');
+      assert.equal(markers.length, 3);
+      assert.equal(unplotted.length, 1);
+      assert.equal(unplotted[0].id, 'sim-car-3');
+      assert.equal(unplotted[0].status, MARKER_STATUS.GHOST);
+      assert.equal(counts.ghost, 1);
+      assert.equal(cache.has('sim-car-3'), false, 'cached coordinates should be cleared when ghost mode is active');
+
+      // Also verify when location_status is 'hidden' with coordinates still present in an object
+      const hiddenWithCoords = [
+        { user_id: 'u-hidden', name: 'Hidden User', latitude: 15.3, longitude: 74.1, location_status: 'hidden' },
+      ];
+      const hiddenResult = buildMapEntries(hiddenWithCoords, { lastKnown: cache });
+      assert.equal(hiddenResult.markers.length, 0);
+      assert.equal(hiddenResult.unplotted.length, 1);
+      assert.equal(hiddenResult.unplotted[0].status, MARKER_STATUS.GHOST);
+      assert.equal(hiddenResult.counts.ghost, 1);
     });
 
-    it('prunes cache entries for vehicles that left the convoy', () => {
-      const cache = new Map();
-      buildMapEntries(generateConvoySimulationStep(1).vehicles, { lastKnown: cache });
-      assert.equal(cache.size, 4);
-      buildMapEntries([], { lastKnown: cache });
-      assert.equal(cache.size, 0);
+    it('re-plots the vehicle once Ghost Mode is turned off', () => {
+      const ghost = generateConvoySimulationStep(5, { ghostMode: true });
+      const whileGhost = buildMapEntries(ghost.vehicles);
+      assert.equal(whileGhost.markers.length, 3);
+
+      const unghosted = generateConvoySimulationStep(6, { ghostMode: false });
+      const afterUnghost = buildMapEntries(unghosted.vehicles);
+      assert.equal(afterUnghost.markers.length, 4);
+      assert.equal(afterUnghost.counts.ghost, 0);
     });
 
     it('marks vehicles stale as time passes without new pings', () => {

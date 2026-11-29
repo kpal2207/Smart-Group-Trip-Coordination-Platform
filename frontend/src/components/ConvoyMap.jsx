@@ -268,8 +268,6 @@ function ViewController({ points, fitRef }) {
 /* ------------------------------------------------------------ component */
 
 export default function ConvoyMap({ members, leaderId = null, staleAfterMs = DEFAULT_STALE_AFTER_MS }) {
-  // Last valid position per stable vehicle id; used only to show a Ghost vehicle at a flagged "last known" spot.
-  const lastKnownRef = useRef(new Map());
   const fitRef = useRef(null);
   // Bumped by a single timeout when a fresh marker is due to turn stale (see effect below).
   const [staleTick, setStaleTick] = useState(0);
@@ -278,7 +276,6 @@ export default function ConvoyMap({ members, leaderId = null, staleAfterMs = DEF
     () =>
       buildMapEntries(members, {
         leaderId,
-        lastKnown: lastKnownRef.current,
         now: Date.now(),
         staleAfterMs,
       }),
@@ -380,7 +377,7 @@ export default function ConvoyMap({ members, leaderId = null, staleAfterMs = DEF
         <div className="convoy-map-note">
           Not on map:{' '}
           {unplotted
-            .map((u) => `${u.name} (${u.status === MARKER_STATUS.GHOST ? 'ghost, no last known position' : 'no valid location'})`)
+            .map((u) => `${u.name} (${u.status === MARKER_STATUS.GHOST ? 'ghost mode' : 'no valid location'})`)
             .join(', ')}
         </div>
       )}

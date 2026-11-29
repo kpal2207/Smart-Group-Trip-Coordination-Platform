@@ -163,8 +163,6 @@ export function classifyMember(
  * @param {Array<Object>} members            ConvoyTracker's members state
  * @param {Object} [opts]
  * @param {string|number|null} [opts.leaderId] id of the lead vehicle (falls back to member.is_lead)
- * @param {Map} [opts.lastKnown]             component-local cache id -> { latitude, longitude, at }.
- *                                           Mutated: refreshed from live fixes, pruned of departed ids.
  * @param {number} [opts.now]
  * @param {number} [opts.staleAfterMs]
  * @returns {{ markers: Array, unplotted: Array, counts: Object }}
@@ -173,20 +171,17 @@ export function buildMapEntries(
   members,
   { leaderId = null, lastKnown, now = Date.now(), staleAfterMs = DEFAULT_STALE_AFTER_MS } = {}
 ) {
-  const cache = lastKnown instanceof Map ? lastKnown : new Map();
   const list = Array.isArray(members) ? members : [];
 
   const markersById = new Map();
   const unplottedById = new Map();
   const statusById = new Map();
-  const presentIds = new Set();
 
   list.forEach((member, index) => {
     if (!member || typeof member !== 'object') return;
 
     const stableId = getMemberId(member);
     const id = stableId ?? `index-${index}`;
-    if (stableId) presentIds.add(stableId);
 
     // Duplicate ids: the later entry wins.
     markersById.delete(id);
@@ -202,37 +197,27 @@ export function buildMapEntries(
 
     const name = (typeof member.name === 'string' && member.name.trim()) || `Vehicle ${index + 1}`;
 
-    let position = null;
-    let isLastKnown = false;
-    let lastKnownAtMs = null;
-
+    // Ghost Mode privacy guarantee: when is_ghost_mode is true or status is 'hidden'/'ghost',
+    // never place a pin on the map (even from prior positions). List only in unplotted + counts.
     if (status === MARKER_STATUS.GHOST) {
-      // Never use the member's own coordinates while hidden; only a position
-      // seen earlier (before Ghost Mode) may be shown, and it is flagged as such.
-      const cached = stableId ? cache.get(stableId) : undefined;
-      if (cached) {
-        position = [cached.latitude, cached.longitude];
-        isLastKnown = true;
-        lastKnownAtMs = cached.at;
+      if (lastKnown instanceof Map && stableId) {
+        lastKnown.delete(stableId);
       }
-    } else if (coords) {
-      position = [coords.latitude, coords.longitude];
-      if (stableId && status !== MARKER_STATUS.UNAVAILABLE) {
-        cache.set(stableId, { latitude: coords.latitude, longitude: coords.longitude, at: recordedAtMs ?? now });
-      }
+      unplottedById.set(id, { id, name, status, reason });
+      return;
     }
 
-    if (position) {
+    if (coords && status !== MARKER_STATUS.UNAVAILABLE) {
       const isLead = !isNil(leaderId) ? String(leaderId) === stableId : member.is_lead === true;
       markersById.set(id, {
         id,
         name,
-        position,
+        position: [coords.latitude, coords.longitude],
         status,
         reason,
         isLead,
-        isLastKnown,
-        lastKnownAtMs,
+        isLastKnown: false,
+        lastKnownAtMs: null,
         recordedAtMs,
         member,
       });
@@ -240,10 +225,6 @@ export function buildMapEntries(
       unplottedById.set(id, { id, name, status, reason });
     }
   });
-
-  for (const key of Array.from(cache.keys())) {
-    if (!presentIds.has(key)) cache.delete(key);
-  }
 
   const counts = { fresh: 0, stale: 0, unavailable: 0, ghost: 0 };
   statusById.forEach((status) => {

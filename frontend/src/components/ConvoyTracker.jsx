@@ -9,7 +9,15 @@ import {
   buildBroadcastTelemetryPayload,
   getValidConvoyVehicles,
 } from '../utils/geolocation';
-import { generateConvoySimulationStep } from '../utils/convoySimulator';
+import {
+  generateConvoySimulationStep,
+  filterTeardownMembers,
+  processFetchedConvoyLocations,
+  broadcastConvoySimulation,
+  getEffectiveGpsTelemetry,
+  createSimulationSessionId,
+  SIMULATED_CAR_IDS,
+} from '../utils/convoySimulator';
 import ConvoyMap from './ConvoyMap';
 import '../styles/convoy.css';
 
@@ -31,8 +39,10 @@ const renderMemberStatusPill = (member, clock) => {
 const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
   const { user } = useContext(AuthContext);
 
-  // Convoy Members state: Map of user_id -> member location object
+  // Real Convoy Members state: Map of user_id -> member location object
   const [members, setMembers] = useState([]);
+  // Dedicated Simulation Vehicles state: isolated from real members
+  const [simulatedMembers, setSimulatedMembers] = useState([]);
   const [onlinePresences, setOnlinePresences] = useState(new Set());
   const [isConnected, setIsConnected] = useState(false);
 
@@ -65,6 +75,13 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
   const simStepRef = useRef(0);
   const simPhaseRef = useRef('auto');
   const ghostModeRef = useRef(ghostMode);
+  const isConnectedRef = useRef(false);
+  const isSimulatingRef = useRef(false);
+  const hasRealGpsFixRef = useRef(false);
+  const realGpsLocationRef = useRef(null);
+  const sessionIdRef = useRef(null);
+  const fetchRequestIdRef = useRef(0);
+  const fetchAbortControllerRef = useRef(null);
 
   // Synchronize refs with state for timer interval closures
   useEffect(() => {
@@ -77,11 +94,40 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
 
   // 1. Initial Load: Fetch latest convoy locations from backend
   const fetchLocations = async () => {
+    // Invalidate and abort any in-flight fetch request
+    if (fetchAbortControllerRef.current) {
+      try {
+        fetchAbortControllerRef.current.abort();
+      } catch (_) {}
+      fetchAbortControllerRef.current = null;
+    }
+
+    const controller = new AbortController();
+    fetchAbortControllerRef.current = controller;
+    const thisRequestId = ++fetchRequestIdRef.current;
+
     try {
       const res = await getConvoyLocations(tripId);
-      setMembers(res.data || []);
+      // Ignore if superseded or cancelled
+      if (thisRequestId !== fetchRequestIdRef.current || controller.signal.aborted) {
+        return;
+      }
+      setMembers((prev) =>
+        processFetchedConvoyLocations(prev, res.data, {
+          requestId: thisRequestId,
+          currentRequestId: fetchRequestIdRef.current,
+          isSimulating: isSimulatingRef.current,
+        })
+      );
     } catch (err) {
+      if (err.name === 'AbortError' || err.name === 'CanceledError') {
+        return;
+      }
       console.warn('Failed to fetch initial convoy locations:', err);
+    } finally {
+      if (fetchAbortControllerRef.current === controller) {
+        fetchAbortControllerRef.current = null;
+      }
     }
   };
 
@@ -101,9 +147,10 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
 
     channelRef.current = channel;
 
-    // A. Listen for sub-second broadcast location pings from other vehicles
+    // A. Listen for sub-second broadcast location pings from REAL vehicles
     channel.on('broadcast', { event: 'telemetry_ping' }, ({ payload }) => {
-      if (!payload || !payload.user_id) return;
+      // Discard invalid or fake/simulated telemetry from real telemetry stream
+      if (!payload || !payload.user_id || payload.is_simulated) return;
 
       setMembers((prev) => {
         const existingIdx = prev.findIndex((m) => m.user_id === payload.user_id);
@@ -116,6 +163,7 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
           heading: payload.heading || null,
           is_ghost_mode: Boolean(payload.is_ghost_mode),
           location_status: payload.is_ghost_mode ? 'hidden' : 'fresh',
+          is_simulated: false,
           recorded_at: new Date().toISOString(),
         };
 
@@ -129,17 +177,55 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
       });
     });
 
-    // B. Listen for presence sync (who is currently connected to this convoy)
+    // B. Listen for distinct simulation pings from demo runs (isolated in simulatedMembers)
+    channel.on('broadcast', { event: 'simulation_ping' }, ({ payload }) => {
+      if (!payload || !payload.user_id) return;
+
+      setSimulatedMembers((prev) => {
+        const existingIdx = prev.findIndex((m) => m.user_id === payload.user_id);
+        const updatedItem = {
+          user_id: payload.user_id,
+          id: payload.user_id,
+          name: payload.name || 'Simulated Vehicle',
+          latitude: payload.is_ghost_mode ? null : payload.latitude,
+          longitude: payload.is_ghost_mode ? null : payload.longitude,
+          speed_kmh: payload.speed_kmh || 0,
+          heading: payload.heading || null,
+          is_ghost_mode: Boolean(payload.is_ghost_mode),
+          location_status: payload.is_ghost_mode ? 'hidden' : 'fresh',
+          session_id: payload.session_id || null,
+          is_simulated: true,
+          recorded_at: payload.recorded_at || new Date().toISOString(),
+        };
+
+        if (existingIdx >= 0) {
+          const next = [...prev];
+          next[existingIdx] = { ...next[existingIdx], ...updatedItem };
+          return next;
+        } else {
+          return [...prev, updatedItem];
+        }
+      });
+    });
+
+    // C. Listen for simulation teardown to purge specific synthetic vehicles across connected clients
+    channel.on('broadcast', { event: 'simulation_teardown' }, ({ payload }) => {
+      const teardownData = payload || SIMULATED_CAR_IDS;
+      setSimulatedMembers((prev) => filterTeardownMembers(prev, teardownData));
+    });
+
+    // C. Listen for presence sync (who is currently connected to this convoy)
     channel.on('presence', { event: 'sync' }, () => {
       const presenceState = channel.presenceState();
       const onlineIds = new Set(Object.keys(presenceState).map(Number));
       setOnlinePresences(onlineIds);
     });
 
-    // C. Subscribe to the channel and track presence
+    // D. Subscribe to the channel and track presence
     channel.subscribe((status) => {
       if (status === 'SUBSCRIBED') {
         setIsConnected(true);
+        isConnectedRef.current = true;
         if (user?.id) {
           channel.track({
             user_id: user.id,
@@ -149,10 +235,18 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
         }
       } else {
         setIsConnected(false);
+        isConnectedRef.current = false;
       }
     });
 
     return () => {
+      isConnectedRef.current = false;
+      if (fetchAbortControllerRef.current) {
+        try {
+          fetchAbortControllerRef.current.abort();
+        } catch (_) {}
+        fetchAbortControllerRef.current = null;
+      }
       if (channelRef.current) {
         supabase.removeChannel(channelRef.current);
       }
@@ -167,7 +261,7 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
   const emitTelemetryPing = async (pingData) => {
     // A. Send sub-second Realtime broadcast to all convoy members
     // CRITICAL PRIVACY: Mask coordinates to null if Ghost Mode is active so raw GPS is never transmitted over WebSocket!
-    if (channelRef.current && isConnected) {
+    if (channelRef.current && isConnectedRef.current) {
       const broadcastPayload = buildBroadcastTelemetryPayload(user, pingData);
       channelRef.current.send({
         type: 'broadcast',
@@ -191,6 +285,8 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
         navigator.geolocation.clearWatch(geoWatchRef.current);
       }
       setIsBroadcasting(false);
+      hasRealGpsFixRef.current = false;
+      realGpsLocationRef.current = null;
     } else {
       if (!navigator.geolocation) {
         alert('Geolocation is not supported by your browser.');
@@ -209,12 +305,16 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
             heading: pos.coords.heading ? Number(pos.coords.heading.toFixed(1)) : 90.0,
             is_ghost_mode: currentGhost,
           };
+          hasRealGpsFixRef.current = true;
+          realGpsLocationRef.current = pingData;
           setMyLocation(pingData);
           emitTelemetryPing(pingData);
         },
         (err) => {
           console.error('GPS Watch error:', err);
           setIsBroadcasting(false);
+          hasRealGpsFixRef.current = false;
+          realGpsLocationRef.current = null;
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
@@ -222,7 +322,8 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
   };
 
   // 5. 4-Car Convoy Highway Simulation (Sprint 2 Issue #3)
-  const executeSimulationStep = (stepNumber, forcedPhaseVal) => {
+  const executeSimulationStep = (stepNumber, forcedPhaseVal, forcedSessionId) => {
+    const currentSessionId = forcedSessionId || sessionIdRef.current;
     const activePhase = forcedPhaseVal !== undefined
       ? forcedPhaseVal
       : (simPhaseRef.current === 'auto' ? null : simPhaseRef.current);
@@ -230,9 +331,15 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
     const stepResult = generateConvoySimulationStep(stepNumber, {
       forcedPhase: activePhase,
       ghostMode: ghostModeRef.current,
+      sessionId: currentSessionId,
     });
 
-    setMembers(stepResult.vehicles);
+    // Isolate simulated vehicles in simulatedMembers state (never touch real members!)
+    setSimulatedMembers((prev) => {
+      const otherSessions = prev.filter((v) => v.session_id !== currentSessionId);
+      return [...otherSessions, ...stepResult.vehicles];
+    });
+
     if (stepResult.leadVehicle && stepResult.leadVehicle.latitude != null) {
       setMyLocation({
         latitude: stepResult.leadVehicle.latitude,
@@ -242,25 +349,8 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
       });
     }
 
-    // Broadcast over Supabase Realtime if connected
-    if (channelRef.current && isConnected) {
-      stepResult.vehicles.forEach((veh) => {
-        channelRef.current.send({
-          type: 'broadcast',
-          event: 'telemetry_ping',
-          payload: {
-            user_id: veh.user_id,
-            name: veh.name,
-            latitude: veh.latitude,
-            longitude: veh.longitude,
-            speed_kmh: veh.speed_kmh,
-            heading: veh.heading,
-            is_ghost_mode: veh.is_ghost_mode,
-            is_simulated: true,
-          },
-        });
-      });
-    }
+    // Broadcast over Supabase Realtime via distinct simulation event
+    broadcastConvoySimulation(channelRef.current, stepResult, isConnectedRef.current);
 
     // Dispatch custom DOM event for Jay's Leaflet map integration
     if (typeof window !== 'undefined') {
@@ -268,10 +358,16 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
         new CustomEvent('convoy:telemetry_update', {
           detail: {
             tripId,
+            sessionId: currentSessionId,
+            session_id: currentSessionId,
             vehicles: stepResult.vehicles,
             leadVehicle: stepResult.leadVehicle,
             laggingVehicles: stepResult.laggingVehicles,
-            stepIndex: stepResult.stepIndex,
+            step: stepResult.step,
+            stepIndex: stepResult.step,
+            phaseName: stepResult.phaseName,
+            isWarningActive: stepResult.isWarningActive,
+            car4LagKm: stepResult.car4LagKm,
           },
         })
       );
@@ -291,17 +387,29 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
     } else {
       if (isBroadcasting) toggleDeviceGPS();
 
+      // Invalidate in-flight fetch requests so stale API responses cannot overwrite simulator state
+      fetchRequestIdRef.current += 1;
+      if (fetchAbortControllerRef.current) {
+        try {
+          fetchAbortControllerRef.current.abort();
+        } catch (_) {}
+        fetchAbortControllerRef.current = null;
+      }
+
+      const newSessionId = createSimulationSessionId();
+      sessionIdRef.current = newSessionId;
+      isSimulatingRef.current = true;
       setIsSimulating(true);
       simStepRef.current = 0;
       setSimStep(0);
 
-      // Execute step 0 immediately
-      executeSimulationStep(0);
+      // Execute step 0 immediately with the new session ID
+      executeSimulationStep(0, undefined, newSessionId);
 
       simTimerRef.current = setInterval(() => {
         simStepRef.current += 1;
         setSimStep(simStepRef.current);
-        executeSimulationStep(simStepRef.current);
+        executeSimulationStep(simStepRef.current, undefined, sessionIdRef.current);
       }, 3000);
     }
   };
@@ -311,10 +419,60 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
       clearInterval(simTimerRef.current);
       simTimerRef.current = null;
     }
+    const currentSessionId = sessionIdRef.current;
+    isSimulatingRef.current = false;
     setIsSimulating(false);
     setSimPhase('auto');
     simPhaseRef.current = 'auto';
-    // Restore real trip convoy locations
+
+    // Broadcast simulation teardown so all connected clients clean up this specific session's synthetic vehicles
+    if (channelRef.current && isConnectedRef.current) {
+      channelRef.current.send({
+        type: 'broadcast',
+        event: 'simulation_teardown',
+        payload: {
+          session_id: currentSessionId,
+          simulated_ids: [1, 2, 3, 4].map((num) =>
+            currentSessionId ? `${currentSessionId}-car-${num}` : `sim-car-${num}`
+          ),
+          stopped_at: new Date().toISOString(),
+        },
+      });
+    }
+
+    // Remove ONLY the specific synthetic session's vehicles from simulatedMembers
+    setSimulatedMembers((prev) =>
+      filterTeardownMembers(prev, {
+        session_id: currentSessionId,
+        simulated_ids: [1, 2, 3, 4].map((num) =>
+          currentSessionId ? `${currentSessionId}-car-${num}` : `sim-car-${num}`
+        ),
+      })
+    );
+    sessionIdRef.current = null;
+
+    // Invalidate in-flight requests before fetching fresh locations
+    fetchRequestIdRef.current += 1;
+    if (fetchAbortControllerRef.current) {
+      try {
+        fetchAbortControllerRef.current.abort();
+      } catch (_) {}
+      fetchAbortControllerRef.current = null;
+    }
+
+    // Reset myLocation back to real GPS fix if available, or default coordinates
+    if (hasRealGpsFixRef.current && realGpsLocationRef.current) {
+      setMyLocation(realGpsLocationRef.current);
+    } else {
+      setMyLocation({
+        latitude: 15.2993,
+        longitude: 74.1240,
+        speed_kmh: 0,
+        heading: 0,
+      });
+    }
+
+    // Restore real trip convoy locations (real members remained untouched in members state!)
     fetchLocations();
   };
 
@@ -322,13 +480,27 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
     setSimPhase(phase);
     simPhaseRef.current = phase;
     if (isSimulating) {
-      executeSimulationStep(simStepRef.current, phase === 'auto' ? null : phase);
+      executeSimulationStep(simStepRef.current, phase === 'auto' ? null : phase, sessionIdRef.current);
     }
   };
 
-  // 6. Lag calculations use only fresh or stale positions.
+  // 6. Active Vehicles to display: keep real convoy members and simulated vehicles completely separated in state
+  const displayedMembers = useMemo(() => {
+    if (isSimulating) {
+      const activeSession = sessionIdRef.current;
+      if (activeSession) {
+        return simulatedMembers.filter((v) => v.session_id === activeSession);
+      }
+      return simulatedMembers;
+    }
+    return members;
+  }, [isSimulating, simulatedMembers, members]);
+
+  // Lag calculations use only fresh or stale positions.
   const { leader, laggingMembers } = useMemo(() => {
-    const valid = getValidConvoyVehicles(members, clock);
+    // Limit validVehicles strictly to members with valid coordinates and 'fresh' or 'stale' status
+    // Drops 'unavailable' (>300s expired) and 'hidden' (ghost) members from radar, centroid, and lag alerts
+    const valid = getValidConvoyVehicles(displayedMembers, clock);
 
     if (valid.length === 0) {
       return { leader: null, laggingMembers: [] };
@@ -336,7 +508,11 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
 
     // Lead vehicle is designated (sim-car-1 / is_lead) or the one with highest speed
     const designatedLead = valid.find(
-      (m) => m.is_lead || m.user_id === 'sim-car-1' || m.name?.includes('Lead')
+      (m) =>
+        m.is_lead ||
+        m.user_id === 'sim-car-1' ||
+        (typeof m.user_id === 'string' && m.user_id.endsWith('sim-car-1')) ||
+        m.name?.includes('Lead')
     );
     const sorted = [...valid].sort((a, b) => (b.speed_kmh || 0) - (a.speed_kmh || 0));
     const lead = designatedLead || sorted[0];
@@ -359,15 +535,15 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
     });
 
     return { leader: lead, laggingMembers: lagging };
-  }, [members, clock]);
+  }, [displayedMembers, clock]);
 
-  const mapMembers = useMemo(() => members.map((member) => {
+  const mapMembers = useMemo(() => displayedMembers.map((member) => {
     const status = getMemberLocationStatus(member, clock);
     if (status === 'unavailable') {
       return { ...member, latitude: null, longitude: null, location_status: status };
     }
     return status === member.location_status ? member : { ...member, location_status: status };
-  }), [members, clock]);
+  }), [displayedMembers, clock]);
 
   return (
     <div className="convoy-tracker-container">
@@ -488,9 +664,17 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
                 setGhostMode(next);
                 ghostModeRef.current = next;
                 if (isSimulating) {
-                  executeSimulationStep(simStepRef.current);
-                } else if (isBroadcasting) {
-                  emitTelemetryPing({ ...myLocation, is_ghost_mode: next });
+                  executeSimulationStep(simStepRef.current, undefined, sessionIdRef.current);
+                } else {
+                  const telemetryToEmit = getEffectiveGpsTelemetry(
+                    isBroadcasting,
+                    hasRealGpsFixRef.current,
+                    realGpsLocationRef.current,
+                    next
+                  );
+                  if (telemetryToEmit) {
+                    emitTelemetryPing(telemetryToEmit);
+                  }
                 }
               }}
               style={{ cursor: 'pointer', width: '18px', height: '18px' }}
@@ -549,19 +733,19 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
         {/* Convoy Roster & Metrics Feed */}
         <div className="convoy-roster-panel">
           <div className="convoy-roster-header">
-            <span>Enrolled Vehicles ({members.length})</span>
+            <span>Enrolled Vehicles ({displayedMembers.length})</span>
             <span style={{ fontSize: '0.8rem', color: '#38bdf8' }}>
               Lead Speed: {leader?.speed_kmh || 0} km/h
             </span>
           </div>
 
           <div style={{ overflowY: 'auto', maxHeight: '310px' }}>
-            {members.length === 0 ? (
+            {displayedMembers.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '30px 10px', color: '#94a3b8', fontSize: '0.88rem' }}>
                 No active telemetry pings yet. Click <strong>"Simulate Drive"</strong> or <strong>"Share GPS"</strong> to start transmitting.
               </div>
             ) : (
-              members.map((member) => {
+              displayedMembers.map((member) => {
                 const isLeader = leader && leader.user_id === member.user_id;
                 const isLagging = member.distance_to_leader_km > DEFAULT_CONVOY_LAG_THRESHOLD_KM;
                 const isOnline = onlinePresences.has(member.user_id);
