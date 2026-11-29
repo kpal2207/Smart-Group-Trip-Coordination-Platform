@@ -511,7 +511,7 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
       (m) =>
         m.is_lead ||
         m.user_id === 'sim-car-1' ||
-        m.user_id?.endsWith('sim-car-1') ||
+        (typeof m.user_id === 'string' && m.user_id.endsWith('sim-car-1')) ||
         m.name?.includes('Lead')
     );
     const sorted = [...valid].sort((a, b) => (b.speed_kmh || 0) - (a.speed_kmh || 0));
