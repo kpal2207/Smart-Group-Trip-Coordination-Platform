@@ -5,6 +5,7 @@ from app.models.expense import (
     Expense, ExpenseSplit, Dispute, Settlement, Notification,
     TripSettlementState, ExpenseStatus, DisputeStatus, TripSettlementStatus, ExpenseCategory
 )
+from app.models.sos import SOSAlert, SOSStatus
 
 __all__ = [
     "User",
@@ -22,4 +23,6 @@ __all__ = [
     "DisputeStatus",
     "TripSettlementStatus",
     "ExpenseCategory",
+    "SOSAlert",
+    "SOSStatus",
 ]

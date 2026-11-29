@@ -5,9 +5,11 @@ import { submitTelemetry, getConvoyLocations } from '../api/telemetry';
 import {
   calculateHaversineDistance,
   DEFAULT_CONVOY_LAG_THRESHOLD_KM,
+  DEFAULT_CONVOY_REGROUP_THRESHOLD_KM,
   getMemberLocationStatus,
   buildBroadcastTelemetryPayload,
   getValidConvoyVehicles,
+  evaluateConvoyAlertRegistry,
 } from '../utils/geolocation';
 import {
   generateConvoySimulationStep,
@@ -36,8 +38,16 @@ const renderMemberStatusPill = (member, clock) => {
   return <span className="member-status-pill pill-fresh" aria-label="Status: Fresh">🟢 Fresh</span>;
 };
 
-const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
+const ConvoyTracker = ({
+  tripId,
+  tripTitle,
+  onTelemetryUpdate,
+  onSeparationAlert,
+  isEnded = false,
+  tripStatus = 'active',
+}) => {
   const { user } = useContext(AuthContext);
+  const isTripEnded = Boolean(isEnded || tripStatus === 'ended');
 
   // Real Convoy Members state: Map of user_id -> member location object
   const [members, setMembers] = useState([]);
@@ -55,11 +65,12 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
   // Live clock: re-evaluates ping aging every 5s without requiring page reload
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
+    if (isTripEnded) return;
     const timer = setInterval(() => {
       setClock(Date.now());
     }, 5000);
     return () => clearInterval(timer);
-  }, []);
+  }, [isTripEnded]);
 
   // Local current location state
   const [myLocation, setMyLocation] = useState({
@@ -82,6 +93,7 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
   const sessionIdRef = useRef(null);
   const fetchRequestIdRef = useRef(0);
   const fetchAbortControllerRef = useRef(null);
+  const alertRegistryRef = useRef({});
 
   // Synchronize refs with state for timer interval closures
   useEffect(() => {
@@ -92,8 +104,49 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
     simPhaseRef.current = simPhase;
   }, [simPhase]);
 
+  // Clean up all timers, tracking, and Realtime channels when trip ends or unmounts
+  useEffect(() => {
+    if (isTripEnded) {
+      if (geoWatchRef.current && navigator.geolocation) {
+        navigator.geolocation.clearWatch(geoWatchRef.current);
+        geoWatchRef.current = null;
+      }
+      setIsBroadcasting(false);
+      hasRealGpsFixRef.current = false;
+      realGpsLocationRef.current = null;
+
+      if (simTimerRef.current) {
+        clearInterval(simTimerRef.current);
+        simTimerRef.current = null;
+      }
+      isSimulatingRef.current = false;
+      setIsSimulating(false);
+      sessionIdRef.current = null;
+      alertRegistryRef.current = {};
+
+      fetchRequestIdRef.current += 1;
+      if (fetchAbortControllerRef.current) {
+        try {
+          fetchAbortControllerRef.current.abort();
+        } catch (_) {}
+        fetchAbortControllerRef.current = null;
+      }
+
+      if (channelRef.current && supabase) {
+        try {
+          supabase.removeChannel(channelRef.current);
+        } catch (_) {}
+        channelRef.current = null;
+      }
+      setIsConnected(false);
+      isConnectedRef.current = false;
+    }
+  }, [isTripEnded]);
+
   // 1. Initial Load: Fetch latest convoy locations from backend
   const fetchLocations = async () => {
+    if (isTripEnded) return;
+
     // Invalidate and abort any in-flight fetch request
     if (fetchAbortControllerRef.current) {
       try {
@@ -133,7 +186,7 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
 
   // 2. Supabase Realtime Setup
   useEffect(() => {
-    if (!tripId || !supabase) return;
+    if (!tripId || isTripEnded || !supabase) return;
 
     fetchLocations();
 
@@ -255,10 +308,12 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
         navigator.geolocation.clearWatch(geoWatchRef.current);
       }
     };
-  }, [tripId, user]);
+  }, [tripId, user, isTripEnded]);
 
   // 3. Helper to broadcast a telemetry ping (to FastAPI + Supabase Realtime)
   const emitTelemetryPing = async (pingData) => {
+    if (isTripEnded) return;
+
     // A. Send sub-second Realtime broadcast to all convoy members
     // CRITICAL PRIVACY: Mask coordinates to null if Ghost Mode is active so raw GPS is never transmitted over WebSocket!
     if (channelRef.current && isConnectedRef.current) {
@@ -280,6 +335,8 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
 
   // 4. Start / Stop Real Device GPS Broadcasting
   const toggleDeviceGPS = () => {
+    if (isTripEnded) return;
+
     if (isBroadcasting) {
       if (geoWatchRef.current && navigator.geolocation) {
         navigator.geolocation.clearWatch(geoWatchRef.current);
@@ -382,6 +439,8 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
   };
 
   const toggleSimulation = () => {
+    if (isTripEnded) return;
+
     if (isSimulating) {
       stopSimulation();
     } else {
@@ -450,6 +509,7 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
       })
     );
     sessionIdRef.current = null;
+    alertRegistryRef.current = {};
 
     // Invalidate in-flight requests before fetching fresh locations
     fetchRequestIdRef.current += 1;
@@ -497,13 +557,13 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
   }, [isSimulating, simulatedMembers, members]);
 
   // Lag calculations use only fresh or stale positions.
-  const { leader, laggingMembers } = useMemo(() => {
+  const { leader, laggingMembers, validVehicles } = useMemo(() => {
     // Limit validVehicles strictly to members with valid coordinates and 'fresh' or 'stale' status
     // Drops 'unavailable' (>300s expired) and 'hidden' (ghost) members from radar, centroid, and lag alerts
     const valid = getValidConvoyVehicles(displayedMembers, clock);
 
     if (valid.length === 0) {
-      return { leader: null, laggingMembers: [] };
+      return { leader: null, laggingMembers: [], validVehicles: [] };
     }
 
     // Lead vehicle is designated (sim-car-1 / is_lead) or the one with highest speed
@@ -534,8 +594,41 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
       }
     });
 
-    return { leader: lead, laggingMembers: lagging };
+    return {
+      leader: lead,
+      laggingMembers: lagging,
+      validVehicles: valid,
+    };
   }, [displayedMembers, clock]);
+
+  // Emit alert notifications only when a vehicle newly crosses the 2.0 km separation threshold.
+  // Kept strictly inside useEffect so side effects, ref updates, and event dispatching never occur during render or useMemo.
+  useEffect(() => {
+    if (isTripEnded || !validVehicles || validVehicles.length === 0 || !leader) return;
+
+    const alertEvaluation = evaluateConvoyAlertRegistry(
+      alertRegistryRef.current,
+      validVehicles,
+      leader
+    );
+    alertRegistryRef.current = alertEvaluation.registry;
+
+    if (alertEvaluation.emittedAlerts && alertEvaluation.emittedAlerts.length > 0) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('convoy:separation_alert', {
+            detail: {
+              tripId,
+              alerts: alertEvaluation.emittedAlerts,
+            },
+          })
+        );
+      }
+      if (typeof onSeparationAlert === 'function') {
+        onSeparationAlert(alertEvaluation.emittedAlerts);
+      }
+    }
+  }, [validVehicles, leader, tripId, onSeparationAlert, isTripEnded]);
 
   const mapMembers = useMemo(() => displayedMembers.map((member) => {
     const status = getMemberLocationStatus(member, clock);
@@ -615,6 +708,33 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
         </div>
       </div>
 
+      {/* Informative Ended Trip Banner */}
+      {isTripEnded && (
+        <div
+          className="convoy-ended-notice"
+          role="status"
+          style={{
+            background: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            borderRadius: '8px',
+            padding: '12px 16px',
+            marginBottom: '16px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            color: '#f87171',
+          }}
+        >
+          <span style={{ fontSize: '1.25rem' }}>🏁</span>
+          <div>
+            <strong style={{ display: 'block', fontSize: '0.95rem' }}>Trip Concluded</strong>
+            <span style={{ fontSize: '0.85rem', color: '#cbd5e1' }}>
+              This trip has ended. Real-time GPS tracking, telemetry broadcasting, location polling, and convoy simulation are inactive.
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Control Actions Bar */}
       <div className="convoy-controls-grid">
         {/* Device GPS Toggle */}
@@ -626,7 +746,10 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
           <button
             type="button"
             onClick={toggleDeviceGPS}
+            disabled={isTripEnded}
             className={`convoy-btn ${isBroadcasting ? 'convoy-btn-danger' : 'convoy-btn-primary'}`}
+            style={isTripEnded ? { opacity: 0.5, cursor: 'not-allowed' } : {}}
+            title={isTripEnded ? 'Trip has ended' : ''}
           >
             {isBroadcasting ? 'Stop GPS' : 'Share GPS'}
           </button>
@@ -643,7 +766,10 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
           <button
             type="button"
             onClick={toggleSimulation}
+            disabled={isTripEnded}
             className={`convoy-btn ${isSimulating ? 'convoy-btn-danger' : 'convoy-btn-secondary'}`}
+            style={isTripEnded ? { opacity: 0.5, cursor: 'not-allowed' } : {}}
+            title={isTripEnded ? 'Trip has ended' : ''}
           >
             {isSimulating ? 'Stop Sim' : 'Simulate Drive'}
           </button>
