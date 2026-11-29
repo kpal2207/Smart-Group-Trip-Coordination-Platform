@@ -125,14 +125,81 @@ export function getCar4LagConfig(step = 0, forcedPhase = null) {
  *   stepIndex: number
  * }}
  */
-export function generateConvoySimulationStep(step = 0, options = {}) {
-  const { forcedPhase = null, ghostMode = false, ghostCarId = null } = options;
+export const SIMULATED_CAR_IDS = ['sim-car-1', 'sim-car-2', 'sim-car-3', 'sim-car-4'];
 
-  const isCarGhost = (id) => {
+let simulationSessionCounter = 0;
+
+/**
+ * Generates a unique, collision-resistant session ID for an independent simulation run.
+ * Ensures multi-user and multi-tab simulation sessions do not collide.
+ *
+ * @returns {string} Unique session ID (e.g. 'sim-m3k8a1-b4c9-1')
+ */
+export function createSimulationSessionId() {
+  simulationSessionCounter += 1;
+  const timestamp = Date.now().toString(36);
+  const randomSuffix = Math.random().toString(36).slice(2, 7);
+  return `sim-${timestamp}-${randomSuffix}-${simulationSessionCounter}`;
+}
+
+/**
+ * Returns a vehicle ID scoped to a specific simulation session.
+ * Falls back to generic synthetic IDs ('sim-car-1'..'sim-car-4') when sessionId is omitted.
+ *
+ * @param {string|null} sessionId
+ * @param {number} index - 0-based fleet index (0 = Lead, 1 = Car 2, etc.)
+ * @returns {string} Scoped vehicle ID
+ */
+export function getSimulatedVehicleId(sessionId, index) {
+  if (!sessionId) {
+    return SIMULATED_FLEET_CONFIG[index].id;
+  }
+  return `${sessionId}-car-${index + 1}`;
+}
+
+/**
+ * Generates the full 4-car convoy state for a given simulation step.
+ *
+ * Coordinates are formatted for full compatibility with:
+ * - Internal ConvoyTracker Radar HUD
+ * - Jay's Leaflet Map (provides latitude, longitude, lat, lng, and coordinates array)
+ * - Supabase Realtime simulation_ping contract
+ *
+ * @param {number} step - Current simulation tick (e.g. 0, 1, 2...)
+ * @param {Object} [options]
+ * @param {string|null} [options.forcedPhase=null] - Optional phase override
+ * @param {boolean} [options.ghostMode=false] - If true, masks coordinates for user/car
+ * @param {string|null} [options.ghostCarId=null] - Optional specific car to put in Ghost Mode
+ * @param {string|null} [options.sessionId=null] - Optional session ID for multi-session isolation
+ * @returns {{
+ *   vehicles: Array<Object>,
+ *   leadVehicle: Object,
+ *   laggingVehicles: Array<Object>,
+ *   car4LagKm: number|null,
+ *   isWarningActive: boolean,
+ *   phaseName: string,
+ *   step: number,
+ *   stepIndex: number,
+ *   sessionId: string|null
+ * }}
+ */
+export function generateConvoySimulationStep(step = 0, options = {}) {
+  const {
+    forcedPhase = null,
+    ghostMode = false,
+    ghostCarId = null,
+    sessionId = null,
+  } = options;
+
+  const isCarGhost = (id, idx) => {
     if (ghostCarId) {
-      return id === ghostCarId;
+      if (id === ghostCarId) return true;
+      if (ghostCarId === `sim-car-${idx + 1}`) return true;
+      if (ghostCarId === `car-${idx + 1}`) return true;
+      if (id.endsWith(`-car-${idx + 1}`) && ghostCarId.includes(`car-${idx + 1}`)) return true;
+      return false;
     }
-    return Boolean(ghostMode && id === 'sim-car-3');
+    return Boolean(ghostMode && idx === 2);
   };
 
   const applyGhostMasking = (vehicle) => {
@@ -151,10 +218,11 @@ export function generateConvoySimulationStep(step = 0, options = {}) {
   const leadLng = HIGHWAY_ORIGIN.longitude + step * STEP_LNG_DELTA;
   const nowIso = new Date().toISOString();
 
-  const leadGhost = isCarGhost(SIMULATED_FLEET_CONFIG[0].id);
+  const leadId = getSimulatedVehicleId(sessionId, 0);
+  const leadGhost = isCarGhost(leadId, 0);
   const leadVehicle = {
-    user_id: SIMULATED_FLEET_CONFIG[0].id,
-    id: SIMULATED_FLEET_CONFIG[0].id,
+    user_id: leadId,
+    id: leadId,
     name: SIMULATED_FLEET_CONFIG[0].name,
     is_lead: true,
     latitude: Number(leadLat.toFixed(6)),
@@ -167,6 +235,8 @@ export function generateConvoySimulationStep(step = 0, options = {}) {
     is_ghost_mode: leadGhost,
     location_status: leadGhost ? 'hidden' : 'fresh',
     distance_to_leader_km: 0.0,
+    session_id: sessionId || null,
+    is_simulated: true,
     recorded_at: nowIso,
   };
   applyGhostMasking(leadVehicle);
@@ -178,11 +248,12 @@ export function generateConvoySimulationStep(step = 0, options = {}) {
     { latitude: leadLat, longitude: leadLng },
     { latitude: car2Lat, longitude: car2Lng }
   );
-  const car2Ghost = isCarGhost(SIMULATED_FLEET_CONFIG[1].id);
+  const car2Id = getSimulatedVehicleId(sessionId, 1);
+  const car2Ghost = isCarGhost(car2Id, 1);
 
   const car2Vehicle = {
-    user_id: SIMULATED_FLEET_CONFIG[1].id,
-    id: SIMULATED_FLEET_CONFIG[1].id,
+    user_id: car2Id,
+    id: car2Id,
     name: SIMULATED_FLEET_CONFIG[1].name,
     is_lead: false,
     latitude: Number(car2Lat.toFixed(6)),
@@ -195,6 +266,8 @@ export function generateConvoySimulationStep(step = 0, options = {}) {
     is_ghost_mode: car2Ghost,
     location_status: car2Ghost ? 'hidden' : 'fresh',
     distance_to_leader_km: leadGhost || car2Ghost ? null : Number((car2Dist || 0.35).toFixed(2)),
+    session_id: sessionId || null,
+    is_simulated: true,
     recorded_at: nowIso,
   };
   applyGhostMasking(car2Vehicle);
@@ -206,11 +279,12 @@ export function generateConvoySimulationStep(step = 0, options = {}) {
     { latitude: leadLat, longitude: leadLng },
     { latitude: car3Lat, longitude: car3Lng }
   );
-  const car3Ghost = isCarGhost(SIMULATED_FLEET_CONFIG[2].id);
+  const car3Id = getSimulatedVehicleId(sessionId, 2);
+  const car3Ghost = isCarGhost(car3Id, 2);
 
   const car3Vehicle = {
-    user_id: SIMULATED_FLEET_CONFIG[2].id,
-    id: SIMULATED_FLEET_CONFIG[2].id,
+    user_id: car3Id,
+    id: car3Id,
     name: SIMULATED_FLEET_CONFIG[2].name,
     is_lead: false,
     latitude: Number(car3Lat.toFixed(6)),
@@ -223,6 +297,8 @@ export function generateConvoySimulationStep(step = 0, options = {}) {
     is_ghost_mode: car3Ghost,
     location_status: car3Ghost ? 'hidden' : 'fresh',
     distance_to_leader_km: leadGhost || car3Ghost ? null : Number((car3Dist || 0.70).toFixed(2)),
+    session_id: sessionId || null,
+    is_simulated: true,
     recorded_at: nowIso,
   };
   applyGhostMasking(car3Vehicle);
@@ -236,13 +312,14 @@ export function generateConvoySimulationStep(step = 0, options = {}) {
     { latitude: car4Lat, longitude: car4Lng }
   );
   const rawLagKm = Number((car4Dist || 0).toFixed(2));
-  const car4Ghost = isCarGhost(SIMULATED_FLEET_CONFIG[3].id);
+  const car4Id = getSimulatedVehicleId(sessionId, 3);
+  const car4Ghost = isCarGhost(car4Id, 3);
   const car4LagKm = leadGhost || car4Ghost ? null : rawLagKm;
   const isWarningActive = !leadGhost && !car4Ghost && rawLagKm > DEFAULT_CONVOY_LAG_THRESHOLD_KM;
 
   const car4Vehicle = {
-    user_id: SIMULATED_FLEET_CONFIG[3].id,
-    id: SIMULATED_FLEET_CONFIG[3].id,
+    user_id: car4Id,
+    id: car4Id,
     name: SIMULATED_FLEET_CONFIG[3].name,
     is_lead: false,
     latitude: Number(car4Lat.toFixed(6)),
@@ -255,6 +332,8 @@ export function generateConvoySimulationStep(step = 0, options = {}) {
     is_ghost_mode: car4Ghost,
     location_status: car4Ghost ? 'hidden' : 'fresh',
     distance_to_leader_km: car4LagKm,
+    session_id: sessionId || null,
+    is_simulated: true,
     recorded_at: nowIso,
   };
   applyGhostMasking(car4Vehicle);
@@ -271,39 +350,96 @@ export function generateConvoySimulationStep(step = 0, options = {}) {
     phaseName,
     step,
     stepIndex: step,
+    sessionId: sessionId || null,
   };
 }
 
-export const SIMULATED_CAR_IDS = ['sim-car-1', 'sim-car-2', 'sim-car-3', 'sim-car-4'];
-
 /**
- * Filters out only the specific simulated vehicle IDs from a members list upon simulation teardown.
+ * Filters out only the specific simulated vehicle IDs or session vehicles from a list upon teardown.
  * Preserves real members and any unrelated simulated sessions.
  *
  * @param {Array<Object>} members
- * @param {Array<string>} teardownIds
+ * @param {Array<string>|Object} teardownPayload - Array of IDs or { session_id, simulated_ids }
  * @returns {Array<Object>}
  */
-export function filterTeardownMembers(members, teardownIds = SIMULATED_CAR_IDS) {
+export function filterTeardownMembers(members, teardownPayload = SIMULATED_CAR_IDS) {
   if (!Array.isArray(members)) return [];
-  if (!Array.isArray(teardownIds) || teardownIds.length === 0) {
+  if (!teardownPayload) return [...members];
+
+  let targetSessionId = null;
+  let targetIds = [];
+
+  if (Array.isArray(teardownPayload)) {
+    targetIds = teardownPayload;
+  } else if (typeof teardownPayload === 'object') {
+    targetSessionId = teardownPayload.session_id || null;
+    targetIds = Array.isArray(teardownPayload.simulated_ids) ? teardownPayload.simulated_ids : [];
+  }
+
+  if (!targetSessionId && targetIds.length === 0) {
     return [...members];
   }
-  const idSet = new Set(teardownIds);
-  return members.filter((member) => !idSet.has(member?.user_id));
+
+  const idSet = new Set(targetIds);
+
+  return members.filter((member) => {
+    // If a session ID was targeted, remove only vehicles matching that session
+    if (targetSessionId && member?.session_id === targetSessionId) {
+      return false;
+    }
+    // If specific IDs were targeted, remove them
+    if (idSet.has(member?.user_id) || idSet.has(member?.id)) {
+      return false;
+    }
+    // Retain real members and any unrelated simulation sessions
+    return true;
+  });
+}
+
+/**
+ * Evaluates whether a location response is stale and should be ignored.
+ *
+ * Rejects responses if:
+ * 1. The response belongs to an older request superseded by a newer request (requestId !== currentRequestId).
+ * 2. Simulation is actively running (isSimulating === true).
+ *
+ * @param {Object} params
+ * @param {number|null} params.requestId - Request generation of the response
+ * @param {number|null} params.currentRequestId - Current active request generation
+ * @param {boolean} params.isSimulating - Whether simulation is currently active
+ * @returns {boolean} True if stale, false if fresh and valid
+ */
+export function isLocationResponseStale({ requestId, currentRequestId, isSimulating }) {
+  if (requestId != null && currentRequestId != null && requestId !== currentRequestId) {
+    return true; // Superseded by a newer request
+  }
+  if (Boolean(isSimulating)) {
+    return true; // Simulation active; ignore network response
+  }
+  return false;
 }
 
 /**
  * Handles incoming fetched convoy locations from the backend.
- * Ensures that late or stale backend responses do not overwrite an active simulation.
+ * Ensures that late or stale backend responses do not overwrite an active simulation or newer data.
  *
- * @param {Array<Object>} currentMembers
- * @param {Array<Object>} fetchedLocations
- * @param {boolean} isSimulating
+ * @param {Array<Object>} currentMembers - Existing real members state
+ * @param {Array<Object>} fetchedLocations - Data from backend
+ * @param {boolean|Object} guardParams - isSimulating boolean or { requestId, currentRequestId, isSimulating }
  * @returns {Array<Object>}
  */
-export function processFetchedConvoyLocations(currentMembers, fetchedLocations, isSimulating) {
-  if (isSimulating) {
+export function processFetchedConvoyLocations(currentMembers, fetchedLocations, guardParams = {}) {
+  const isSimulating = typeof guardParams === 'boolean'
+    ? guardParams
+    : Boolean(guardParams?.isSimulating);
+  const requestId = typeof guardParams === 'object' && guardParams?.requestId != null
+    ? guardParams.requestId
+    : null;
+  const currentRequestId = typeof guardParams === 'object' && guardParams?.currentRequestId != null
+    ? guardParams.currentRequestId
+    : null;
+
+  if (isLocationResponseStale({ requestId, currentRequestId, isSimulating })) {
     return currentMembers;
   }
   return Array.isArray(fetchedLocations) ? fetchedLocations : [];
@@ -335,6 +471,7 @@ export function broadcastConvoySimulation(channel, stepResult, isConnected) {
         heading: veh.heading,
         is_ghost_mode: Boolean(veh.is_ghost_mode),
         is_simulated: true,
+        session_id: veh.session_id || stepResult.sessionId || null,
         step: stepResult.step,
         recorded_at: veh.recorded_at || new Date().toISOString(),
       },

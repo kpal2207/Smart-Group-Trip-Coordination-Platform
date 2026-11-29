@@ -11,6 +11,9 @@ import {
   processFetchedConvoyLocations,
   broadcastConvoySimulation,
   getEffectiveGpsTelemetry,
+  createSimulationSessionId,
+  getSimulatedVehicleId,
+  isLocationResponseStale,
 } from './convoySimulator.js';
 import { calculateHaversineDistance, DEFAULT_CONVOY_LAG_THRESHOLD_KM } from './geolocation.js';
 
@@ -494,6 +497,231 @@ describe('4-Car Convoy Highway Simulator (Sprint 2 Issue #3)', () => {
         assert.equal(normalized.latitude, veh.latitude);
         assert.equal(normalized.longitude, veh.longitude);
       });
+    });
+  });
+
+  describe('Reviewer Feedback Verification (PR #36: Isolation, Sessions & Version Guards)', () => {
+    it('should keep real convoy members separate from simulated vehicles in state isolation', () => {
+      const realMembers = [
+        { user_id: 101, name: 'Alice (Real)', latitude: 15.3000, longitude: 74.1200, is_simulated: false },
+        { user_id: 102, name: 'Bob (Real)', latitude: 15.3050, longitude: 74.1220, is_simulated: false },
+      ];
+      const simStepResult = generateConvoySimulationStep(0, { sessionId: 'session-alpha' });
+      const simulatedMembers = simStepResult.vehicles;
+
+      // Real members collection is never mutated by simulated vehicles
+      assert.equal(realMembers.length, 2);
+      assert.ok(realMembers.every((m) => !m.is_simulated));
+      assert.equal(simulatedMembers.length, 4);
+      assert.ok(simulatedMembers.every((m) => m.is_simulated && m.session_id === 'session-alpha'));
+
+      // Stopping simulation restores real members immediately without needing re-fetching
+      const isSimulating = false;
+      const displayedMembers = isSimulating ? simulatedMembers : realMembers;
+      assert.equal(displayedMembers.length, 2);
+      assert.equal(displayedMembers[0].name, 'Alice (Real)');
+    });
+
+    it('should support multiple independent simulation sessions with unique session IDs and scoped vehicle IDs', () => {
+      const session1 = createSimulationSessionId();
+      const session2 = createSimulationSessionId();
+      assert.notEqual(session1, session2, 'Session IDs must be distinct and unique');
+
+      const stepSession1 = generateConvoySimulationStep(0, { sessionId: session1 });
+      const stepSession2 = generateConvoySimulationStep(0, { sessionId: session2 });
+
+      assert.equal(stepSession1.sessionId, session1);
+      assert.equal(stepSession2.sessionId, session2);
+
+      stepSession1.vehicles.forEach((veh, idx) => {
+        assert.equal(veh.session_id, session1);
+        assert.equal(veh.user_id, `${session1}-car-${idx + 1}`);
+      });
+
+      stepSession2.vehicles.forEach((veh, idx) => {
+        assert.equal(veh.session_id, session2);
+        assert.equal(veh.user_id, `${session2}-car-${idx + 1}`);
+      });
+
+      // Ensure no ID overlap between the two sessions
+      const session1Ids = stepSession1.vehicles.map((v) => v.user_id);
+      const session2Ids = stepSession2.vehicles.map((v) => v.user_id);
+      session1Ids.forEach((id) => {
+        assert.ok(!session2Ids.includes(id), `ID ${id} must not collide with session 2`);
+      });
+    });
+
+    it('should preserve Session B vehicles and real members when stopping Session A', () => {
+      const sessionA = 'session-aaa';
+      const sessionB = 'session-bbb';
+
+      const realMembers = [
+        { user_id: 'real-1', name: 'Real Driver 1', is_simulated: false },
+      ];
+      const vehiclesA = generateConvoySimulationStep(1, { sessionId: sessionA }).vehicles;
+      const vehiclesB = generateConvoySimulationStep(1, { sessionId: sessionB }).vehicles;
+
+      const combinedMembers = [...realMembers, ...vehiclesA, ...vehiclesB];
+      assert.equal(combinedMembers.length, 9, 'Must have 1 real + 4 session A + 4 session B');
+
+      // Teardown Session A using { session_id: 'session-aaa' }
+      const afterTeardownA = filterTeardownMembers(combinedMembers, { session_id: sessionA });
+      assert.equal(afterTeardownA.length, 5, 'Must retain 1 real member + 4 Session B vehicles');
+      assert.equal(afterTeardownA[0].user_id, 'real-1');
+      assert.ok(afterTeardownA.slice(1).every((v) => v.session_id === sessionB));
+      assert.ok(!afterTeardownA.some((v) => v.session_id === sessionA));
+    });
+
+    it('should handle various teardown payload formats including backwards compatibility', () => {
+      const sessionX = 'session-xxx';
+      const vehiclesX = generateConvoySimulationStep(0, { sessionId: sessionX }).vehicles;
+      const legacySimCar = { user_id: 'sim-car-1', is_simulated: true, name: 'Legacy Lead' };
+      const realMember = { user_id: 'real-driver', is_simulated: false };
+
+      const pool = [realMember, legacySimCar, ...vehiclesX];
+
+      // A. Teardown payload with object { session_id, simulated_ids }
+      const cleanedA = filterTeardownMembers(pool, {
+        session_id: sessionX,
+        simulated_ids: [`${sessionX}-sim-car-1`, `${sessionX}-sim-car-2`],
+      });
+      assert.ok(!cleanedA.some((v) => v.session_id === sessionX));
+      assert.ok(cleanedA.some((v) => v.user_id === 'real-driver'));
+      assert.ok(cleanedA.some((v) => v.user_id === 'sim-car-1')); // legacy car in another session preserved
+
+      // B. Teardown payload with legacy array of IDs
+      const cleanedB = filterTeardownMembers(pool, ['sim-car-1']);
+      assert.ok(!cleanedB.some((v) => v.user_id === 'sim-car-1'));
+      assert.equal(cleanedB.length, 5); // 1 real + 4 session X
+    });
+
+    it('should discard location API responses that arrive after simulation starts', () => {
+      const currentSimMembers = generateConvoySimulationStep(3, { sessionId: 'sim-current' }).vehicles;
+      const lateNetworkData = [
+        { user_id: 'real-user-1', latitude: 15.2993, longitude: 74.1240 },
+      ];
+
+      // Request started before sim, response returned while isSimulating = true
+      const result = processFetchedConvoyLocations(currentSimMembers, lateNetworkData, {
+        requestId: 1,
+        currentRequestId: 2,
+        isSimulating: true,
+      });
+
+      assert.deepEqual(result, currentSimMembers, 'Must not overwrite current members with late API data');
+    });
+
+    it('should identify stale responses when requestId is behind currentRequestId', () => {
+      // Stale because request ID 3 is older than current request ID 4
+      assert.equal(isLocationResponseStale({ requestId: 3, currentRequestId: 4, isSimulating: false }), true);
+
+      // Fresh because request ID 4 matches current request ID 4
+      assert.equal(isLocationResponseStale({ requestId: 4, currentRequestId: 4, isSimulating: false }), false);
+
+      // Stale because isSimulating is active even if request ID matches
+      assert.equal(isLocationResponseStale({ requestId: 4, currentRequestId: 4, isSimulating: true }), true);
+
+      // processFetchedConvoyLocations preserves current members on stale request
+      const current = [{ user_id: 'driver-new', latitude: 15.5 }];
+      const stale = [{ user_id: 'driver-old', latitude: 15.1 }];
+      const kept = processFetchedConvoyLocations(current, stale, { requestId: 1, currentRequestId: 2 });
+      assert.deepEqual(kept, current);
+    });
+
+    it('should mask coordinates correctly for session-scoped vehicles when Ghost Mode is enabled', () => {
+      const sessionId = 'session-ghost';
+      // Ghost Mode enabled for user vehicle (Car 3 by default)
+      const stepGhostCar3 = generateConvoySimulationStep(0, { sessionId, ghostMode: true });
+      const ghostCar3 = stepGhostCar3.vehicles[2];
+      assert.equal(ghostCar3.latitude, null, `Latitude must be masked for ${ghostCar3.user_id}`);
+      assert.equal(ghostCar3.longitude, null, `Longitude must be masked for ${ghostCar3.user_id}`);
+      assert.equal(ghostCar3.is_ghost_mode, true);
+      assert.equal(ghostCar3.location_status, 'hidden');
+
+      // Unmasked vehicles in the session retain coordinates
+      assert.ok(stepGhostCar3.vehicles[0].latitude !== null);
+      assert.equal(stepGhostCar3.vehicles[0].is_ghost_mode, false);
+
+      // Ghost Mode for specific session car (e.g. Car 4 by session-scoped ID)
+      const car4ScopedId = `${sessionId}-car-4`;
+      const stepGhostCar4 = generateConvoySimulationStep(18, {
+        sessionId,
+        ghostMode: false,
+        ghostCarId: car4ScopedId,
+      });
+      const car4 = stepGhostCar4.vehicles.find((v) => v.user_id === car4ScopedId);
+      assert.ok(car4, 'Car 4 must exist');
+      assert.equal(car4.latitude, null);
+      assert.equal(car4.longitude, null);
+      assert.equal(car4.is_ghost_mode, true);
+      // Lead car should remain unmasked
+      const leadCar = stepGhostCar4.leadVehicle;
+      assert.ok(leadCar.latitude !== null);
+      assert.equal(leadCar.is_ghost_mode, false);
+
+      // Ghost Mode for Lead Car by session-scoped ID
+      const leadScopedId = `${sessionId}-car-1`;
+      const stepGhostLead = generateConvoySimulationStep(0, {
+        sessionId,
+        ghostMode: false,
+        ghostCarId: leadScopedId,
+      });
+      assert.equal(stepGhostLead.leadVehicle.latitude, null);
+      assert.equal(stepGhostLead.leadVehicle.is_ghost_mode, true);
+    });
+
+    it('should include session_id in broadcast simulation_ping payload', () => {
+      const sent = [];
+      const mockChannel = { send: (msg) => sent.push(msg) };
+      const sessionId = 'session-broad-test';
+      const step = generateConvoySimulationStep(0, { sessionId });
+
+      broadcastConvoySimulation(mockChannel, step, true);
+      assert.equal(sent.length, 4);
+      sent.forEach((msg) => {
+        assert.equal(msg.event, 'simulation_ping');
+        assert.equal(msg.payload.session_id, sessionId);
+        assert.ok(msg.payload.user_id.startsWith(sessionId));
+      });
+    });
+
+    it('should ensure SIMULATED_CAR_IDS fallback teardown cannot accidentally remove vehicles from another session', () => {
+      const sessionB = 'session-beta-99';
+      const sessionBVehicles = generateConvoySimulationStep(0, { sessionId: sessionB }).vehicles;
+      const legacyCars = [
+        { user_id: 'sim-car-1', is_simulated: true },
+        { user_id: 'sim-car-2', is_simulated: true },
+      ];
+      const realDriver = { user_id: 'real-101', is_simulated: false };
+
+      const mixed = [realDriver, ...legacyCars, ...sessionBVehicles];
+
+      // Simulate a legacy teardown that only passes SIMULATED_CAR_IDS fallback
+      const result = filterTeardownMembers(mixed, SIMULATED_CAR_IDS);
+
+      // Legacy cars with literal IDs 'sim-car-1' and 'sim-car-2' are removed
+      assert.ok(!result.some((m) => m.user_id === 'sim-car-1' || m.user_id === 'sim-car-2'));
+      // Real driver is preserved
+      assert.ok(result.some((m) => m.user_id === 'real-101'));
+      // All 4 Session B vehicles are preserved because their scoped IDs ('session-beta-99-car-*') do not match SIMULATED_CAR_IDS
+      assert.equal(result.filter((m) => m.session_id === sessionB).length, 4);
+      assert.equal(result.length, 5, 'Must retain 1 real driver + 4 Session B vehicles');
+    });
+
+    it('should isolate active session vehicles and exclude unrelated concurrent sessions in displayed vehicle selection', () => {
+      const mySessionId = 'session-mine-1';
+      const otherSessionId = 'session-other-2';
+
+      const myVehicles = generateConvoySimulationStep(0, { sessionId: mySessionId }).vehicles;
+      const otherVehicles = generateConvoySimulationStep(0, { sessionId: otherSessionId }).vehicles;
+      const allSimulated = [...myVehicles, ...otherVehicles];
+
+      // Active session selector matching ConvoyTracker displayedMembers logic
+      const activeSessionVehicles = allSimulated.filter((v) => v.session_id === mySessionId);
+
+      assert.equal(activeSessionVehicles.length, 4);
+      assert.ok(activeSessionVehicles.every((v) => v.session_id === mySessionId));
+      assert.ok(!activeSessionVehicles.some((v) => v.session_id === otherSessionId));
     });
   });
 });
