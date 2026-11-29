@@ -43,11 +43,11 @@ erDiagram
         date end_date
         int host_id FK
         string trip_code UK
-        string meeting_point_name "NEW Sprint 3 (Nullable)"
-        numeric meeting_point_lat "NEW Sprint 3 (Nullable, [-90, 90])"
-        numeric meeting_point_lng "NEW Sprint 3 (Nullable, [-180, 180])"
-        datetime rsvp_deadline "NEW Sprint 3 (Nullable, UTC)"
-        string trip_status "NEW Sprint 3 ('active' | 'ended', default 'active')"
+        string meeting_point_name "Sprint 3: Nullable"
+        numeric meeting_point_lat "Sprint 3: Nullable, range -90 to 90"
+        numeric meeting_point_lng "Sprint 3: Nullable, range -180 to 180"
+        datetime rsvp_deadline "Sprint 3: Nullable UTC"
+        string trip_status "Sprint 3: active or ended, default active"
         datetime created_at
         datetime updated_at
     }
@@ -56,7 +56,7 @@ erDiagram
         int id PK
         int trip_id FK
         int user_id FK
-        enum role "host | member"
+        string role "host or member"
         datetime joined_at
     }
 
@@ -81,7 +81,7 @@ erDiagram
         string currency
         string category
         text description
-        enum status "pending_review | accepted | disputed"
+        string status "pending_review, accepted, or disputed"
         datetime created_at
         datetime updated_at
     }
@@ -100,7 +100,7 @@ erDiagram
         int expense_id FK
         int raised_by_id FK
         text reason
-        enum status "open | reviewed | resolved"
+        string status "open, reviewed, or resolved"
         text host_review_notes
         datetime created_at
         datetime resolved_at
@@ -131,8 +131,8 @@ erDiagram
 
     TRIP_SETTLEMENT_STATES {
         int id PK
-        int trip_id FK, UK
-        enum status "active | settled"
+        int trip_id FK "Unique, references trips.id"
+        string status "active or settled"
         datetime settled_at
     }
 ```
