@@ -20,6 +20,7 @@ import {
   createSimulationSessionId,
   SIMULATED_CAR_IDS,
 } from '../utils/convoySimulator';
+import { createGpsTelemetryPublisher } from '../utils/gpsTelemetry';
 import ConvoyMap from './ConvoyMap';
 import '../styles/convoy.css';
 
@@ -43,6 +44,7 @@ const ConvoyTracker = ({
   tripTitle,
   onTelemetryUpdate,
   onSeparationAlert,
+  onTripEnded,
   isEnded = false,
   tripStatus = 'active',
   destination = null,
@@ -52,6 +54,8 @@ const ConvoyTracker = ({
 }) => {
   const { user } = useContext(AuthContext);
   const isTripEnded = Boolean(isEnded || tripStatus === 'ended');
+  const isTripEndedRef = useRef(isTripEnded);
+  isTripEndedRef.current = isTripEnded;
 
   // Real Convoy Members state: Map of user_id -> member location object
   const [members, setMembers] = useState([]);
@@ -87,6 +91,9 @@ const ConvoyTracker = ({
   const channelRef = useRef(null);
   const simTimerRef = useRef(null);
   const geoWatchRef = useRef(null);
+  const gpsWatchSessionRef = useRef(null);
+  const gpsPublisherRef = useRef(null);
+  gpsPublisherRef.current ??= createGpsTelemetryPublisher();
   const simStepRef = useRef(0);
   const simPhaseRef = useRef('auto');
   const ghostModeRef = useRef(ghostMode);
@@ -112,16 +119,22 @@ const ConvoyTracker = ({
     simPhaseRef.current = simPhase;
   }, [simPhase]);
 
+  const clearDeviceGpsWatch = () => {
+    gpsPublisherRef.current.invalidate();
+    gpsWatchSessionRef.current = null;
+    if (geoWatchRef.current !== null) {
+      navigator.geolocation?.clearWatch(geoWatchRef.current);
+      geoWatchRef.current = null;
+    }
+    hasRealGpsFixRef.current = false;
+    realGpsLocationRef.current = null;
+  };
+
   // Clean up all timers, tracking, and Realtime channels when trip ends or unmounts
   useEffect(() => {
     if (isTripEnded) {
-      if (geoWatchRef.current && navigator.geolocation) {
-        navigator.geolocation.clearWatch(geoWatchRef.current);
-        geoWatchRef.current = null;
-      }
+      clearDeviceGpsWatch();
       setIsBroadcasting(false);
-      hasRealGpsFixRef.current = false;
-      realGpsLocationRef.current = null;
 
       if (simTimerRef.current) {
         clearInterval(simTimerRef.current);
@@ -195,7 +208,8 @@ const ConvoyTracker = ({
 
   // 2. Supabase Realtime Setup
   useEffect(() => {
-    if (!tripId || isTripEnded || !supabase) return;
+    setIsBroadcasting(false);
+    if (!tripId || isTripEnded || !supabase) return clearDeviceGpsWatch;
 
     fetchLocations();
 
@@ -310,50 +324,50 @@ const ConvoyTracker = ({
         } catch (_) {}
         fetchAbortControllerRef.current = null;
       }
-      if (channelRef.current) {
-        supabase.removeChannel(channelRef.current);
-      }
+      clearDeviceGpsWatch();
+      if (channelRef.current === channel) channelRef.current = null;
+      supabase.removeChannel(channel);
       if (simTimerRef.current) clearInterval(simTimerRef.current);
-      if (geoWatchRef.current && navigator.geolocation) {
-        navigator.geolocation.clearWatch(geoWatchRef.current);
-      }
     };
   }, [tripId, user, isTripEnded]);
 
-  // 3. Helper to broadcast a telemetry ping (to FastAPI + Supabase Realtime)
-  const emitTelemetryPing = async (pingData) => {
-    if (isTripEnded) return;
+  const emitTelemetryPing = (pingData) => {
+    if (isTripEndedRef.current || !gpsWatchSessionRef.current) return;
 
-    // A. Send sub-second Realtime broadcast to all convoy members
-    // CRITICAL PRIVACY: Mask coordinates to null if Ghost Mode is active so raw GPS is never transmitted over WebSocket!
-    if (channelRef.current && isConnectedRef.current) {
-      const broadcastPayload = buildBroadcastTelemetryPayload(user, pingData);
-      channelRef.current.send({
-        type: 'broadcast',
-        event: 'telemetry_ping',
-        payload: broadcastPayload,
-      });
-    }
-
-    // B. Persist into backend database
-    try {
-      await submitTelemetry(tripId, pingData);
-    } catch (err) {
-      console.warn('Backend telemetry persistence failed (offline/mock):', err);
-    }
+    const channel = channelRef.current;
+    return gpsPublisherRef.current.publish({
+      persist: () => submitTelemetry(tripId, pingData),
+      canBroadcast: () =>
+        !isTripEndedRef.current && channel && channelRef.current === channel && isConnectedRef.current,
+      broadcast: () => {
+        channel.send({
+          type: 'broadcast',
+          event: 'telemetry_ping',
+          payload: buildBroadcastTelemetryPayload(user, pingData),
+        });
+      },
+      onPersistenceError: (err) => {
+        const status = err?.response?.status;
+        const detail = String(err?.response?.data?.detail || '').toLowerCase();
+        if (status === 409 || (status === 400 && detail.includes('ended'))) {
+          // Stop GPS while the trip details reload from the server.
+          clearDeviceGpsWatch();
+          setIsBroadcasting(false);
+          onTripEnded?.();
+          return;
+        }
+        console.warn('Backend telemetry persistence failed (offline/mock):', err);
+      },
+    });
   };
 
   // 4. Start / Stop Real Device GPS Broadcasting
   const toggleDeviceGPS = () => {
     if (isTripEnded) return;
 
-    if (isBroadcasting) {
-      if (geoWatchRef.current && navigator.geolocation) {
-        navigator.geolocation.clearWatch(geoWatchRef.current);
-      }
+    if (gpsWatchSessionRef.current) {
+      clearDeviceGpsWatch();
       setIsBroadcasting(false);
-      hasRealGpsFixRef.current = false;
-      realGpsLocationRef.current = null;
     } else {
       if (!navigator.geolocation) {
         alert('Geolocation is not supported by your browser.');
@@ -361,9 +375,12 @@ const ConvoyTracker = ({
       }
       if (isSimulating) stopSimulation();
 
+      const watchSession = {};
+      gpsWatchSessionRef.current = watchSession;
       setIsBroadcasting(true);
       geoWatchRef.current = navigator.geolocation.watchPosition(
         (pos) => {
+          if (gpsWatchSessionRef.current !== watchSession || isTripEndedRef.current) return;
           const currentGhost = ghostModeRef.current;
           const pingData = {
             latitude: Number(pos.coords.latitude.toFixed(6)),
@@ -378,10 +395,10 @@ const ConvoyTracker = ({
           emitTelemetryPing(pingData);
         },
         (err) => {
+          if (gpsWatchSessionRef.current !== watchSession) return;
           console.error('GPS Watch error:', err);
+          clearDeviceGpsWatch();
           setIsBroadcasting(false);
-          hasRealGpsFixRef.current = false;
-          realGpsLocationRef.current = null;
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
@@ -454,7 +471,10 @@ const ConvoyTracker = ({
     if (isSimulating) {
       stopSimulation();
     } else {
-      if (isBroadcasting) toggleDeviceGPS();
+      if (gpsWatchSessionRef.current) {
+        clearDeviceGpsWatch();
+        setIsBroadcasting(false);
+      }
 
       // Invalidate in-flight fetch requests so stale API responses cannot overwrite simulator state
       fetchRequestIdRef.current += 1;
@@ -809,6 +829,7 @@ const ConvoyTracker = ({
                 const next = e.target.checked;
                 setGhostMode(next);
                 ghostModeRef.current = next;
+                gpsPublisherRef.current.invalidate();
                 if (isSimulating) {
                   executeSimulationStep(simStepRef.current, undefined, sessionIdRef.current);
                 } else {

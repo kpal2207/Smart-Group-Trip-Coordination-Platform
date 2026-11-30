@@ -41,3 +41,10 @@ export const submitTripRsvp = (tripId, status) => api.put(`/trips/${tripId}/rsvp
 // PATCH /trips/{trip_id}/rsvp-deadline — Host-only RSVP deadline update
 export const updateTripRsvpDeadline = (tripId, rsvpDeadline) =>
   api.patch(`/trips/${tripId}/rsvp-deadline`, { rsvp_deadline: rsvpDeadline });
+
+// PATCH /trips/{trip_id}/meeting-point — Host-only meeting point update
+export const updateTripMeetingPoint = (tripId, payload) =>
+  api.patch(`/trips/${tripId}/meeting-point`, payload);
+
+// POST /trips/{trip_id}/end — Host-only early trip end
+export const endTrip = (tripId) => api.post(`/trips/${tripId}/end`);
