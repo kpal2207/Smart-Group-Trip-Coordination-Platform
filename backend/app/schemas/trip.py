@@ -53,19 +53,6 @@ class TripCreate(BaseModel):
         return v
 
 class MeetingPointUpdate(BaseModel):
-    meeting_point_name: str = Field(min_length=1, max_length=200)
-    meeting_point_lat: float = Field(ge=-90, le=90)
-    meeting_point_lng: float = Field(ge=-180, le=180)
-
-    @field_validator("meeting_point_name")
-    @classmethod
-    def validate_meeting_point_name(cls, value: str) -> str:
-        name = value.strip()
-        if not name:
-            raise ValueError("Meeting point name cannot be blank")
-        return name
-
-class MeetingPointUpdate(BaseModel):
     """Payload for updating a trip's meeting point coordinates and name."""
 
     meeting_point_name: str = Field(min_length=1, max_length=200)
