@@ -50,7 +50,7 @@ const TripDetails = () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['trip', tripId] }),
         queryClient.invalidateQueries({ queryKey: ['trip-members', tripId] }),
-        queryClient.invalidateQueries({ queryKey: ['trips'] }),
+        queryClient.invalidateQueries({ queryKey: ['myTrips'] }),
       ]);
     },
     onError: (mutationError) => {
@@ -70,7 +70,7 @@ const TripDetails = () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['trip-members', tripId] }),
         queryClient.invalidateQueries({ queryKey: ['trip', tripId] }),
-        queryClient.invalidateQueries({ queryKey: ['trips'] }),
+        queryClient.invalidateQueries({ queryKey: ['myTrips'] }),
       ]);
     },
     onError: (mutationError) => {
