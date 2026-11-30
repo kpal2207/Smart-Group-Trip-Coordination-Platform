@@ -11,6 +11,13 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies.auth import get_current_user
+from app.dependencies.trip_access import (
+    TRIP_MEMBERSHIP_NOT_FOUND,
+    require_trip,
+    require_trip_host,
+    require_trip_member,
+    require_visible_trip_membership,
+)
 from app.models.expense import Notification
 from app.models.trip import MemberRole, Trip, TripMember
 from app.models.user import User
@@ -53,31 +60,22 @@ def _build_join_response(trip: Trip, membership: TripMember) -> JoinResponse:
 
 def _get_trip_for_member(db: Session, trip_id: int, user_id: int) -> Trip:
     """Return a trip only when the requester is an enrolled member."""
-    trip = db.query(Trip).filter(Trip.id == trip_id).first()
-    if trip is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found.")
-
-    membership = (
-        db.query(TripMember)
-        .filter(TripMember.trip_id == trip_id, TripMember.user_id == user_id)
-        .first()
+    trip = require_trip(db, trip_id)
+    require_trip_member(
+        db,
+        trip_id,
+        user_id,
+        missing_status=status.HTTP_404_NOT_FOUND,
+        missing_detail=TRIP_MEMBERSHIP_NOT_FOUND,
     )
-    if membership is None:
-        # Keep trip existence private from non-members, matching GET /trips/{id}.
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Trip not found or you are not a member.",
-        )
     return trip
 
 
 def _require_host(trip: Trip, user_id: int) -> None:
     """Enforce the host role from the authoritative trips.host_id field."""
-    if trip.host_id != user_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the trip host can manage members or transfer host ownership.",
-        )
+    require_trip_host(
+        trip, user_id, detail="Only the trip host can manage members or transfer host ownership."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -153,17 +151,7 @@ def get_trip(
     current_user: User = Depends(get_current_user),
 ):
     """Return details for a single trip the user is a member of."""
-    trip = (
-        db.query(Trip)
-        .join(TripMember, TripMember.trip_id == Trip.id)
-        .filter(Trip.id == trip_id, TripMember.user_id == current_user.id)
-        .first()
-    )
-    if trip is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Trip not found or you are not a member.",
-        )
+    trip, _ = require_visible_trip_membership(db, trip_id, current_user.id)
     return trip
 
 # ---------------------------------------------------------------------------
@@ -188,14 +176,8 @@ def update_meeting_point(
     current_user: User = Depends(get_current_user),
 ):
     """Update the meeting point and notify every other trip member."""
-    trip = db.query(Trip).filter(Trip.id == trip_id).first()
-    if trip is None:
-        raise HTTPException(status_code=404, detail="Trip not found.")
-    if trip.host_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the trip host can update the meeting point.",
-        )
+    trip = require_trip(db, trip_id)
+    require_trip_host(trip, current_user.id, detail="Only the trip host can update the meeting point.")
 
     trip.meeting_point_name = payload.meeting_point_name
     trip.meeting_point_lat = payload.meeting_point_lat
@@ -236,14 +218,8 @@ def end_trip(
     current_user: User = Depends(get_current_user),
 ):
     """End a trip early; only its host may change its lifecycle status."""
-    trip = db.query(Trip).filter(Trip.id == trip_id).first()
-    if trip is None:
-        raise HTTPException(status_code=404, detail="Trip not found.")
-    if trip.host_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the trip host can end this trip.",
-        )
+    trip = require_trip(db, trip_id)
+    require_trip_host(trip, current_user.id, detail="Only the trip host can end this trip.")
 
     trip.trip_status = "ended"
     db.commit()

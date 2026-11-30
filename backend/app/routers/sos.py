@@ -6,35 +6,12 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies.auth import get_current_user
+from app.dependencies.trip_access import require_trip_and_member
 from app.models.sos import SOSAlert, SOSStatus
-from app.models.trip import Trip, TripMember
 from app.models.user import User
 from app.schemas.sos import SOSCreate, SOSResponse
 
 router = APIRouter(prefix="/trips", tags=["Emergency SOS"])
-
-
-def _require_trip_and_membership(db: Session, trip_id: int, user_id: int) -> tuple[Trip, TripMember]:
-    """Verify that the trip exists and the user is an enrolled member."""
-    trip = db.query(Trip).filter(Trip.id == trip_id).first()
-    if trip is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Trip not found.",
-        )
-
-    membership = (
-        db.query(TripMember)
-        .filter(TripMember.trip_id == trip_id, TripMember.user_id == user_id)
-        .first()
-    )
-    if membership is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You must be an active member of this trip.",
-        )
-
-    return trip, membership
 
 
 def _build_sos_response(alert: SOSAlert, user: User | None = None) -> SOSResponse:
@@ -73,7 +50,7 @@ def create_sos_alert(
     current_user: User = Depends(get_current_user),
 ) -> SOSResponse:
     """Trigger an emergency SOS alert. Requires trip membership."""
-    _require_trip_and_membership(db, trip_id, current_user.id)
+    require_trip_and_member(db, trip_id, current_user.id)
 
     now = datetime.now(timezone.utc)
     alert = SOSAlert(
@@ -108,7 +85,7 @@ def get_active_sos_alerts(
     current_user: User = Depends(get_current_user),
 ) -> list[SOSResponse]:
     """List all currently active SOS alerts for a trip."""
-    _require_trip_and_membership(db, trip_id, current_user.id)
+    require_trip_and_member(db, trip_id, current_user.id)
 
     alerts = (
         db.query(SOSAlert)
@@ -136,7 +113,7 @@ def cancel_sos_alert(
     current_user: User = Depends(get_current_user),
 ) -> SOSResponse:
     """Cancel an SOS alert. Only the alert creator or the trip host can cancel it."""
-    trip, _ = _require_trip_and_membership(db, trip_id, current_user.id)
+    trip, _ = require_trip_and_member(db, trip_id, current_user.id)
 
     alert = db.query(SOSAlert).filter(SOSAlert.id == sos_id).first()
     if alert is None:

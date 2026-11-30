@@ -3,8 +3,8 @@ Shared helpers for trip membership verification, settlement state, and member pr
 """
 
 from sqlalchemy.orm import Session
-from fastapi import HTTPException, status
 
+from app.dependencies.trip_access import require_trip, require_trip_member
 from app.models.user import User
 from app.models.trip import Trip, TripMember
 from app.models.expense import TripSettlementState, TripSettlementStatus
@@ -12,24 +12,10 @@ from app.schemas.expense import TripMemberItem
 
 
 def get_trip_and_verify_membership(db: Session, trip_id: int, current_user: User) -> tuple[Trip, TripMember]:
-    """
-    Ensure the trip exists and the current user is an enrolled member.
-    """
-    trip = db.query(Trip).filter(Trip.id == trip_id).first()
-    if not trip:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found.")
-
-    membership = db.query(TripMember).filter(
-        TripMember.trip_id == trip_id,
-        TripMember.user_id == current_user.id
-    ).first()
-
-    if not membership:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not a member of this trip."
-        )
-
+    trip = require_trip(db, trip_id)
+    membership = require_trip_member(
+        db, trip_id, current_user.id, missing_detail="You are not a member of this trip."
+    )
     return trip, membership
 
 

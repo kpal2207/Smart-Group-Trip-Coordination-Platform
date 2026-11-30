@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies.auth import get_current_user
+from app.dependencies.trip_access import require_trip_member
 from app.models.convoy_telemetry import ConvoyTelemetry
 from app.models.trip import Trip, TripMember
 from app.models.user import User
@@ -17,19 +18,6 @@ from app.schemas.telemetry import (
 )
 
 router = APIRouter(prefix="/trips", tags=["Telemetry"])
-
-
-def _require_trip_member(db: Session, trip_id: int, user_id: int) -> None:
-    membership = (
-        db.query(TripMember.id)
-        .filter(TripMember.trip_id == trip_id, TripMember.user_id == user_id)
-        .first()
-    )
-    if membership is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You must be an active member of this trip.",
-        )
 
 
 @router.post(
@@ -50,7 +38,7 @@ def submit_telemetry(
     Ghost Mode pings are retained, while coordinates are masked in every API
     response, including the submitting member's acknowledgement.
     """
-    _require_trip_member(db, trip_id, current_user.id)
+    require_trip_member(db, trip_id, current_user.id)
     trip = (
         db.query(Trip)
         .filter(Trip.id == trip_id)
@@ -114,7 +102,7 @@ def get_convoy_locations(
     or missing pings are unavailable. Ghost Mode always masks both coordinates
     and returns the explicit hidden status.
     """
-    _require_trip_member(db, trip_id, current_user.id)
+    require_trip_member(db, trip_id, current_user.id)
 
     latest_ids = (
         db.query(
