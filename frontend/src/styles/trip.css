@@ -308,3 +308,280 @@
     align-items: stretch;
   }
 }
+
+/* Sprint 3: invite QR and trip membership controls */
+.trip-invite-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 22px;
+  align-items: center;
+}
+
+.trip-invite-details {
+  min-width: 0;
+}
+
+.trip-field-label {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.trip-qr-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #cce5ff;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.trip-qr-panel svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.trip-members-panel {
+  margin: 24px 0;
+  padding: 24px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--card-bg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+}
+
+.trip-members-heading-row,
+.trip-member-row,
+.trip-member-identity,
+.trip-member-actions,
+.trip-transfer-controls {
+  display: flex;
+  align-items: center;
+}
+
+.trip-members-heading-row {
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.trip-members-heading-row h2 {
+  margin: 0 0 4px;
+  font-size: 1.15rem;
+  color: var(--text-color);
+}
+
+.trip-members-heading-row p,
+.trip-transfer-form p,
+.trip-member-permission-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+}
+
+.trip-member-count {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: var(--secondary-color);
+  color: var(--text-color);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.trip-members-list {
+  border-top: 1px solid var(--border-color);
+}
+
+.trip-member-row {
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 2px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.trip-member-identity {
+  min-width: 0;
+  gap: 11px;
+}
+
+.trip-member-identity > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.trip-member-identity strong {
+  overflow-wrap: anywhere;
+  color: var(--text-color);
+  font-size: 0.92rem;
+}
+
+.trip-member-identity > div > span {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.trip-member-avatar {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--secondary-color);
+  color: var(--primary-color);
+  font-weight: 700;
+}
+
+.trip-member-actions {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.trip-role-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 20px;
+  color: var(--text-muted);
+  font-size: 0.77rem;
+  font-weight: 600;
+}
+
+.trip-role-pill.host {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.btn-remove-member {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #fecaca;
+  background: #fff;
+  color: #b91c1c;
+}
+
+.btn-remove-member:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.trip-transfer-form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-color);
+}
+
+.trip-transfer-form label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-color);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.trip-transfer-controls {
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.trip-transfer-controls select {
+  min-width: 180px;
+  max-width: 250px;
+  padding: 9px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--text-color);
+}
+
+.trip-management-message {
+  margin: 10px 0;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 0.88rem;
+}
+
+.trip-management-message.error {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.trip-management-message.success {
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.trip-members-empty {
+  margin: 14px 0;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}
+
+.trip-member-permission-note {
+  margin-top: 16px;
+}
+
+@media (max-width: 700px) {
+  .trip-invite-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .trip-qr-panel {
+    width: fit-content;
+    justify-self: center;
+  }
+
+  .trip-transfer-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .trip-transfer-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .trip-transfer-controls select {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .trip-members-panel {
+    padding: 16px;
+  }
+
+  .trip-member-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .trip-member-actions {
+    width: 100%;
+    justify-content: flex-start;
+    padding-left: 47px;
+  }
+}

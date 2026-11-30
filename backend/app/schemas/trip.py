@@ -3,7 +3,7 @@ Pydantic schemas for Trip creation, join, and responses.
 """
 
 from datetime import date, datetime
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class TripCreate(BaseModel):
@@ -81,3 +81,26 @@ class JoinResponse(BaseModel):
     message: str
     trip: TripResponse
     membership: MemberResponse
+
+
+class HostTransferRequest(BaseModel):
+    """Request to transfer host ownership to an existing trip member."""
+
+    new_host_id: int = Field(gt=0)
+
+
+class TripMemberDetailResponse(BaseModel):
+    """Safe member details used by the trip member-management panel."""
+
+    trip_id: int
+    user_id: int
+    name: str
+    role: str
+    joined_at: datetime
+
+
+class MemberRemovalResponse(BaseModel):
+    """Confirmation returned after a member is removed."""
+
+    message: str
+    removed_user_id: int
