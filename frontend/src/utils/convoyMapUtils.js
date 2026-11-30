@@ -18,14 +18,14 @@
  *   recorded_at           ISO timestamp of the last ping
  */
 
-import { normalizeCoordinates } from './geolocation.js';
+import { DEFAULT_STALE_AFTER_MS, normalizeCoordinates } from './geolocation.js';
 
 /**
  * A ping older than this is drawn as Stale. geolocation.js documents polling
  * intervals of up to 30 s for slow vehicles, so 60 s means "missed ~2 pings".
  * ConvoyMap accepts a `staleAfterMs` prop to override it.
  */
-export const DEFAULT_STALE_AFTER_MS = 60_000;
+export { DEFAULT_STALE_AFTER_MS };
 
 export const MARKER_STATUS = Object.freeze({
   FRESH: 'fresh',

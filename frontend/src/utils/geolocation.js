@@ -389,6 +389,21 @@ export function formatDistance(distanceKm) {
   return `${d.toFixed(1)} km`;
 }
 
+export const DEFAULT_STALE_AFTER_MS = 60_000;
+const UNAVAILABLE_AFTER_MS = 300_000;
+
+/** Choose a designated leader or the fastest vehicle from eligible candidates. */
+export function selectConvoyLeader(vehicles) {
+  const designatedLead = vehicles.find(
+    (m) =>
+      m.is_lead ||
+      m.user_id === 'sim-car-1' ||
+      (typeof m.user_id === 'string' && m.user_id.endsWith('sim-car-1')) ||
+      m.name?.includes('Lead')
+  );
+  return designatedLead || [...vehicles].sort((a, b) => (b.speed_kmh || 0) - (a.speed_kmh || 0))[0] || null;
+}
+
 /**
  * Computes telemetry status based on recording age and privacy settings.
  * - 'hidden' if member is in Ghost Mode
@@ -415,12 +430,12 @@ export function getMemberLocationStatus(member, currentTime = new Date()) {
   }
 
   const currentMs = new Date(currentTime).getTime();
-  const ageSeconds = (currentMs - recordedMs) / 1000;
+  const ageMs = currentMs - recordedMs;
 
-  if (ageSeconds <= 60) {
+  if (ageMs <= DEFAULT_STALE_AFTER_MS) {
     return 'fresh';
   }
-  if (ageSeconds <= 300) {
+  if (ageMs <= UNAVAILABLE_AFTER_MS) {
     return 'stale';
   }
   return 'unavailable';

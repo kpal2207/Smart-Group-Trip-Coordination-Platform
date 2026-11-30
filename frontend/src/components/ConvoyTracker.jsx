@@ -9,6 +9,7 @@ import {
   getMemberLocationStatus,
   buildBroadcastTelemetryPayload,
   getValidConvoyVehicles,
+  selectConvoyLeader,
   evaluateConvoyAlertRegistry,
 } from '../utils/geolocation';
 import {
@@ -604,16 +605,7 @@ const ConvoyTracker = ({
       return { leader: null, laggingMembers: [], validVehicles: [] };
     }
 
-    // Lead vehicle is designated (sim-car-1 / is_lead) or the one with highest speed
-    const designatedLead = valid.find(
-      (m) =>
-        m.is_lead ||
-        m.user_id === 'sim-car-1' ||
-        (typeof m.user_id === 'string' && m.user_id.endsWith('sim-car-1')) ||
-        m.name?.includes('Lead')
-    );
-    const sorted = [...valid].sort((a, b) => (b.speed_kmh || 0) - (a.speed_kmh || 0));
-    const lead = designatedLead || sorted[0];
+    const lead = selectConvoyLeader(valid);
 
     // Compute lag for each vehicle relative to the leader
     const lagging = [];

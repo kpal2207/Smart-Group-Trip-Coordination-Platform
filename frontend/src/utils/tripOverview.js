@@ -8,6 +8,7 @@ import {
   formatDistance,
   getMemberLocationStatus,
   getValidConvoyVehicles,
+  selectConvoyLeader,
 } from './geolocation.js';
 
 /**
@@ -201,15 +202,7 @@ export function buildTripGlanceSummary({ trip, rsvpSummary = null, convoyMembers
   const membersList = Array.isArray(convoyMembers) ? convoyMembers : [];
   const validVehicles = getValidConvoyVehicles(membersList, now);
 
-  const designatedLead = validVehicles.find(
-    (m) =>
-      m.is_lead ||
-      m.user_id === 'sim-car-1' ||
-      (typeof m.user_id === 'string' && m.user_id.endsWith('sim-car-1')) ||
-      m.name?.includes('Lead')
-  );
-  const sorted = [...validVehicles].sort((a, b) => (b.speed_kmh || 0) - (a.speed_kmh || 0));
-  const leader = designatedLead || sorted[0] || null;
+  const leader = selectConvoyLeader(validVehicles);
 
   const statusCounts = { fresh: 0, stale: 0, unavailable: 0, hidden: 0 };
   const memberSnapshots = membersList.map((member) => {
