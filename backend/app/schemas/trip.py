@@ -2,8 +2,18 @@
 Pydantic schemas for Trip creation, join, and responses.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+
+
+def _ensure_utc(dt: datetime | None) -> datetime | None:
+    """Ensure datetimes returned in API responses carry an explicit UTC timezone."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 class TripCreate(BaseModel):
@@ -14,6 +24,7 @@ class TripCreate(BaseModel):
     destination: str
     start_date: date
     end_date: date
+    rsvp_deadline: datetime | None = None
 
     @field_validator("title")
     @classmethod
@@ -90,6 +101,11 @@ class TripResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    @field_validator("rsvp_deadline", mode="after")
+    @classmethod
+    def serialize_deadline_utc(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v)
+
     @computed_field
     @property
     def status(self) -> str:
@@ -112,6 +128,8 @@ class MemberResponse(BaseModel):
     trip_id: int
     user_id: int
     role: str
+    rsvp_status: str = "pending"
+    rsvp_updated_at: datetime | None = None
     joined_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -123,3 +141,52 @@ class JoinResponse(BaseModel):
     message: str
     trip: TripResponse
     membership: MemberResponse
+
+
+class RSVPUpdate(BaseModel):
+    """Payload for submitting or updating a member's RSVP response."""
+
+    status: Literal["going", "maybe", "declined"]
+
+
+class TripDeadlineUpdate(BaseModel):
+    """Payload for host-only RSVP deadline updates."""
+
+    rsvp_deadline: datetime | None = None
+
+
+class RSVPMemberDetail(BaseModel):
+    """Per-member RSVP details returned in the trip RSVP summary."""
+
+    user_id: int
+    name: str
+    role: str
+    rsvp_status: str
+    rsvp_updated_at: datetime | None = None
+    joined_at: datetime
+
+
+class RSVPSummaryCounts(BaseModel):
+    """Aggregate RSVP counts for a trip."""
+
+    total_members: int
+    going: int
+    maybe: int
+    declined: int
+    pending: int
+
+
+class TripRSVPSummaryResponse(BaseModel):
+    """Complete RSVP summary, deadline state, and member breakdown for a trip."""
+
+    trip_id: int
+    rsvp_deadline: datetime | None = None
+    is_deadline_passed: bool
+    my_rsvp_status: str
+    counts: RSVPSummaryCounts
+    members: list[RSVPMemberDetail]
+
+    @field_validator("rsvp_deadline", mode="after")
+    @classmethod
+    def serialize_deadline_utc(cls, v: datetime | None) -> datetime | None:
+        return _ensure_utc(v)

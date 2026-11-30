@@ -16,3 +16,13 @@ export const getTripDetails = (tripId) => api.get(`/trips/${tripId}`);
 
 // POST /trips/join — Join a trip via JSON payload {"trip_code": "..."}
 export const joinTripByCode = (tripCode) => api.post('/trips/join', { trip_code: tripCode });
+
+// GET /trips/{trip_id}/rsvp-summary — Get RSVP counts, deadline state, and member statuses
+export const getTripRsvpSummary = (tripId) => api.get(`/trips/${tripId}/rsvp-summary`);
+
+// PUT /trips/{trip_id}/rsvp — Submit or update current user's RSVP ('going' | 'maybe' | 'declined')
+export const submitTripRsvp = (tripId, status) => api.put(`/trips/${tripId}/rsvp`, { status });
+
+// PATCH /trips/{trip_id}/rsvp-deadline — Host-only update of the RSVP deadline
+export const updateTripRsvpDeadline = (tripId, rsvpDeadline) =>
+  api.patch(`/trips/${tripId}/rsvp-deadline`, { rsvp_deadline: rsvpDeadline });

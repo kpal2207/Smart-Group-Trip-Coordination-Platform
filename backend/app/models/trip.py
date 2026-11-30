@@ -47,6 +47,14 @@ class MemberRole(str, enum.Enum):
     member = "member"
 
 
+class RSVPStatus(str, enum.Enum):
+    """RSVP response status for a trip member."""
+    pending = "pending"
+    going = "going"
+    maybe = "maybe"
+    declined = "declined"
+
+
 class TripStatus(str, enum.Enum):
     """Lifecycle status of a trip."""
     active = "active"
@@ -126,6 +134,8 @@ class TripMember(Base):
     trip_id = Column(Integer, ForeignKey("trips.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     role    = Column(SAEnum(MemberRole), default=MemberRole.member, nullable=False)
+    rsvp_status     = Column(SAEnum(RSVPStatus), default=RSVPStatus.pending, nullable=False)
+    rsvp_updated_at = Column(UTCDateTime, nullable=True)
 
     joined_at = Column(
         DateTime,
