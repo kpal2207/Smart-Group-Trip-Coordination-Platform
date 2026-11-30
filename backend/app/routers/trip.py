@@ -16,8 +16,23 @@ from app.database import get_db
 from app.dependencies.auth import get_current_user
 from app.models.trip import Trip, TripMember
 from app.models.user import User
-from app.schemas.trip import TripCreate, TripResponse, TripJoin, JoinResponse, MemberResponse
-from app.services.trip import create_trip, join_trip_by_code
+from app.schemas.trip import (
+    TripCreate,
+    TripResponse,
+    TripJoin,
+    JoinResponse,
+    MemberResponse,
+    RSVPUpdate,
+    TripDeadlineUpdate,
+    TripRSVPSummaryResponse,
+)
+from app.services.trip import (
+    create_trip,
+    join_trip_by_code,
+    submit_rsvp,
+    update_rsvp_deadline,
+    get_trip_rsvp_summary,
+)
 
 router = APIRouter(prefix="/trips", tags=["Trips"])
 
@@ -143,3 +158,55 @@ def get_trip(
             detail="Trip not found or you are not a member.",
         )
     return trip
+
+
+# ---------------------------------------------------------------------------
+# PUT /trips/{trip_id}/rsvp  — submit or update member RSVP
+# ---------------------------------------------------------------------------
+
+@router.put("/{trip_id}/rsvp", response_model=MemberResponse, status_code=status.HTTP_200_OK)
+def update_my_rsvp(
+    trip_id: int,
+    payload: RSVPUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Submit or update the authenticated member's RSVP ('going', 'maybe', 'declined').
+    Rejects responses with 400 Bad Request once the trip's rsvp_deadline has passed.
+    """
+    return submit_rsvp(db, trip_id, current_user, payload.status)
+
+
+# ---------------------------------------------------------------------------
+# GET /trips/{trip_id}/rsvp-summary  — host & member RSVP summary
+# ---------------------------------------------------------------------------
+
+@router.get("/{trip_id}/rsvp-summary", response_model=TripRSVPSummaryResponse)
+def read_rsvp_summary(
+    trip_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Return RSVP counts (going, maybe, declined, pending), deadline state,
+    and per-member RSVP statuses for a trip.
+    """
+    return get_trip_rsvp_summary(db, trip_id, current_user)
+
+
+# ---------------------------------------------------------------------------
+# PATCH /trips/{trip_id}/rsvp-deadline  — host-only RSVP deadline update
+# ---------------------------------------------------------------------------
+
+@router.patch("/{trip_id}/rsvp-deadline", response_model=TripResponse)
+def set_rsvp_deadline(
+    trip_id: int,
+    payload: TripDeadlineUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Allow the trip host to set, extend, or clear the trip's RSVP deadline.
+    """
+    return update_rsvp_deadline(db, trip_id, current_user, payload.rsvp_deadline)
