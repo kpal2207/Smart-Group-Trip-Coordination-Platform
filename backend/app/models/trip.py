@@ -31,12 +31,16 @@ class UTCDateTime(TypeDecorator):
     def process_bind_param(self, value, dialect):
         if value is None:
             return None
-        utc_value = self.process_result_value(value, dialect)
+        utc_value = self._as_utc(value)
         return utc_value if self.timezone_aware else utc_value.replace(tzinfo=None)
 
     def process_result_value(self, value, dialect):
         if value is None:
             return None
+        return self._as_utc(value)
+
+    @staticmethod
+    def _as_utc(value: datetime) -> datetime:
         if value.tzinfo is None or value.utcoffset() is None:
             return value.replace(tzinfo=timezone.utc)
         return value.astimezone(timezone.utc)

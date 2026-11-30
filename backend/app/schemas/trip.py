@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
-from app.trip_lifecycle import is_trip_ended
+from app.trip_lifecycle import trip_end_reason
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
     """Ensure datetimes returned in API responses carry an explicit UTC timezone."""
@@ -95,7 +95,8 @@ class TripResponse(BaseModel):
     @computed_field
     @property
     def status(self) -> str:
-        return "ended" if is_trip_ended(self.trip_status, self.end_date, today=date.today()) else "active"
+        reason = trip_end_reason(self.trip_status, self.end_date, today=date.today())
+        return "ended" if reason else "active"
 
 
 class TripJoin(BaseModel):

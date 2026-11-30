@@ -1,8 +1,15 @@
-"""Shared rules for determining whether a trip has ended."""
+"""Shared rules for determining how a trip has ended."""
 
 from datetime import date
+from typing import Literal
 
 
-def is_trip_ended(trip_status: str, end_date: date | None, *, today: date) -> bool:
-    """A host-ended trip is closed immediately, and its scheduled end date is inclusive."""
-    return trip_status == "ended" or (end_date is not None and end_date < today)
+def trip_end_reason(
+    trip_status: str, end_date: date | None, *, today: date
+) -> Literal["host", "scheduled"] | None:
+    """Host closure takes precedence. Scheduled trips stay open through their end date."""
+    if trip_status == "ended":
+        return "host"
+    if end_date is not None and end_date < today:
+        return "scheduled"
+    return None
