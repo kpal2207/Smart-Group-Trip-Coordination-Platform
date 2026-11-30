@@ -148,7 +148,6 @@ class RSVPMemberDetail(BaseModel):
 
     user_id: int
     name: str
-    email: str
     role: str
     rsvp_status: str
     rsvp_updated_at: datetime | None = None

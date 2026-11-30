@@ -241,7 +241,6 @@ def get_trip_rsvp_summary(
             RSVPMemberDetail(
                 user_id=user.id,
                 name=user.name,
-                email=user.email,
                 role=role_val,
                 rsvp_status=status_val,
                 rsvp_updated_at=member.rsvp_updated_at,

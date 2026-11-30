@@ -87,9 +87,10 @@ class TestRSVPBeforeAndAfterDeadline:
         assert rsvp2_change.status_code == 200
         assert rsvp2_change.json()["rsvp_status"] == "declined"
 
-        # Host summary reflects exact counts
+        # Host summary reflects exact counts and does not expose member emails
         updated_summary = client.get(f"/trips/{trip_id}/rsvp-summary", headers=auth_header).json()
         assert updated_summary["my_rsvp_status"] == "going"
+        assert all("email" not in m for m in updated_summary["members"])
         assert updated_summary["counts"] == {
             "total_members": 2,
             "going": 1,
