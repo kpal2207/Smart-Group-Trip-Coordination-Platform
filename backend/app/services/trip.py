@@ -118,15 +118,6 @@ def join_trip_by_code(db: Session, trip_code: str, current_user: User) -> tuple[
     db.refresh(trip)
     return trip, membership
 
-@router.patch("/{trip_id}/meeting-point", response_model=TripResponse)
-def change_meeting_point(
-    trip_id: int,
-    point: MeetingPointUpdate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    return update_meeting_point(db, trip_id, point, current_user)
-
 def update_meeting_point(
     db: Session, trip_id: int, point: MeetingPointUpdate, current_user: User
 ) -> Trip:
