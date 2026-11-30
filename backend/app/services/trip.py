@@ -154,3 +154,29 @@ def update_meeting_point(
     db.commit()
     db.refresh(trip)
     return trip
+
+def end_trip(db: Session, trip_id: int, current_user: User) -> Trip:
+    trip = (
+        db.query(Trip)
+        .join(TripMember, TripMember.trip_id == Trip.id)
+        .filter(Trip.id == trip_id, TripMember.user_id == current_user.id)
+        .with_for_update(of=Trip)
+        .first()
+    )
+
+    if trip is None:
+        raise HTTPException(status_code=404, detail="Trip not found.")
+
+    if trip.host_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the host can end the trip.",
+        )
+
+    if trip.trip_status == "ended":
+        return trip
+
+    trip.trip_status = "ended"
+    db.commit()
+    db.refresh(trip)
+    return trip
