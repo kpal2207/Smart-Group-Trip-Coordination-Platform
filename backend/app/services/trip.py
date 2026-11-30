@@ -126,3 +126,40 @@ def change_meeting_point(
     current_user: User = Depends(get_current_user),
 ):
     return update_meeting_point(db, trip_id, point, current_user)
+
+def update_meeting_point(
+    db: Session, trip_id: int, point: MeetingPointUpdate, current_user: User
+) -> Trip:
+    trip = (
+        db.query(Trip)
+        .join(TripMember, TripMember.trip_id == Trip.id)
+        .filter(Trip.id == trip_id, TripMember.user_id == current_user.id)
+        .with_for_update(of=Trip)
+        .first()
+    )
+    if trip is None:
+        raise HTTPException(status_code=404, detail="Trip not found.")
+    if trip.host_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the host can update the meeting point.",
+        )
+
+    new_point = (point.meeting_point_name, point.meeting_point_lat, point.meeting_point_lng)
+    if (trip.meeting_point_name, trip.meeting_point_lat, trip.meeting_point_lng) == new_point:
+        return trip
+
+    trip.meeting_point_name, trip.meeting_point_lat, trip.meeting_point_lng = new_point
+
+    for member in trip.members:
+        if member.user_id != current_user.id:
+            db.add(Notification(
+                user_id=member.user_id,
+                trip_id=trip.id,
+                notification_type="meeting_point_updated",
+                message=f"The host updated the meeting point to {point.meeting_point_name}.",
+            ))
+
+    db.commit()
+    db.refresh(trip)
+    return trip
