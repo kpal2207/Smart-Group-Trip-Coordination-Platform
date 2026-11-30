@@ -17,7 +17,7 @@ import {
   MARKER_STATUS,
   toFiniteNumber,
 } from './convoyMapUtils.js';
-import { getValidConvoyVehicles } from './geolocation.js';
+import { getValidConvoyVehicles, selectConvoyLeader } from './geolocation.js';
 
 export const FALLBACK_ROUTE_LABEL = 'Straight-line fallback — road routing unavailable.';
 export const ROAD_ROUTE_LABEL = 'Road route';
@@ -100,16 +100,7 @@ function findDesignatedLeaderCandidate(members, { leaderId = null, now = Date.no
     if (byLeaderId) return byLeaderId;
   }
 
-  // Match ConvoyTracker.jsx leader-selection logic: designated lead or highest speed among valid vehicles.
-  const designatedLead = valid.find(
-    (m) =>
-      m.is_lead ||
-      m.user_id === 'sim-car-1' ||
-      (typeof m.user_id === 'string' && m.user_id.endsWith('sim-car-1')) ||
-      m.name?.includes('Lead')
-  );
-  const sorted = [...valid].sort((a, b) => (b.speed_kmh || 0) - (a.speed_kmh || 0));
-  return designatedLead || sorted[0] || null;
+  return selectConvoyLeader(valid);
 }
 
 /**
