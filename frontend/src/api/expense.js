@@ -30,6 +30,10 @@ export const acceptExpense = (expenseId) =>
 export const settleBalance = (tripId, data) =>
   api.post(`/trips/${tripId}/settlements`, data);
 
+// 4b. Host Payment Nudges (Sprint 3 Issue #43)
+export const nudgePendingMembers = (tripId) =>
+  api.post(`/trips/${tripId}/expenses/nudge`);
+
 // 5. In-App Notifications
 export const getNotifications = () =>
   api.get('/notifications');

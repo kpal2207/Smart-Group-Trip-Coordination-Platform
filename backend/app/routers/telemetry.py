@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies.auth import get_current_user
 from app.models.convoy_telemetry import ConvoyTelemetry
-from app.models.trip import TripMember
+from app.models.trip import Trip, TripMember
 from app.models.user import User
 from app.schemas.telemetry import (
     ConvoyLocationResponse,
@@ -51,6 +51,20 @@ def submit_telemetry(
     response, including the submitting member's acknowledgement.
     """
     _require_trip_member(db, trip_id, current_user.id)
+
+    trip = db.query(Trip).filter(Trip.id == trip_id).first()
+    if trip is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Trip not found.",
+        )
+    today = datetime.now(timezone.utc).date()
+    if trip.end_date < today or getattr(trip, 'status', None) in ('ended', 'completed'):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Trip has ended. Telemetry submissions are no longer accepted.",
+        )
+
     ping = ConvoyTelemetry(
         trip_id=trip_id,
         user_id=current_user.id,
