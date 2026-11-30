@@ -81,6 +81,8 @@ class TripResponse(BaseModel):
     @computed_field
     @property
     def status(self) -> str:
+        if self.trip_status == "ended":
+            return "ended"
         if self.end_date and self.end_date < date.today():
             return "ended"
         return "active"
