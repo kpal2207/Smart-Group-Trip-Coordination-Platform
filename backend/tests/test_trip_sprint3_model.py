@@ -8,11 +8,12 @@ Covers:
 - Migration and GOASP2DM data preservation
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import pytest
 from pydantic import ValidationError
 
-from app.models.trip import Trip, TripStatus
+from app.models.sos import SOSAlert
+from app.models.trip import Trip, TripMember, TripStatus
 from app.schemas.trip import MeetingPointUpdate, TripResponse
 from scripts.verify_sprint3_migration import run_verification
 
@@ -160,3 +161,40 @@ def test_host_ended_trip_with_future_end_date_reports_ended():
     response = trip.model_dump()
     assert response["trip_status"] == "ended"
     assert response["status"] == "ended"
+
+
+def test_trip_and_sos_timestamps_round_trip_as_utc(db, test_user):
+    utc_time = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+    local_time = utc_time.astimezone(timezone(timedelta(hours=5, minutes=30)))
+    legacy_time = utc_time.replace(tzinfo=None)
+    trip = Trip(
+        title="Timestamp test",
+        destination="Goa",
+        start_date=utc_time.date(),
+        end_date=utc_time.date(),
+        host_id=test_user.id,
+        trip_code="TIMESTMP",
+        created_at=legacy_time,
+        updated_at=local_time,
+    )
+    db.add(trip)
+    db.flush()
+    member = TripMember(trip_id=trip.id, user_id=test_user.id, joined_at=local_time)
+    alert = SOSAlert(
+        trip_id=trip.id,
+        user_id=test_user.id,
+        created_at=local_time,
+        updated_at=legacy_time,
+        resolved_at=local_time,
+    )
+    db.add_all([member, alert])
+    db.commit()
+
+    for instance in (trip, member, alert):
+        db.refresh(instance)
+    for timestamp in (
+        trip.created_at, trip.updated_at, member.joined_at,
+        alert.created_at, alert.updated_at, alert.resolved_at,
+    ):
+        assert timestamp == utc_time
+        assert timestamp.tzinfo is timezone.utc

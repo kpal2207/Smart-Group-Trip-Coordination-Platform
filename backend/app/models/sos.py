@@ -2,12 +2,13 @@
 from datetime import datetime, timezone
 import enum
 from sqlalchemy import (
-    Column, Integer, Text, Float, DateTime,
+    Column, Integer, Text, Float,
     ForeignKey, Enum as SAEnum
 )
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+from app.models.trip import UTCDateTime
 
 
 class SOSStatus(str, enum.Enum):
@@ -31,17 +32,17 @@ class SOSAlert(Base):
     message = Column(Text, nullable=True)
 
     created_at = Column(
-        DateTime,
+        UTCDateTime(timezone_aware=False),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
     updated_at = Column(
-        DateTime,
+        UTCDateTime(timezone_aware=False),
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
-    resolved_at = Column(DateTime, nullable=True)
+    resolved_at = Column(UTCDateTime(timezone_aware=False), nullable=True)
 
     trip = relationship("Trip", foreign_keys=[trip_id])
     user = relationship("User", foreign_keys=[user_id])
