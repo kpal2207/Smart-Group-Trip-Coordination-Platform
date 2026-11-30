@@ -252,7 +252,7 @@ class TestListAndGetTrip:
         response = client.get("/trips/")
         assert response.status_code == 401
 
-    def test_only_host_can_change_meeting_point(client, auth_header, auth_header_second):
+    def test_only_host_can_change_meeting_point(self, client, auth_header, auth_header_second):
         # Create a trip as the host and join as a second user.
         created = _create_trip(client, auth_header)
         assert created.status_code == 201, created.text
