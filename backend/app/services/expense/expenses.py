@@ -12,7 +12,7 @@ from app.models.expense import (
     Expense, ExpenseSplit, Notification,
     ExpenseStatus, TripSettlementStatus
 )
-from app.schemas.expense import ExpenseCreate, CustomSplitItem
+from app.schemas.expense import ExpenseCreate, CustomSplitItem, PercentageSplitItem
 from app.services.expense.common import (
     get_trip_and_verify_membership,
     get_or_create_settlement_state,
@@ -25,7 +25,8 @@ def validate_and_compute_splits(
     total_amount: Decimal,
     split_type: str,
     member_ids: list[int],
-    custom_splits: list[CustomSplitItem]
+    custom_splits: list[CustomSplitItem],
+    percentage_splits: list[PercentageSplitItem] | None = None,
 ) -> list[tuple[int, Decimal]]:
     """
     Validate that all target users are valid members of the trip,
@@ -74,6 +75,62 @@ def validate_and_compute_splits(
             )
         return computed
 
+    elif split_type == "percentage":
+        if not percentage_splits:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Percentage splits must specify members and percentages."
+            )
+
+        for item in percentage_splits:
+            if item.user_id not in trip_member_user_ids:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"User ID {item.user_id} is not a member of this trip."
+                )
+            if item.percentage <= Decimal("0"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Percentage must be greater than 0."
+                )
+
+        total_pct = sum(item.percentage for item in percentage_splits)
+        if abs(total_pct - Decimal("100")) > Decimal("0.001"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Percentages must total 100%, got {total_pct}%."
+            )
+
+        # Decimal arithmetic: Calculate exact shares to the cent
+        cents_total = int(round(total_amount * 100))
+        member_shares = []
+        for idx, item in enumerate(percentage_splits):
+            exact_cents = (Decimal(cents_total) * item.percentage) / Decimal("100")
+            base_cents = int(exact_cents)
+            member_shares.append({
+                "idx": idx,
+                "user_id": item.user_id,
+                "base_cents": base_cents,
+                "fractional_cents": exact_cents - Decimal(base_cents),
+            })
+
+        allocated_cents = sum(m["base_cents"] for m in member_shares)
+        remainder_cents = cents_total - allocated_cents
+
+        # Deterministic remainder distribution: sort by largest fractional remainder descending
+        sorted_by_fraction = sorted(
+            member_shares,
+            key=lambda m: (-m["fractional_cents"], m["idx"])
+        )
+        for i in range(remainder_cents):
+            sorted_by_fraction[i]["base_cents"] += 1
+
+        computed = [
+            (m["user_id"], Decimal(m["base_cents"]) / Decimal(100))
+            for m in member_shares
+        ]
+        return computed
+
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid split_type.")
 
 
@@ -103,7 +160,8 @@ def record_expense(db: Session, trip_id: int, expense_data: ExpenseCreate, curre
         total_amount=expense_data.amount,
         split_type=expense_data.split_type,
         member_ids=expense_data.member_ids,
-        custom_splits=expense_data.custom_splits
+        custom_splits=expense_data.custom_splits,
+        percentage_splits=getattr(expense_data, "percentage_splits", None),
     )
 
     # If payer is the only member in split, auto-accept; otherwise pending_review

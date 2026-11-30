@@ -5,10 +5,11 @@ import { submitTelemetry, getConvoyLocations } from '../api/telemetry';
 import {
   calculateHaversineDistance,
   DEFAULT_CONVOY_LAG_THRESHOLD_KM,
-  calculateConvoyCentroid,
+  DEFAULT_CONVOY_REGROUP_THRESHOLD_KM,
   getMemberLocationStatus,
   buildBroadcastTelemetryPayload,
   getValidConvoyVehicles,
+  evaluateConvoyAlertRegistry,
 } from '../utils/geolocation';
 import {
   generateConvoySimulationStep,
@@ -19,6 +20,7 @@ import {
   createSimulationSessionId,
   SIMULATED_CAR_IDS,
 } from '../utils/convoySimulator';
+import ConvoyMap from './ConvoyMap';
 import '../styles/convoy.css';
 
 // Helper to render accessible status pill for convoy member cards
@@ -36,8 +38,16 @@ const renderMemberStatusPill = (member, clock) => {
   return <span className="member-status-pill pill-fresh" aria-label="Status: Fresh">🟢 Fresh</span>;
 };
 
-const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
+const ConvoyTracker = ({
+  tripId,
+  tripTitle,
+  onTelemetryUpdate,
+  onSeparationAlert,
+  isEnded = false,
+  tripStatus = 'active',
+}) => {
   const { user } = useContext(AuthContext);
+  const isTripEnded = Boolean(isEnded || tripStatus === 'ended');
 
   // Real Convoy Members state: Map of user_id -> member location object
   const [members, setMembers] = useState([]);
@@ -55,11 +65,12 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
   // Live clock: re-evaluates ping aging every 5s without requiring page reload
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
+    if (isTripEnded) return;
     const timer = setInterval(() => {
       setClock(Date.now());
     }, 5000);
     return () => clearInterval(timer);
-  }, []);
+  }, [isTripEnded]);
 
   // Local current location state
   const [myLocation, setMyLocation] = useState({
@@ -82,6 +93,7 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
   const sessionIdRef = useRef(null);
   const fetchRequestIdRef = useRef(0);
   const fetchAbortControllerRef = useRef(null);
+  const alertRegistryRef = useRef({});
 
   // Synchronize refs with state for timer interval closures
   useEffect(() => {
@@ -92,8 +104,49 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
     simPhaseRef.current = simPhase;
   }, [simPhase]);
 
+  // Clean up all timers, tracking, and Realtime channels when trip ends or unmounts
+  useEffect(() => {
+    if (isTripEnded) {
+      if (geoWatchRef.current && navigator.geolocation) {
+        navigator.geolocation.clearWatch(geoWatchRef.current);
+        geoWatchRef.current = null;
+      }
+      setIsBroadcasting(false);
+      hasRealGpsFixRef.current = false;
+      realGpsLocationRef.current = null;
+
+      if (simTimerRef.current) {
+        clearInterval(simTimerRef.current);
+        simTimerRef.current = null;
+      }
+      isSimulatingRef.current = false;
+      setIsSimulating(false);
+      sessionIdRef.current = null;
+      alertRegistryRef.current = {};
+
+      fetchRequestIdRef.current += 1;
+      if (fetchAbortControllerRef.current) {
+        try {
+          fetchAbortControllerRef.current.abort();
+        } catch (_) {}
+        fetchAbortControllerRef.current = null;
+      }
+
+      if (channelRef.current && supabase) {
+        try {
+          supabase.removeChannel(channelRef.current);
+        } catch (_) {}
+        channelRef.current = null;
+      }
+      setIsConnected(false);
+      isConnectedRef.current = false;
+    }
+  }, [isTripEnded]);
+
   // 1. Initial Load: Fetch latest convoy locations from backend
   const fetchLocations = async () => {
+    if (isTripEnded) return;
+
     // Invalidate and abort any in-flight fetch request
     if (fetchAbortControllerRef.current) {
       try {
@@ -133,7 +186,7 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
 
   // 2. Supabase Realtime Setup
   useEffect(() => {
-    if (!tripId || !supabase) return;
+    if (!tripId || isTripEnded || !supabase) return;
 
     fetchLocations();
 
@@ -255,10 +308,12 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
         navigator.geolocation.clearWatch(geoWatchRef.current);
       }
     };
-  }, [tripId, user]);
+  }, [tripId, user, isTripEnded]);
 
   // 3. Helper to broadcast a telemetry ping (to FastAPI + Supabase Realtime)
   const emitTelemetryPing = async (pingData) => {
+    if (isTripEnded) return;
+
     // A. Send sub-second Realtime broadcast to all convoy members
     // CRITICAL PRIVACY: Mask coordinates to null if Ghost Mode is active so raw GPS is never transmitted over WebSocket!
     if (channelRef.current && isConnectedRef.current) {
@@ -280,6 +335,8 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
 
   // 4. Start / Stop Real Device GPS Broadcasting
   const toggleDeviceGPS = () => {
+    if (isTripEnded) return;
+
     if (isBroadcasting) {
       if (geoWatchRef.current && navigator.geolocation) {
         navigator.geolocation.clearWatch(geoWatchRef.current);
@@ -382,6 +439,8 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
   };
 
   const toggleSimulation = () => {
+    if (isTripEnded) return;
+
     if (isSimulating) {
       stopSimulation();
     } else {
@@ -450,6 +509,7 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
       })
     );
     sessionIdRef.current = null;
+    alertRegistryRef.current = {};
 
     // Invalidate in-flight requests before fetching fresh locations
     fetchRequestIdRef.current += 1;
@@ -496,14 +556,14 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
     return members;
   }, [isSimulating, simulatedMembers, members]);
 
-  // Centroid & Lag Calculations across visible vehicles
-  const { leader, validVehicles, laggingMembers, centroid } = useMemo(() => {
+  // Lag calculations use only fresh or stale positions.
+  const { leader, laggingMembers, validVehicles } = useMemo(() => {
     // Limit validVehicles strictly to members with valid coordinates and 'fresh' or 'stale' status
     // Drops 'unavailable' (>300s expired) and 'hidden' (ghost) members from radar, centroid, and lag alerts
     const valid = getValidConvoyVehicles(displayedMembers, clock);
 
     if (valid.length === 0) {
-      return { leader: null, validVehicles: [], laggingMembers: [], centroid: null };
+      return { leader: null, laggingMembers: [], validVehicles: [] };
     }
 
     // Lead vehicle is designated (sim-car-1 / is_lead) or the one with highest speed
@@ -534,9 +594,49 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
       }
     });
 
-    const cent = calculateConvoyCentroid(valid);
-    return { leader: lead, validVehicles: valid, laggingMembers: lagging, centroid: cent };
+    return {
+      leader: lead,
+      laggingMembers: lagging,
+      validVehicles: valid,
+    };
   }, [displayedMembers, clock]);
+
+  // Emit alert notifications only when a vehicle newly crosses the 2.0 km separation threshold.
+  // Kept strictly inside useEffect so side effects, ref updates, and event dispatching never occur during render or useMemo.
+  useEffect(() => {
+    if (isTripEnded || !validVehicles || validVehicles.length === 0 || !leader) return;
+
+    const alertEvaluation = evaluateConvoyAlertRegistry(
+      alertRegistryRef.current,
+      validVehicles,
+      leader
+    );
+    alertRegistryRef.current = alertEvaluation.registry;
+
+    if (alertEvaluation.emittedAlerts && alertEvaluation.emittedAlerts.length > 0) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('convoy:separation_alert', {
+            detail: {
+              tripId,
+              alerts: alertEvaluation.emittedAlerts,
+            },
+          })
+        );
+      }
+      if (typeof onSeparationAlert === 'function') {
+        onSeparationAlert(alertEvaluation.emittedAlerts);
+      }
+    }
+  }, [validVehicles, leader, tripId, onSeparationAlert, isTripEnded]);
+
+  const mapMembers = useMemo(() => displayedMembers.map((member) => {
+    const status = getMemberLocationStatus(member, clock);
+    if (status === 'unavailable') {
+      return { ...member, latitude: null, longitude: null, location_status: status };
+    }
+    return status === member.location_status ? member : { ...member, location_status: status };
+  }), [displayedMembers, clock]);
 
   return (
     <div className="convoy-tracker-container">
@@ -608,6 +708,33 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
         </div>
       </div>
 
+      {/* Informative Ended Trip Banner */}
+      {isTripEnded && (
+        <div
+          className="convoy-ended-notice"
+          role="status"
+          style={{
+            background: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            borderRadius: '8px',
+            padding: '12px 16px',
+            marginBottom: '16px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            color: '#f87171',
+          }}
+        >
+          <span style={{ fontSize: '1.25rem' }}>🏁</span>
+          <div>
+            <strong style={{ display: 'block', fontSize: '0.95rem' }}>Trip Concluded</strong>
+            <span style={{ fontSize: '0.85rem', color: '#cbd5e1' }}>
+              This trip has ended. Real-time GPS tracking, telemetry broadcasting, location polling, and convoy simulation are inactive.
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Control Actions Bar */}
       <div className="convoy-controls-grid">
         {/* Device GPS Toggle */}
@@ -619,7 +746,10 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
           <button
             type="button"
             onClick={toggleDeviceGPS}
+            disabled={isTripEnded}
             className={`convoy-btn ${isBroadcasting ? 'convoy-btn-danger' : 'convoy-btn-primary'}`}
+            style={isTripEnded ? { opacity: 0.5, cursor: 'not-allowed' } : {}}
+            title={isTripEnded ? 'Trip has ended' : ''}
           >
             {isBroadcasting ? 'Stop GPS' : 'Share GPS'}
           </button>
@@ -636,7 +766,10 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
           <button
             type="button"
             onClick={toggleSimulation}
+            disabled={isTripEnded}
             className={`convoy-btn ${isSimulating ? 'convoy-btn-danger' : 'convoy-btn-secondary'}`}
+            style={isTripEnded ? { opacity: 0.5, cursor: 'not-allowed' } : {}}
+            title={isTripEnded ? 'Trip has ended' : ''}
           >
             {isSimulating ? 'Stop Sim' : 'Simulate Drive'}
           </button>
@@ -716,91 +849,11 @@ const ConvoyTracker = ({ tripId, tripTitle, onTelemetryUpdate }) => {
         </div>
       )}
 
-      {/* Main Body: Radar Display + Convoy Member Roster */}
+      {/* Main Body: Live Map + Convoy Member Roster */}
       <div className="convoy-body-grid">
-        {/* Radar HUD Screen */}
-        <div className="radar-display-panel">
-          <svg className="radar-screen-svg" viewBox="0 0 340 340">
-            <defs>
-              <linearGradient id="sweepGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.4" />
-                <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-
-            {/* Radar Background & Range Rings */}
-            <circle cx="170" cy="170" r="150" fill="none" stroke="rgba(56, 189, 248, 0.15)" strokeWidth="1.5" />
-            <circle cx="170" cy="170" r="105" fill="none" stroke="rgba(56, 189, 248, 0.15)" strokeWidth="1" strokeDasharray="4 4" />
-            <circle cx="170" cy="170" r="60" fill="none" stroke="rgba(56, 189, 248, 0.2)" strokeWidth="1" />
-            <circle cx="170" cy="170" r="18" fill="rgba(56, 189, 248, 0.1)" stroke="#38bdf8" strokeWidth="1.5" />
-
-            {/* Crosshairs */}
-            <line x1="170" y1="20" x2="170" y2="320" stroke="rgba(56, 189, 248, 0.15)" strokeWidth="1" />
-            <line x1="20" y1="170" x2="320" y2="170" stroke="rgba(56, 189, 248, 0.15)" strokeWidth="1" />
-
-            {/* Rotating Radar Sweep Line */}
-            <g className="radar-sweep-line">
-              <line x1="170" y1="170" x2="170" y2="20" stroke="#38bdf8" strokeWidth="2" strokeLinecap="round" />
-              <path d="M 170 170 L 170 20 A 150 150 0 0 1 276 64 Z" fill="url(#sweepGrad)" />
-            </g>
-
-            {/* Render Vehicle Markers relative to Centroid */}
-            {validVehicles.map((veh, idx) => {
-              // Calculate relative offset on radar canvas (scaling coordinates)
-              const refLat = centroid ? centroid.latitude : 15.2993;
-              const refLng = centroid ? centroid.longitude : 74.1240;
-              const xOffset = (veh.longitude - refLng) * 3500;
-              const yOffset = (veh.latitude - refLat) * -3500;
-
-              const clampedX = Math.max(35, Math.min(305, 170 + xOffset));
-              const clampedY = Math.max(35, Math.min(305, 170 + yOffset));
-              const isLead = leader && leader.user_id === veh.user_id;
-
-              return (
-                <g key={veh.user_id || idx} style={{ transition: 'all 0.4s ease-out' }}>
-                  {/* Halo pulse */}
-                  <circle cx={clampedX} cy={clampedY} r="12" fill={isLead ? 'rgba(56, 189, 248, 0.2)' : 'rgba(129, 140, 248, 0.2)'} />
-                  {/* Marker Dot */}
-                  <circle
-                    cx={clampedX}
-                    cy={clampedY}
-                    r="5"
-                    fill={isLead ? '#38bdf8' : '#a855f7'}
-                    stroke="#ffffff"
-                    strokeWidth="1.5"
-                  />
-                  {/* Vehicle Label Tag */}
-                  <text
-                    x={clampedX}
-                    y={clampedY - 9}
-                    textAnchor="middle"
-                    fill="#f8fafc"
-                    fontSize="9"
-                    fontWeight="700"
-                    filter="drop-shadow(0 1px 2px rgba(0,0,0,0.8))"
-                  >
-                    {isLead ? 'Lead ★' : (veh.name || `Car ${idx + 1}`)}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-
-          {/* Radar Legend */}
-          <div className="radar-legend">
-            <div className="legend-item">
-              <span className="legend-dot" style={{ background: '#38bdf8' }} />
-              <span>Lead Vehicle (★)</span>
-            </div>
-            <div className="legend-item">
-              <span className="legend-dot" style={{ background: '#a855f7' }} />
-              <span>Convoy Member</span>
-            </div>
-            <div className="legend-item">
-              <span className="legend-dot" style={{ background: '#64748b' }} />
-              <span>Ghost (Hidden from Radar)</span>
-            </div>
-          </div>
+        {/* Leaflet uses the tracker clock to remove expired positions. */}
+        <div className="radar-display-panel convoy-map-panel">
+          <ConvoyMap members={mapMembers} leaderId={leader?.user_id} />
         </div>
 
         {/* Convoy Roster & Metrics Feed */}

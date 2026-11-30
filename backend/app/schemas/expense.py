@@ -21,6 +21,18 @@ class CustomSplitItem(BaseModel):
         return round(v, 2)
 
 
+class PercentageSplitItem(BaseModel):
+    user_id: int
+    percentage: Decimal
+
+    @field_validator("percentage")
+    @classmethod
+    def percentage_positive(cls, v: Decimal) -> Decimal:
+        if v <= Decimal("0"):
+            raise ValueError("Percentage must be greater than 0")
+        return v
+
+
 class ExpenseCreate(BaseModel):
     """
     Schema for adding an expense matching the activity diagram:
@@ -36,9 +48,11 @@ class ExpenseCreate(BaseModel):
     # Split configuration:
     # If split_type == 'equal', member_ids must contain participating members
     # If split_type == 'custom', custom_splits must contain {user_id, share_amount}
+    # If split_type == 'percentage', percentage_splits must contain {user_id, percentage}
     split_type: str = "equal"
     member_ids: list[int] = []
     custom_splits: list[CustomSplitItem] = []
+    percentage_splits: list[PercentageSplitItem] = []
 
     @field_validator("title")
     @classmethod
@@ -75,8 +89,16 @@ class ExpenseCreate(BaseModel):
                 raise ValueError(
                     f"Sum of custom shares ({total_custom}) does not match expense amount ({self.amount})"
                 )
+        elif self.split_type == "percentage":
+            if not self.percentage_splits:
+                raise ValueError("Percentage splits must specify members and percentages")
+            total_pct = sum(ps.percentage for ps in self.percentage_splits)
+            if abs(total_pct - Decimal("100")) > Decimal("0.001"):
+                raise ValueError(
+                    f"Percentages must total 100%, got {total_pct}%"
+                )
         else:
-            raise ValueError("split_type must be either 'equal' or 'custom'")
+            raise ValueError("split_type must be either 'equal', 'custom', or 'percentage'")
         return self
 
 
@@ -227,3 +249,9 @@ class TripLedgerDashboard(BaseModel):
 
 class StatusResponse(BaseModel):
     status: str
+
+
+class NudgeResponse(BaseModel):
+    message: str
+    nudged_count: int
+    nudged_users: list[str] = []

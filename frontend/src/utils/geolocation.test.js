@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   EARTH_RADIUS_KM,
   DEFAULT_CONVOY_LAG_THRESHOLD_KM,
+  DEFAULT_CONVOY_REGROUP_THRESHOLD_KM,
   POLLING_INTERVALS_MS,
   POLLING_INTERVALS_SEC,
   CONVOY_STATUS,
@@ -17,6 +18,8 @@ import {
   getMemberLocationStatus,
   buildBroadcastTelemetryPayload,
   getValidConvoyVehicles,
+  evaluateVehicleAlertState,
+  evaluateConvoyAlertRegistry,
 } from './geolocation.js';
 
 describe('Geolocation & GIS Utilities (Sprint 2)', () => {
@@ -579,6 +582,158 @@ describe('Geolocation & GIS Utilities (Sprint 2)', () => {
       const valid = getValidConvoyVehicles([activeCar, ghostCar, nullCoordCar], baseTime);
       assert.equal(valid.length, 1);
       assert.equal(valid[0].user_id, 1);
+    });
+  });
+
+  describe('Convoy Alert Deduplication & Hysteresis (Sprint 3 Issue #43)', () => {
+    it('should define regroup threshold as 1.8 km and separation threshold as 2.0 km', () => {
+      assert.equal(DEFAULT_CONVOY_LAG_THRESHOLD_KM, 2.0);
+      assert.equal(DEFAULT_CONVOY_REGROUP_THRESHOLD_KM, 1.8);
+      assert.ok(DEFAULT_CONVOY_REGROUP_THRESHOLD_KM < DEFAULT_CONVOY_LAG_THRESHOLD_KM);
+    });
+
+    it('should emit alert when vehicle newly crosses separation threshold (> 2.0 km)', () => {
+      // 1. Initially safe at 1.5 km
+      const initial = evaluateVehicleAlertState(null, 1.5);
+      assert.equal(initial.isAlertActive, false);
+      assert.equal(initial.newAlertTriggered, false);
+
+      // 2. Newly crosses threshold to 2.15 km
+      const triggered = evaluateVehicleAlertState(initial, 2.15);
+      assert.equal(triggered.isAlertActive, true);
+      assert.equal(triggered.newAlertTriggered, true);
+      assert.equal(triggered.distanceKm, 2.15);
+      assert.ok(triggered.lastTriggeredAt !== null);
+    });
+
+    it('should NOT repeatedly emit alerts while vehicle remains separated across repeated ticks', () => {
+      // Tick 1: crosses threshold -> triggers alert
+      const tick1 = evaluateVehicleAlertState(null, 2.1);
+      assert.equal(tick1.isAlertActive, true);
+      assert.equal(tick1.newAlertTriggered, true);
+
+      // Tick 2: distance increases to 2.3 km -> remains active, no new alert
+      const tick2 = evaluateVehicleAlertState(tick1, 2.3);
+      assert.equal(tick2.isAlertActive, true);
+      assert.equal(tick2.newAlertTriggered, false, 'Tick 2 must not repeat alert');
+
+      // Tick 3: distance increases to 2.6 km -> remains active, no new alert
+      const tick3 = evaluateVehicleAlertState(tick2, 2.6);
+      assert.equal(tick3.isAlertActive, true);
+      assert.equal(tick3.newAlertTriggered, false, 'Tick 3 must not repeat alert');
+
+      // Tick 4: distance slight reduction to 2.2 km -> remains active, no new alert
+      const tick4 = evaluateVehicleAlertState(tick3, 2.2);
+      assert.equal(tick4.isAlertActive, true);
+      assert.equal(tick4.newAlertTriggered, false, 'Tick 4 must not repeat alert');
+    });
+
+    it('should prevent alert flapping in the hysteresis zone (1.8 km to 2.0 km)', () => {
+      // Vehicle starts in alert (> 2.0 km)
+      const inAlert = evaluateVehicleAlertState(null, 2.2);
+      assert.equal(inAlert.isAlertActive, true);
+      assert.equal(inAlert.newAlertTriggered, true);
+
+      // Flap 1: drops below 2.0 km to 1.95 km (above 1.8 km regroup threshold)
+      const flap1 = evaluateVehicleAlertState(inAlert, 1.95);
+      assert.equal(flap1.isAlertActive, true, 'Alert must remain active above 1.8 km');
+      assert.equal(flap1.newAlertTriggered, false);
+
+      // Flap 2: rises back above 2.0 km to 2.05 km
+      const flap2 = evaluateVehicleAlertState(flap1, 2.05);
+      assert.equal(flap2.isAlertActive, true);
+      assert.equal(flap2.newAlertTriggered, false, 'Flapping back above 2.0 km must not re-trigger alert');
+
+      // Flap 3: drops again to 1.88 km
+      const flap3 = evaluateVehicleAlertState(flap2, 1.88);
+      assert.equal(flap3.isAlertActive, true, 'Alert must remain active at 1.88 km');
+      assert.equal(flap3.newAlertTriggered, false);
+
+      // Flap 4: rises again to 2.1 km
+      const flap4 = evaluateVehicleAlertState(flap3, 2.1);
+      assert.equal(flap4.isAlertActive, true);
+      assert.equal(flap4.newAlertTriggered, false, 'Must not re-trigger alert during oscillations');
+    });
+
+    it('should reset alert state only when vehicle regroups below 1.8 km', () => {
+      const activeState = evaluateVehicleAlertState(null, 2.3);
+      assert.equal(activeState.isAlertActive, true);
+
+      // Regroups to 1.75 km (< 1.8 km)
+      const regrouped = evaluateVehicleAlertState(activeState, 1.75);
+      assert.equal(regrouped.isAlertActive, false, 'Alert must clear when < 1.8 km');
+      assert.equal(regrouped.newAlertTriggered, false);
+      assert.equal(regrouped.newRegroupTriggered, true);
+      assert.ok(regrouped.lastRegroupedAt !== null);
+
+      // Stays close at 1.2 km
+      const stayedClose = evaluateVehicleAlertState(regrouped, 1.2);
+      assert.equal(stayedClose.isAlertActive, false);
+      assert.equal(stayedClose.newRegroupTriggered, false);
+    });
+
+    it('should trigger a fresh alert when vehicle separates again after regrouping', () => {
+      // 1. Initial separation
+      const alert1 = evaluateVehicleAlertState(null, 2.4);
+      assert.equal(alert1.newAlertTriggered, true);
+
+      // 2. Full regroup (< 1.8 km)
+      const regrouped = evaluateVehicleAlertState(alert1, 1.6);
+      assert.equal(regrouped.isAlertActive, false);
+
+      // 3. Second separation event (> 2.0 km)
+      const alert2 = evaluateVehicleAlertState(regrouped, 2.25);
+      assert.equal(alert2.isAlertActive, true);
+      assert.equal(alert2.newAlertTriggered, true, 'Must trigger fresh alert on subsequent separation event');
+    });
+
+    it('should track multiple vehicles independently in evaluateConvoyAlertRegistry', () => {
+      const leader = { user_id: 'car-1', name: 'Lead Car', latitude: 15.3000, longitude: 74.1200 };
+      const car2 = { user_id: 'car-2', name: 'Car 2', distance_to_leader_km: 0.5 };
+      const car3 = { user_id: 'car-3', name: 'Car 3', distance_to_leader_km: 1.2 };
+      const car4 = { user_id: 'car-4', name: 'Car 4', distance_to_leader_km: 2.3 };
+
+      // Tick 1: Car 4 is separated (> 2.0 km), Cars 2 & 3 are safe
+      const tick1 = evaluateConvoyAlertRegistry({}, [leader, car2, car3, car4], leader);
+      assert.equal(tick1.emittedAlerts.length, 1);
+      assert.equal(tick1.emittedAlerts[0].vehicleId, 'car-4');
+      assert.equal(tick1.activeAlertVehicles.length, 1);
+      assert.equal(tick1.activeAlertVehicles[0], 'car-4');
+
+      // Tick 2: Car 4 remains separated (2.4 km), Car 2 also separates (2.1 km), Car 3 is safe
+      const car4Tick2 = { ...car4, distance_to_leader_km: 2.4 };
+      const car2Tick2 = { ...car2, distance_to_leader_km: 2.1 };
+      const tick2 = evaluateConvoyAlertRegistry(tick1.registry, [leader, car2Tick2, car3, car4Tick2], leader);
+
+      // Car 2 is newly separated -> emitted. Car 4 was already separated -> deduplicated!
+      assert.equal(tick2.emittedAlerts.length, 1, 'Only newly separated Car 2 should be emitted');
+      assert.equal(tick2.emittedAlerts[0].vehicleId, 'car-2');
+      assert.equal(tick2.activeAlertVehicles.length, 2, 'Both Car 2 and Car 4 must be active');
+      assert.ok(tick2.activeAlertVehicles.includes('car-2'));
+      assert.ok(tick2.activeAlertVehicles.includes('car-4'));
+
+      // Tick 3: Car 4 regroups (< 1.8 km) to 1.6 km, while Car 2 remains separated (2.2 km)
+      const car4Tick3 = { ...car4, distance_to_leader_km: 1.6 };
+      const tick3 = evaluateConvoyAlertRegistry(tick2.registry, [leader, car2Tick2, car3, car4Tick3], leader);
+
+      assert.equal(tick3.emittedAlerts.length, 0, 'No new separation alerts');
+      assert.equal(tick3.regroupedAlerts.length, 1, 'Car 4 regrouped');
+      assert.equal(tick3.regroupedAlerts[0].vehicleId, 'car-4');
+      assert.equal(tick3.activeAlertVehicles.length, 1, 'Only Car 2 remains active in alert');
+      assert.equal(tick3.activeAlertVehicles[0], 'car-2');
+    });
+
+    it('should safely handle missing or null distances without throwing or triggering false alerts', () => {
+      const ghostCar = { user_id: 'car-ghost', distance_to_leader_km: null };
+      const res = evaluateConvoyAlertRegistry({}, [ghostCar]);
+      assert.equal(res.emittedAlerts.length, 0);
+      assert.equal(res.activeAlertVehicles.length, 0);
+      assert.equal(res.registry['car-ghost'].isAlertActive, false);
+
+      // Null distance evaluates cleanly in vehicle helper
+      const single = evaluateVehicleAlertState(null, null);
+      assert.equal(single.isAlertActive, false);
+      assert.equal(single.newAlertTriggered, false);
     });
   });
 });
