@@ -147,6 +147,7 @@ def test_host_ended_trip_with_future_end_date_reports_ended():
     trip = TripResponse(
         id=1,
         title="Goa Trip",
+        description=None,
         destination="Goa",
         start_date=today,
         end_date=today + timedelta(days=1),
