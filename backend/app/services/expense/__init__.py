@@ -26,6 +26,7 @@ from app.services.expense.ledger import (
     calculate_balances_and_simplify_debt,
     record_settlement_payment,
     get_trip_ledger_dashboard,
+    send_host_payment_nudges,
 )
 
 __all__ = [
@@ -40,4 +41,5 @@ __all__ = [
     "calculate_balances_and_simplify_debt",
     "record_settlement_payment",
     "get_trip_ledger_dashboard",
+    "send_host_payment_nudges",
 ]

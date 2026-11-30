@@ -32,9 +32,10 @@ const AddExpense = () => {
   const [payerId, setPayerId] = useState('');
   const [currency, setCurrency] = useState('USD');
   const [description, setDescription] = useState('');
-  const [splitType, setSplitType] = useState('equal'); // 'equal' | 'custom'
+  const [splitType, setSplitType] = useState('equal'); // 'equal' | 'custom' | 'percentage'
   const [selectedMemberIds, setSelectedMemberIds] = useState([]);
   const [customShares, setCustomShares] = useState({});
+  const [percentageShares, setPercentageShares] = useState({});
 
   const [validationErrors, setValidationErrors] = useState({});
   const [apiError, setApiError] = useState('');
@@ -49,6 +50,9 @@ const AddExpense = () => {
       if (selectedMemberIds.length === 0) setSelectedMemberIds(members.map((m) => m.user_id));
       if (Object.keys(customShares).length === 0) {
         setCustomShares(Object.fromEntries(members.map((m) => [m.user_id, ''])));
+      }
+      if (Object.keys(percentageShares).length === 0) {
+        setPercentageShares(Object.fromEntries(members.map((m) => [m.user_id, ''])));
       }
     }
   }, [members, user]);
@@ -69,7 +73,16 @@ const AddExpense = () => {
     setCustomShares((prev) => ({ ...prev, [userId]: val }));
   };
 
+  const handlePercentageShareChange = (userId, val) => {
+    setPercentageShares((prev) => ({ ...prev, [userId]: val }));
+  };
+
   const currentCustomTotal = Object.values(customShares).reduce(
+    (acc, val) => acc + (parseFloat(val) || 0),
+    0
+  );
+
+  const currentPercentageTotal = Object.values(percentageShares).reduce(
     (acc, val) => acc + (parseFloat(val) || 0),
     0
   );
@@ -98,6 +111,15 @@ const AddExpense = () => {
       const diff = Math.abs(currentCustomTotal - parsedAmt);
       if (diff > 0.05) {
         errs.custom = `Custom shares sum to ${currentCustomTotal.toFixed(2)}, which must equal ${parsedAmt.toFixed(2)}.`;
+      }
+    } else if (splitType === 'percentage') {
+      const diff = Math.abs(currentPercentageTotal - 100);
+      if (diff > 0.01) {
+        errs.percentage = `Percentages sum to ${currentPercentageTotal.toFixed(2)}%, which must equal 100%.`;
+      }
+      const activeShares = Object.entries(percentageShares).filter(([_, val]) => parseFloat(val) > 0);
+      if (activeShares.length === 0) {
+        errs.percentage = 'Enter a valid percentage for at least one member.';
       }
     }
 
@@ -133,6 +155,15 @@ const AddExpense = () => {
                 .map(([uid, val]) => ({
                   user_id: parseInt(uid, 10),
                   share_amount: parseFloat(val),
+                }))
+            : [],
+        percentage_splits:
+          splitType === 'percentage'
+            ? Object.entries(percentageShares)
+                .filter(([_, val]) => parseFloat(val) > 0)
+                .map(([uid, val]) => ({
+                  user_id: parseInt(uid, 10),
+                  percentage: parseFloat(val),
                 }))
             : [],
       };
@@ -287,11 +318,18 @@ const AddExpense = () => {
               >
                 Custom Split
               </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${splitType === 'percentage' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setSplitType('percentage')}
+              >
+                Percentage Split
+              </button>
             </div>
           </div>
 
           {/* Members Selection (Equal Mode) */}
-          {splitType === 'equal' ? (
+          {splitType === 'equal' && (
             <div className="form-group">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <label style={{ margin: 0 }}>Split Among Members ({selectedMemberIds.length} selected):</label>
@@ -320,8 +358,10 @@ const AddExpense = () => {
                 </div>
               )}
             </div>
-          ) : (
-            /* Custom Split Mode */
+          )}
+
+          {/* Custom Split Mode */}
+          {splitType === 'custom' && (
             <div className="form-group">
               <label>Specify Custom Amount for Each Member:</label>
               <div style={{ background: 'var(--bg-color)', padding: '12px', borderRadius: '6px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -347,6 +387,49 @@ const AddExpense = () => {
                 </span>
               </div>
               {validationErrors.custom && <span className="error-text">{validationErrors.custom}</span>}
+            </div>
+          )}
+
+          {/* Percentage Split Mode */}
+          {splitType === 'percentage' && (
+            <div className="form-group">
+              <label>Specify Percentage for Each Member (%):</label>
+              <div style={{ background: 'var(--bg-color)', padding: '12px', borderRadius: '6px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {members.map((m) => {
+                  const pct = parseFloat(percentageShares[m.user_id]) || 0;
+                  const calculatedAmount = (parseFloat(amount) || 0) * (pct / 100);
+                  return (
+                    <div key={m.user_id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                      <span style={{ fontSize: '0.9rem', flex: 1 }}>{m.name}</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                          ~{currency} {calculatedAmount.toFixed(2)}
+                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            max="100"
+                            placeholder="0"
+                            value={percentageShares[m.user_id] || ''}
+                            onChange={(e) => handlePercentageShareChange(m.user_id, e.target.value)}
+                            style={{ width: '80px', textAlign: 'right', padding: '6px 8px' }}
+                          />
+                          <span style={{ fontSize: '0.9rem' }}>%</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px', fontSize: '0.85rem' }}>
+                <span>Total: {currentPercentageTotal.toFixed(2)}%</span>
+                <span style={{ color: Math.abs(currentPercentageTotal - 100) < 0.01 ? '#34d399' : '#f87171' }}>
+                  Target: 100.00%
+                </span>
+              </div>
+              {validationErrors.percentage && <span className="error-text">{validationErrors.percentage}</span>}
             </div>
           )}
 

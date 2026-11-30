@@ -1,8 +1,8 @@
 import React, { useState, useContext } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { RotateCw, ArrowLeft, Plus, Tag, CreditCard, Calendar, CheckCircle2, AlertTriangle, Sparkles } from 'lucide-react';
-import { getTripExpenseDashboard, acceptExpense } from '../api/expense';
+import { RotateCw, ArrowLeft, Plus, Tag, CreditCard, Calendar, CheckCircle2, AlertTriangle, Sparkles, Bell } from 'lucide-react';
+import { getTripExpenseDashboard, acceptExpense, nudgePendingMembers } from '../api/expense';
 import { AuthContext } from '../context/AuthContext';
 import DisputeModal from '../components/DisputeModal';
 import SettleUpModal from '../components/SettleUpModal';
@@ -24,6 +24,8 @@ const ExpenseDashboard = () => {
   const queryClient = useQueryClient();
 
   const [actionSuccessMsg, setActionSuccessMsg] = useState('');
+  const [nudgeErrorMsg, setNudgeErrorMsg] = useState('');
+  const [isNudging, setIsNudging] = useState(false);
 
   // Modals state
   const [disputeModalOpen, setDisputeModalOpen] = useState(false);
@@ -73,6 +75,22 @@ const ExpenseDashboard = () => {
     setSettlePayeeId(payeeId);
     setSettleAmount(amount);
     setSettleModalOpen(true);
+  };
+
+  // Host payment nudge
+  const handleNudgeMembers = async () => {
+    setIsNudging(true);
+    setNudgeErrorMsg('');
+    try {
+      const res = await nudgePendingMembers(tripId);
+      setActionSuccessMsg(res.data?.message || 'Payment reminders sent to unsettled members.');
+      setTimeout(() => setActionSuccessMsg(''), 4000);
+    } catch (err) {
+      setNudgeErrorMsg(err.response?.data?.detail || 'Failed to send payment reminders.');
+      setTimeout(() => setNudgeErrorMsg(''), 4000);
+    } finally {
+      setIsNudging(false);
+    }
   };
 
   const errorMsg = error?.response?.data?.detail || error?.message;
@@ -139,6 +157,19 @@ const ExpenseDashboard = () => {
             <ArrowLeft size={14} style={{ marginRight: '4px' }} />
             Trip Details
           </Link>
+          {dashboard.is_host && (
+            <button
+              type="button"
+              onClick={handleNudgeMembers}
+              disabled={isNudging || dashboard.all_balances_cleared}
+              className="btn btn-secondary btn-sm"
+              title={dashboard.all_balances_cleared ? "All balances cleared" : "Remind members with pending balances"}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+            >
+              <Bell size={14} />
+              {isNudging ? 'Sending...' : 'Nudge Payments'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleOpenSettleUp()}
@@ -154,6 +185,7 @@ const ExpenseDashboard = () => {
       </div>
 
       {actionSuccessMsg && <div className="alert alert-success" style={{ marginBottom: '16px' }}>{actionSuccessMsg}</div>}
+      {nudgeErrorMsg && <div className="alert alert-error" style={{ marginBottom: '16px' }}>{nudgeErrorMsg}</div>}
 
       {/* Completion & Pending Status Banners */}
       {dashboard.all_balances_cleared ? (
@@ -169,13 +201,27 @@ const ExpenseDashboard = () => {
             <strong>Pending Balances Remaining:</strong> Total of {dashboard.currency}{' '}
             {parseFloat(dashboard.pending_balance_amount).toFixed(2)} in outstanding debts needs to be settled.
           </div>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => handleOpenSettleUp()}
-          >
-            Settle Balances
-          </button>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            {dashboard.is_host && (
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                onClick={handleNudgeMembers}
+                disabled={isNudging}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+              >
+                <Bell size={13} />
+                {isNudging ? 'Nudging...' : 'Nudge Debtors'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => handleOpenSettleUp()}
+            >
+              Settle Balances
+            </button>
+          </div>
         </div>
       )}
 

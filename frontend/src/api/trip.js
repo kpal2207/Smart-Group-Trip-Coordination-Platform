@@ -27,3 +27,13 @@ export const transferTripHost = (tripId, newHostId) =>
 // DELETE /trips/{trip_id}/members/{user_id} — Host-only member removal
 export const removeTripMember = (tripId, memberUserId) =>
   api.delete(`/trips/${tripId}/members/${memberUserId}`);
+
+// GET /trips/{trip_id}/rsvp-summary — Get RSVP counts and member statuses
+export const getTripRsvpSummary = (tripId) => api.get(`/trips/${tripId}/rsvp-summary`);
+
+// PUT /trips/{trip_id}/rsvp — Submit or update the current user's RSVP
+export const submitTripRsvp = (tripId, status) => api.put(`/trips/${tripId}/rsvp`, { status });
+
+// PATCH /trips/{trip_id}/rsvp-deadline — Host-only RSVP deadline update
+export const updateTripRsvpDeadline = (tripId, rsvpDeadline) =>
+  api.patch(`/trips/${tripId}/rsvp-deadline`, { rsvp_deadline: rsvpDeadline });

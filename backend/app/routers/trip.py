@@ -18,12 +18,21 @@ from app.schemas.trip import (
     JoinResponse,
     MemberRemovalResponse,
     MemberResponse,
+    RSVPUpdate,
     TripCreate,
+    TripDeadlineUpdate,
     TripJoin,
     TripMemberDetailResponse,
     TripResponse,
+    TripRSVPSummaryResponse,
 )
-from app.services.trip import create_trip, join_trip_by_code
+from app.services.trip import (
+    create_trip,
+    get_trip_rsvp_summary,
+    join_trip_by_code,
+    submit_rsvp,
+    update_rsvp_deadline,
+)
 
 router = APIRouter(prefix="/trips", tags=["Trips"])
 
@@ -282,3 +291,39 @@ def remove_trip_member(
         message="Trip member removed successfully.",
         removed_user_id=member_user_id,
     )
+
+
+# ---------------------------------------------------------------------------
+# Sprint 3 — RSVP submission, summary, and deadline management
+# ---------------------------------------------------------------------------
+
+@router.put("/{trip_id}/rsvp", response_model=MemberResponse, status_code=status.HTTP_200_OK)
+def update_my_rsvp(
+    trip_id: int,
+    payload: RSVPUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Submit or update the authenticated member's RSVP."""
+    return submit_rsvp(db, trip_id, current_user, payload.status)
+
+
+@router.get("/{trip_id}/rsvp-summary", response_model=TripRSVPSummaryResponse)
+def read_rsvp_summary(
+    trip_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return RSVP counts, deadline state, and per-member statuses."""
+    return get_trip_rsvp_summary(db, trip_id, current_user)
+
+
+@router.patch("/{trip_id}/rsvp-deadline", response_model=TripResponse)
+def set_rsvp_deadline(
+    trip_id: int,
+    payload: TripDeadlineUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Allow the trip host to set, extend, or clear the RSVP deadline."""
+    return update_rsvp_deadline(db, trip_id, current_user, payload.rsvp_deadline)
