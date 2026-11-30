@@ -20,6 +20,7 @@ from app.schemas.trip import (
     RSVPSummaryCounts,
     TripRSVPSummaryResponse,
 )
+from app.services.trip_join_rate_limit import enforce_trip_join_rate_limit
 
 
 def _to_utc(dt: datetime | None) -> datetime | None:
@@ -104,6 +105,10 @@ def join_trip_by_code(db: Session, trip_code: str, current_user: User) -> tuple[
         404 — trip code not found
         409 — user is already a member
     """
+    # Both POST /trips/join and GET /trips/join/{code} reach this shared service.
+    # Count invalid as well as valid attempts to make code guessing expensive.
+    enforce_trip_join_rate_limit(current_user.id)
+
     trip = db.query(Trip).filter(Trip.trip_code == trip_code.upper()).first()
     if trip is None:
         raise HTTPException(

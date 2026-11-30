@@ -48,7 +48,6 @@ class TripCreate(BaseModel):
             raise ValueError("end_date must be on or after start_date")
         return v
 
-
 class MeetingPointUpdate(BaseModel):
     """Payload for updating a trip's meeting point coordinates and name."""
 

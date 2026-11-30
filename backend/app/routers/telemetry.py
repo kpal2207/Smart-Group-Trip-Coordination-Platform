@@ -51,20 +51,26 @@ def submit_telemetry(
     response, including the submitting member's acknowledgement.
     """
     _require_trip_member(db, trip_id, current_user.id)
-
-    trip = db.query(Trip).filter(Trip.id == trip_id).first()
+    trip = (
+        db.query(Trip)
+        .filter(Trip.id == trip_id)
+        .with_for_update(read=True)
+        .first()
+    )
     if trip is None:
+        raise HTTPException(status_code=404, detail="Trip not found.")
+
+    if trip.trip_status == "ended":
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Trip not found.",
+            status_code=409,
+            detail="This trip has ended. GPS updates are closed.",
         )
-    today = datetime.now(timezone.utc).date()
-    if trip.end_date < today or getattr(trip, 'status', None) in ('ended', 'completed'):
+
+    if trip.end_date < datetime.now(timezone.utc).date():
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=400,
             detail="Trip has ended. Telemetry submissions are no longer accepted.",
         )
-
     ping = ConvoyTelemetry(
         trip_id=trip_id,
         user_id=current_user.id,

@@ -11,9 +11,11 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies.auth import get_current_user
+from app.models.expense import Notification
 from app.models.trip import MemberRole, Trip, TripMember
 from app.models.user import User
 from app.schemas.trip import (
+
     HostTransferRequest,
     JoinResponse,
     MemberRemovalResponse,
@@ -23,6 +25,7 @@ from app.schemas.trip import (
     TripDeadlineUpdate,
     TripJoin,
     TripMemberDetailResponse,
+    MeetingPointUpdate,
     TripResponse,
     TripRSVPSummaryResponse,
 )
@@ -159,6 +162,80 @@ def get_trip(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Trip not found or you are not a member.",
         )
+    return trip
+
+# ---------------------------------------------------------------------------
+# PATCH /trips/{trip_id}/meeting-point — host-only meeting point update
+# ---------------------------------------------------------------------------
+
+@router.patch("/{trip_id}/meeting-point", response_model=TripResponse)
+def update_meeting_point(
+    trip_id: int,
+    payload: MeetingPointUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Update the meeting point and notify every other trip member."""
+    trip = db.query(Trip).filter(Trip.id == trip_id).first()
+    if trip is None:
+        raise HTTPException(status_code=404, detail="Trip not found.")
+    if trip.host_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the trip host can update the meeting point.",
+        )
+
+    trip.meeting_point_name = payload.meeting_point_name
+    trip.meeting_point_lat = payload.meeting_point_lat
+    trip.meeting_point_lng = payload.meeting_point_lng
+
+    members = (
+        db.query(TripMember)
+        .filter(
+            TripMember.trip_id == trip_id,
+            TripMember.user_id != current_user.id,
+        )
+        .all()
+    )
+
+    for member in members:
+        db.add(
+            Notification(
+                user_id=member.user_id,
+                trip_id=trip_id,
+                message=f"Meeting point updated to {payload.meeting_point_name}.",
+                notification_type="meeting_point_updated",
+            )
+        )
+
+    db.commit()
+    db.refresh(trip)
+    return trip
+
+
+# ---------------------------------------------------------------------------
+# POST /trips/{trip_id}/end — host-only trip ending
+# ---------------------------------------------------------------------------
+
+@router.post("/{trip_id}/end", response_model=TripResponse)
+def end_trip(
+    trip_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """End a trip early; only its host may change its lifecycle status."""
+    trip = db.query(Trip).filter(Trip.id == trip_id).first()
+    if trip is None:
+        raise HTTPException(status_code=404, detail="Trip not found.")
+    if trip.host_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the trip host can end this trip.",
+        )
+
+    trip.trip_status = "ended"
+    db.commit()
+    db.refresh(trip)
     return trip
 
 
