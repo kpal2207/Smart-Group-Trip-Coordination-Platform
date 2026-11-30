@@ -17,7 +17,7 @@ from app.dependencies.auth import get_current_user
 from app.models.trip import Trip, TripMember
 from app.models.user import User
 from app.schemas.trip import TripCreate, TripResponse, TripJoin, JoinResponse, MemberResponse, MeetingPointUpdate
-from app.services.trip import create_trip, join_trip_by_code, update_meeting_point
+from app.services.trip import create_trip, join_trip_by_code, update_meeting_point, end_trip
 
 router = APIRouter(prefix="/trips", tags=["Trips"])
 
@@ -152,3 +152,11 @@ def change_meeting_point(
     current_user: User = Depends(get_current_user),
 ):
     return update_meeting_point(db, trip_id, point, current_user)
+
+@router.post("/{trip_id}/end", response_model=TripResponse)
+def end_trip_route(
+    trip_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return end_trip(db, trip_id, current_user)
