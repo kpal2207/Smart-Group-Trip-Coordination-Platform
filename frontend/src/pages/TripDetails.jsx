@@ -1,4 +1,4 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useContext, useEffect, useMemo, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
@@ -15,12 +15,18 @@ import {
   Crown,
   UserMinus,
 } from 'lucide-react';
-import { getTripDetails, getTripRsvpSummary, getTripMembers, removeTripMember, transferTripHost } from '../api/trip';
+import { getTripDetails, getTripRsvpSummary, getTripMembers, getTripRoute, removeTripMember, transferTripHost } from '../api/trip';
 import { getConvoyLocations } from '../api/telemetry';
 import { AuthContext } from '../context/AuthContext';
 import ConvoyTracker from '../components/ConvoyTracker';
 import TripGlanceCard from '../components/TripGlanceCard';
 import TripRsvpPanel from '../components/TripRsvpPanel';
+import {
+  buildRouteRenderState,
+  buildSimulatedTimeoutRouteResponse,
+  resolveRouteOrigin,
+  resolveTripDestination,
+} from '../utils/tripRouteUtils';
 
 const getRequestError = (error) => error?.response?.data?.detail || error?.message || 'Something went wrong. Please try again.';
 
@@ -43,6 +49,20 @@ const TripDetails = () => {
   const [selectedNewHostId, setSelectedNewHostId] = useState('');
   const [memberActionError, setMemberActionError] = useState('');
   const [memberActionNotice, setMemberActionNotice] = useState('');
+  const [simulateRouteTimeout, setSimulateRouteTimeout] = useState(false);
+  const [routeClock, setRouteClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    setSimulateRouteTimeout(false);
+    setLiveConvoyMembers(null);
+  }, [tripId]);
+
+  useEffect(() => {
+    if (activeTab !== 'convoy') return undefined;
+    setRouteClock(Date.now());
+    const timer = setInterval(() => setRouteClock(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [activeTab]);
 
   const { data: trip, isLoading, error } = useQuery({
     queryKey: ['trip', tripId],
@@ -81,10 +101,92 @@ const TripDetails = () => {
     queryKey: ['convoyLocations', tripId],
     queryFn: () => getConvoyLocations(tripId).then((res) => res.data || []),
     enabled: !!tripId && !!trip,
-    refetchInterval: activeTab === 'overview' ? 15000 : false,
+    refetchInterval: activeTab === 'overview' || (activeTab === 'convoy' && !liveConvoyMembers) ? 15000 : false,
   });
 
   const convoyMembers = liveConvoyMembers || fetchedConvoyMembers;
+
+  const routeDestination = useMemo(() => resolveTripDestination(trip), [trip]);
+
+  const originResult = useMemo(
+    () =>
+      resolveRouteOrigin(convoyMembers, {
+        currentUserId: user?.id,
+        now: routeClock,
+      }),
+    [convoyMembers, user?.id, routeClock]
+  );
+
+  const originCoord = originResult.origin;
+  const isDevSimulateTimeout = Boolean(import.meta.env.DEV && simulateRouteTimeout);
+
+  const originBucketKey = originCoord
+    ? `${originCoord.latitude.toFixed(3)},${originCoord.longitude.toFixed(3)}`
+    : null;
+  const destinationKey = routeDestination
+    ? `${routeDestination.latitude.toFixed(5)},${routeDestination.longitude.toFixed(5)}`
+    : null;
+
+  const latestOriginRef = useRef(originCoord);
+  latestOriginRef.current = originCoord;
+
+  const routeQuery = useQuery({
+    queryKey: ['tripRoute', trip?.id, originBucketKey, destinationKey],
+    queryFn: ({ signal }) => {
+      const activeOrigin = latestOriginRef.current;
+      return getTripRoute(
+        trip.id,
+        { latitude: activeOrigin.latitude, longitude: activeOrigin.longitude },
+        { latitude: routeDestination.latitude, longitude: routeDestination.longitude },
+        { signal }
+      ).then((res) => res.data);
+    },
+    enabled: Boolean(
+      trip?.id &&
+        activeTab === 'convoy' &&
+        originCoord &&
+        routeDestination &&
+        !isDevSimulateTimeout
+    ),
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  const effectiveRouteResponse = useMemo(() => {
+    if (isDevSimulateTimeout) {
+      return buildSimulatedTimeoutRouteResponse(originCoord, routeDestination);
+    }
+    return routeQuery.data ?? null;
+  }, [isDevSimulateTimeout, originCoord, routeDestination, routeQuery.data]);
+
+  const routeRenderState = useMemo(
+    () =>
+      buildRouteRenderState(effectiveRouteResponse, {
+        hasDestination: Boolean(routeDestination),
+        hasOrigin: Boolean(originCoord),
+        originMessage: originResult.message,
+        isLoading: !isDevSimulateTimeout && routeQuery.isLoading,
+        error: !isDevSimulateTimeout ? routeQuery.error : null,
+        isSimulatedTimeout: isDevSimulateTimeout,
+      }),
+    [
+      effectiveRouteResponse,
+      routeDestination,
+      originCoord,
+      originResult.message,
+      isDevSimulateTimeout,
+      routeQuery.isLoading,
+      routeQuery.error,
+    ]
+  );
+
+  const handleToggleSimulateTimeout = useMemo(
+    () =>
+      import.meta.env.DEV
+        ? () => setSimulateRouteTimeout((prev) => !prev)
+        : undefined,
+    []
+  );
 
   const handleRsvpUpdated = async () => {
     await queryClient.invalidateQueries({ queryKey: ['tripRsvpSummary', tripId] });
@@ -330,6 +432,10 @@ const TripDetails = () => {
             onTelemetryUpdate={setLiveConvoyMembers}
             isEnded={isTripEnded}
             tripStatus={trip.status || (isTripEnded ? 'ended' : 'active')}
+            destination={routeDestination}
+            route={routeRenderState}
+            simulateTimeout={isDevSimulateTimeout}
+            onToggleSimulateTimeout={handleToggleSimulateTimeout}
           />
         </div>
       )}

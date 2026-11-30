@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Tooltip, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Tooltip, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { formatDistance } from '../utils/geolocation';
@@ -71,9 +71,38 @@ function pinSvg(status, isLead) {
   );
 }
 
+function destinationPinSvg() {
+  return (
+    '<svg width="30" height="42" viewBox="0 0 30 42" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<path d="M15 1C7.3 1 1 7.2 1 14.9c0 10.4 14 26.1 14 26.1s14-15.7 14-26.1C29 7.2 22.7 1 15 1z" ' +
+    'fill="#e11d48" stroke="#881337" stroke-width="2"/>' +
+    '<circle cx="15" cy="15" r="7" fill="#ffffff"/>' +
+    '<circle cx="15" cy="15" r="3.4" fill="#e11d48"/>' +
+    '</svg>'
+  );
+}
+
 // Icons are cached so a marker keeps the same icon object between renders
 // (react-leaflet only calls setIcon when the prop identity changes).
 const iconCache = new Map();
+
+function getDestinationIcon() {
+  const key = 'destination';
+  if (!iconCache.has(key)) {
+    iconCache.set(
+      key,
+      L.divIcon({
+        html: destinationPinSvg(),
+        className: 'convoy-pin-icon convoy-pin-icon--destination',
+        iconSize: [30, 42],
+        iconAnchor: [15, 42],
+        popupAnchor: [0, -38],
+        tooltipAnchor: [0, -38],
+      })
+    );
+  }
+  return iconCache.get(key);
+}
 
 function getMarkerIcon(status, isLead) {
   const key = `${status}:${isLead && status !== MARKER_STATUS.GHOST ? 'lead' : 'member'}`;
@@ -176,24 +205,75 @@ function VehiclePopup({ marker }) {
   );
 }
 
+function DestinationPopup({ destination, route }) {
+  return (
+    <div className="cm-popup">
+      <div className="cm-popup-title">
+        {destination.name}
+        <span className="cm-dest-tag">DESTINATION</span>
+      </div>
+
+      {destination.tripDestination && destination.tripDestination !== destination.name && (
+        <p className="cm-popup-dest-sub">{destination.tripDestination}</p>
+      )}
+
+      {route?.status === 'straight_line' && (
+        <p className="cm-popup-fallback-note">{route.label}</p>
+      )}
+
+      <dl className="cm-rows">
+        <dt>Coordinates</dt>
+        <dd>
+          {formatCoord(destination.position[0])}, {formatCoord(destination.position[1])}
+        </dd>
+
+        {route?.status === 'osrm' && (
+          <>
+            <dt>Route</dt>
+            <dd>{route.label}</dd>
+            {route.distanceText && (
+              <>
+                <dt>Distance</dt>
+                <dd>{route.distanceText}</dd>
+              </>
+            )}
+            {route.durationText && (
+              <>
+                <dt>Est. Drive</dt>
+                <dd>{route.durationText}</dd>
+              </>
+            )}
+          </>
+        )}
+      </dl>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------- view controller */
 
 /**
- * Fits the map to the vehicles without fighting the user:
- *  - fits once when the first vehicle appears (and again when the container gets a real size);
- *  - afterwards only re-fits if a vehicle drifts out of view AND the user has not
+ * Fits the map to the vehicles, route, and destination without fighting the user:
+ *  - fits once when the first point appears (and again when the container gets a real size);
+ *  - resets fit when fitResetKey changes (e.g. a new trip destination);
+ *  - afterwards only re-fits if a point drifts out of view AND the user has not
  *    panned, zoomed or opened a popup since the last fit;
  *  - `fitRef.current()` (the "Fit convoy" button) re-fits and turns following back on.
  * Programmatic moves use animate:false so they finish synchronously and can be told
  * apart from user gestures (zoomstart / dragstart).
  */
-function ViewController({ points, fitRef }) {
+function ViewController({ points, fitRef, fitResetKey = '' }) {
   const map = useMap();
   const pointsRef = useRef(points);
   const fittedRef = useRef(false);
   const followRef = useRef(true);
   const programmaticRef = useRef(false);
   pointsRef.current = points;
+
+  useEffect(() => {
+    fittedRef.current = false;
+    followRef.current = true;
+  }, [fitResetKey]);
 
   const fitToPoints = useCallback(() => {
     const pts = pointsRef.current;
@@ -267,7 +347,15 @@ function ViewController({ points, fitRef }) {
 
 /* ------------------------------------------------------------ component */
 
-export default function ConvoyMap({ members, leaderId = null, staleAfterMs = DEFAULT_STALE_AFTER_MS }) {
+export default function ConvoyMap({
+  members,
+  leaderId = null,
+  staleAfterMs = DEFAULT_STALE_AFTER_MS,
+  destination = null,
+  route = null,
+  simulateTimeout = false,
+  onToggleSimulateTimeout = null,
+}) {
   const fitRef = useRef(null);
   // Bumped by a single timeout when a fresh marker is due to turn stale (see effect below).
   const [staleTick, setStaleTick] = useState(0);
@@ -283,7 +371,29 @@ export default function ConvoyMap({ members, leaderId = null, staleAfterMs = DEF
     [members, leaderId, staleAfterMs, staleTick]
   );
 
-  const points = useMemo(() => markers.map((m) => m.position), [markers]);
+  const routePositions = useMemo(
+    () => (Array.isArray(route?.positions) && route.positions.length >= 2 ? route.positions : []),
+    [route]
+  );
+
+  const destinationPosition = useMemo(
+    () =>
+      Array.isArray(destination?.position) && destination.position.length === 2
+        ? destination.position
+        : null,
+    [destination]
+  );
+
+  const points = useMemo(() => {
+    const combined = markers.map((m) => m.position);
+    if (destinationPosition) combined.push(destinationPosition);
+    if (routePositions.length >= 2) {
+      combined.push(...routePositions);
+    }
+    return combined;
+  }, [markers, destinationPosition, routePositions]);
+
+  const fitResetKey = destinationPosition ? `${destinationPosition[0]},${destinationPosition[1]}` : '';
 
   // Not a polling loop: one timeout aimed at the next moment a marker becomes stale.
   useEffect(() => {
@@ -296,11 +406,84 @@ export default function ConvoyMap({ members, leaderId = null, staleAfterMs = DEF
 
   // MapContainer only reads center/zoom on mount; ViewController handles everything after.
   const [initialView] = useState(() =>
-    markers.length ? { center: markers[0].position, zoom: 13 } : EMPTY_VIEW
+    markers.length
+      ? { center: markers[0].position, zoom: 13 }
+      : destinationPosition
+      ? { center: destinationPosition, zoom: 13 }
+      : EMPTY_VIEW
   );
+
+  const routePathOptions = useMemo(() => {
+    if (route?.source === 'straight_line') {
+      return {
+        color: '#f59e0b',
+        weight: 4,
+        opacity: 0.9,
+        dashArray: '10 8',
+      };
+    }
+    return {
+      color: '#38bdf8',
+      weight: 5,
+      opacity: 0.9,
+    };
+  }, [route?.source]);
 
   return (
     <div className="convoy-map-wrap" data-testid="convoy-map">
+      {route && (
+        <div
+          className={`convoy-route-banner convoy-route-banner--${route.status}`}
+          role={route.status === 'error' ? 'alert' : 'status'}
+          data-testid="convoy-route-banner"
+        >
+          <div className="convoy-route-banner-main">
+            {route.status === 'osrm' && (
+              <>
+                <span className="convoy-route-badge convoy-route-badge--osrm" data-testid="route-source-badge">
+                  {route.label}
+                </span>
+                <span className="convoy-route-meta">
+                  {destination?.name ? `To ${destination.name}` : 'To destination'}
+                  {route.distanceText ? ` · ${route.distanceText}` : ''}
+                  {route.durationText ? ` · ${route.durationText}` : ''}
+                </span>
+              </>
+            )}
+
+            {route.status === 'straight_line' && (
+              <>
+                <span className="convoy-route-badge convoy-route-badge--fallback" data-testid="route-fallback-label">
+                  {route.label}
+                </span>
+                {import.meta.env.DEV && route.isSimulatedTimeout && (
+                  <span className="convoy-route-sim-tag" data-testid="route-simulated-tag">
+                    Simulated timeout (dev demo)
+                  </span>
+                )}
+              </>
+            )}
+
+            {route.status !== 'osrm' && route.status !== 'straight_line' && (
+              <span className="convoy-route-message">{route.message}</span>
+            )}
+          </div>
+
+          {import.meta.env.DEV && typeof onToggleSimulateTimeout === 'function' && destinationPosition && (
+            <button
+              type="button"
+              className={`convoy-route-demo-btn ${simulateTimeout ? 'active' : ''}`}
+              onClick={onToggleSimulateTimeout}
+              disabled={!simulateTimeout && (route.status === 'missing_origin' || route.status === 'missing_destination')}
+              data-testid="simulate-timeout-toggle"
+              title="Development-only toggle to demonstrate straight-line fallback for the same destination"
+            >
+              {simulateTimeout ? 'Use OSRM Route (Dev)' : 'Simulate OSRM Timeout (Dev)'}
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="convoy-map-frame">
         <MapContainer
           className="convoy-map"
@@ -311,7 +494,36 @@ export default function ConvoyMap({ members, leaderId = null, staleAfterMs = DEF
           minZoom={3}
         >
           <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} maxZoom={19} />
-          <ViewController points={points} fitRef={fitRef} />
+          <ViewController points={points} fitRef={fitRef} fitResetKey={fitResetKey} />
+
+          {routePositions.length >= 2 && (
+            <Polyline
+              key={`route-${route.source}`}
+              positions={routePositions}
+              pathOptions={routePathOptions}
+            >
+              <Tooltip sticky className="convoy-map-label">
+                {route.source === 'straight_line' ? route.label : `${route.label}${route.distanceText ? ` (${route.distanceText})` : ''}`}
+              </Tooltip>
+            </Polyline>
+          )}
+
+          {destinationPosition && (
+            <Marker
+              key={`destination-${destinationPosition[0]}-${destinationPosition[1]}`}
+              position={destinationPosition}
+              icon={getDestinationIcon()}
+              zIndexOffset={900}
+              title={`Destination: ${destination.name}`}
+            >
+              <Tooltip permanent direction="top" className="convoy-map-label convoy-map-label--destination">
+                Destination: {destination.name}
+              </Tooltip>
+              <Popup className="convoy-map-popup" minWidth={210}>
+                <DestinationPopup destination={destination} route={route} />
+              </Popup>
+            </Marker>
+          )}
 
           {markers.map((m) => (
             <Marker
@@ -336,9 +548,9 @@ export default function ConvoyMap({ members, leaderId = null, staleAfterMs = DEF
           type="button"
           className="convoy-map-fit"
           onClick={() => fitRef.current && fitRef.current()}
-          disabled={markers.length === 0}
-          title="Fit all vehicles in view"
-          aria-label="Fit all vehicles in view"
+          disabled={points.length === 0}
+          title="Fit convoy and route in view"
+          aria-label="Fit convoy and route in view"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
@@ -346,10 +558,16 @@ export default function ConvoyMap({ members, leaderId = null, staleAfterMs = DEF
           Fit convoy
         </button>
 
-        {markers.length === 0 && (
+        {markers.length === 0 && !destinationPosition && routePositions.length === 0 && (
           <div className="convoy-map-empty" role="status">
             <strong>No vehicle locations yet</strong>
             <span>Start “Simulate Drive” or “Share GPS” to see vehicles on the map.</span>
+          </div>
+        )}
+
+        {markers.length === 0 && destinationPosition && (
+          <div className="convoy-map-hint-pill" role="status">
+            Showing trip destination — share GPS or start simulation to plot convoy route
           </div>
         )}
       </div>
@@ -371,6 +589,21 @@ export default function ConvoyMap({ members, leaderId = null, staleAfterMs = DEF
           <GhostGlyph />
           <span>Ghost ({counts.ghost})</span>
         </div>
+        {destinationPosition && (
+          <div className="legend-item">
+            <span className="legend-dot" style={{ background: '#e11d48', border: '1px solid #881337' }} />
+            <span>Destination</span>
+          </div>
+        )}
+        {routePositions.length >= 2 && (
+          <div className="legend-item">
+            <span
+              className={`legend-route-line ${route?.source === 'straight_line' ? 'is-fallback' : 'is-osrm'}`}
+              aria-hidden="true"
+            />
+            <span>{route?.source === 'straight_line' ? 'Straight-line fallback' : 'Road route'}</span>
+          </div>
+        )}
       </div>
 
       {unplotted.length > 0 && (

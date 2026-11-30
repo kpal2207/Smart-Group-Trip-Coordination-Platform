@@ -45,6 +45,10 @@ const ConvoyTracker = ({
   onSeparationAlert,
   isEnded = false,
   tripStatus = 'active',
+  destination = null,
+  route = null,
+  simulateTimeout = false,
+  onToggleSimulateTimeout = null,
 }) => {
   const { user } = useContext(AuthContext);
   const isTripEnded = Boolean(isEnded || tripStatus === 'ended');
@@ -94,6 +98,10 @@ const ConvoyTracker = ({
   const fetchRequestIdRef = useRef(0);
   const fetchAbortControllerRef = useRef(null);
   const alertRegistryRef = useRef({});
+  const membersRef = useRef([]);
+  const hasMembersUpdateRef = useRef(false);
+
+  membersRef.current = members;
 
   // Synchronize refs with state for timer interval closures
   useEffect(() => {
@@ -165,6 +173,7 @@ const ConvoyTracker = ({
       if (thisRequestId !== fetchRequestIdRef.current || controller.signal.aborted) {
         return;
       }
+      hasMembersUpdateRef.current = true;
       setMembers((prev) =>
         processFetchedConvoyLocations(prev, res.data, {
           requestId: thisRequestId,
@@ -205,6 +214,7 @@ const ConvoyTracker = ({
       // Discard invalid or fake/simulated telemetry from real telemetry stream
       if (!payload || !payload.user_id || payload.is_simulated) return;
 
+      hasMembersUpdateRef.current = true;
       setMembers((prev) => {
         const existingIdx = prev.findIndex((m) => m.user_id === payload.user_id);
         const updatedItem = {
@@ -511,6 +521,10 @@ const ConvoyTracker = ({
     sessionIdRef.current = null;
     alertRegistryRef.current = {};
 
+    if (typeof onTelemetryUpdate === 'function') {
+      onTelemetryUpdate(hasMembersUpdateRef.current ? membersRef.current : null);
+    }
+
     // Invalidate in-flight requests before fetching fresh locations
     fetchRequestIdRef.current += 1;
     if (fetchAbortControllerRef.current) {
@@ -637,6 +651,12 @@ const ConvoyTracker = ({
     }
     return status === member.location_status ? member : { ...member, location_status: status };
   }), [displayedMembers, clock]);
+
+  useEffect(() => {
+    if (!isSimulating && hasMembersUpdateRef.current && typeof onTelemetryUpdate === 'function') {
+      onTelemetryUpdate(members);
+    }
+  }, [members, isSimulating, onTelemetryUpdate]);
 
   return (
     <div className="convoy-tracker-container">
@@ -853,7 +873,14 @@ const ConvoyTracker = ({
       <div className="convoy-body-grid">
         {/* Leaflet uses the tracker clock to remove expired positions. */}
         <div className="radar-display-panel convoy-map-panel">
-          <ConvoyMap members={mapMembers} leaderId={leader?.user_id} />
+          <ConvoyMap
+            members={mapMembers}
+            leaderId={leader?.user_id}
+            destination={destination}
+            route={route}
+            simulateTimeout={simulateTimeout}
+            onToggleSimulateTimeout={onToggleSimulateTimeout}
+          />
         </div>
 
         {/* Convoy Roster & Metrics Feed */}
