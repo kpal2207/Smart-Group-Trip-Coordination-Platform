@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildBroadcastTelemetryPayload } from './geolocation.js';
-import { createGpsTelemetryPublisher } from './gpsTelemetry.js';
+import { createGpsSubmissionThrottle, createGpsTelemetryPublisher } from './gpsTelemetry.js';
 
 function startPing(publisher, pingData, output, canBroadcast = () => true) {
   let accept;
@@ -86,4 +86,22 @@ test('a ping accepted after its realtime channel changes is discarded', async ()
   ping.accept();
   await ping.done;
   assert.deepEqual(sent, []);
+});
+
+for (const [speed, interval] of [[75, 5000], [25, 15000], [0, 30000], [null, 15000]]) {
+  test(`GPS speed ${speed} submits at ${interval} ms intervals`, () => {
+    const throttle = createGpsSubmissionThrottle();
+    assert.equal(throttle.shouldSubmit(speed, { now: 0 }), true);
+    assert.equal(throttle.shouldSubmit(speed, { now: interval - 1 }), false);
+    assert.equal(throttle.shouldSubmit(speed, { now: interval }), true);
+  });
+}
+
+test('privacy updates bypass GPS throttling and stopping resets the first fix', () => {
+  const throttle = createGpsSubmissionThrottle();
+  assert.equal(throttle.shouldSubmit(0, { now: 0 }), true);
+  assert.equal(throttle.shouldSubmit(0, { now: 1, immediate: true }), true);
+  assert.equal(throttle.shouldSubmit(0, { now: 30000 }), false);
+  throttle.reset();
+  assert.equal(throttle.shouldSubmit(0, { now: 30001 }), true);
 });
