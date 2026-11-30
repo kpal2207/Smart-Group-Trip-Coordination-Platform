@@ -1,3 +1,24 @@
+import { getSpeedBasedPollingInterval } from './geolocation.js';
+
+export function createGpsSubmissionThrottle() {
+  let lastSubmittedAt = null;
+
+  return {
+    reset() {
+      lastSubmittedAt = null;
+    },
+
+    shouldSubmit(speedKmh, { immediate = false, now = performance.now() } = {}) {
+      if (!immediate && lastSubmittedAt !== null &&
+          now - lastSubmittedAt < getSpeedBasedPollingInterval(speedKmh)) {
+        return false;
+      }
+      lastSubmittedAt = now;
+      return true;
+    },
+  };
+}
+
 /**
  * Broadcasts accepted GPS pings in order. Changing privacy, ending a watch,
  * or leaving a trip invalidates any requests still in flight.

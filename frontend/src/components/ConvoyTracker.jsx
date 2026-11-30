@@ -20,7 +20,7 @@ import {
   createSimulationSessionId,
   SIMULATED_CAR_IDS,
 } from '../utils/convoySimulator';
-import { createGpsTelemetryPublisher } from '../utils/gpsTelemetry';
+import { createGpsSubmissionThrottle, createGpsTelemetryPublisher } from '../utils/gpsTelemetry';
 import ConvoyMap from './ConvoyMap';
 import '../styles/convoy.css';
 
@@ -92,6 +92,8 @@ const ConvoyTracker = ({
   const simTimerRef = useRef(null);
   const geoWatchRef = useRef(null);
   const gpsWatchSessionRef = useRef(null);
+  const gpsThrottleRef = useRef(null);
+  gpsThrottleRef.current ??= createGpsSubmissionThrottle();
   const gpsPublisherRef = useRef(null);
   gpsPublisherRef.current ??= createGpsTelemetryPublisher();
   const simStepRef = useRef(0);
@@ -120,6 +122,7 @@ const ConvoyTracker = ({
   }, [simPhase]);
 
   const clearDeviceGpsWatch = () => {
+    gpsThrottleRef.current.reset();
     gpsPublisherRef.current.invalidate();
     gpsWatchSessionRef.current = null;
     if (geoWatchRef.current !== null) {
@@ -382,17 +385,18 @@ const ConvoyTracker = ({
         (pos) => {
           if (gpsWatchSessionRef.current !== watchSession || isTripEndedRef.current) return;
           const currentGhost = ghostModeRef.current;
+          const speedKmh = pos.coords.speed != null ? Math.max(0, pos.coords.speed * 3.6) : null;
           const pingData = {
             latitude: Number(pos.coords.latitude.toFixed(6)),
             longitude: Number(pos.coords.longitude.toFixed(6)),
-            speed_kmh: pos.coords.speed ? Number((pos.coords.speed * 3.6).toFixed(1)) : 45.0,
+            speed_kmh: speedKmh == null ? 0 : Number(speedKmh.toFixed(1)),
             heading: pos.coords.heading ? Number(pos.coords.heading.toFixed(1)) : 90.0,
             is_ghost_mode: currentGhost,
           };
           hasRealGpsFixRef.current = true;
           realGpsLocationRef.current = pingData;
           setMyLocation(pingData);
-          emitTelemetryPing(pingData);
+          if (gpsThrottleRef.current.shouldSubmit(speedKmh)) emitTelemetryPing(pingData);
         },
         (err) => {
           if (gpsWatchSessionRef.current !== watchSession) return;
@@ -840,6 +844,7 @@ const ConvoyTracker = ({
                     next
                   );
                   if (telemetryToEmit) {
+                    gpsThrottleRef.current.shouldSubmit(telemetryToEmit.speed_kmh, { immediate: true });
                     emitTelemetryPing(telemetryToEmit);
                   }
                 }
