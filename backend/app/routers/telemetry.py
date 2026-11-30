@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies.auth import get_current_user
 from app.models.convoy_telemetry import ConvoyTelemetry
-from app.models.trip import TripMember
+from app.models.trip import Trip, TripMember
 from app.models.user import User
 from app.schemas.telemetry import (
     ConvoyLocationResponse,
@@ -51,6 +51,17 @@ def submit_telemetry(
     response, including the submitting member's acknowledgement.
     """
     _require_trip_member(db, trip_id, current_user.id)
+    trip_status = (
+        db.query(Trip.trip_status)
+        .filter(Trip.id == trip_id)
+        .with_for_update(read=True)
+        .scalar()
+    )
+    if trip_status == "ended":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This trip has ended. GPS updates are closed.",
+        )
     ping = ConvoyTelemetry(
         trip_id=trip_id,
         user_id=current_user.id,
