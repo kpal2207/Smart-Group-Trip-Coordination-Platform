@@ -1,5 +1,6 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.user import User
@@ -60,7 +61,15 @@ def get_current_user(
             password_hash="supabase_managed",
         )
         db.add(user)
-        db.commit()
-        db.refresh(user)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            # Another request may have created this account after our lookup.
+            user = db.query(User).filter(User.email == email).first()
+            if user is None:
+                raise
+        else:
+            db.refresh(user)
 
     return user

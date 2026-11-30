@@ -66,6 +66,23 @@ def test_trip_route_times_out_to_straight_line(client, auth_header, route_url, m
     }
 
 
+def test_trip_route_catches_a_distinct_asyncio_timeout(client, auth_header, route_url, monkeypatch):
+    # On Python 3.10, asyncio.TimeoutError is distinct from builtins.TimeoutError.
+    class LegacyAsyncioTimeoutError(Exception):
+        pass
+
+    monkeypatch.setattr(asyncio, "TimeoutError", LegacyAsyncioTimeoutError)
+    monkeypatch.setattr(
+        httpx.AsyncClient, "get", AsyncMock(side_effect=LegacyAsyncioTimeoutError)
+    )
+
+    response = client.post(route_url, json=ROUTE_REQUEST, headers=auth_header)
+
+    assert response.status_code == 200
+    assert response.json()["source"] == "straight_line"
+    assert response.json()["geometry"]["coordinates"] == DIRECT_LINE
+
+
 @pytest.mark.parametrize(("status_code", "payload"), [
     (400, {"code": "NoRoute"}),
     (503, {"message": "Unavailable"}),

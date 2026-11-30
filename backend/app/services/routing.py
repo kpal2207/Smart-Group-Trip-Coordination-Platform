@@ -39,7 +39,7 @@ async def get_driving_route(request: RouteRequest) -> RouteResponse:
             )
         response.raise_for_status()
         route = _OSRMResult.model_validate_json(response.content).routes[0]
-    except (TimeoutError, httpx.HTTPError, ValueError):
+    except (asyncio.TimeoutError, httpx.HTTPError, ValueError):
         # Unavailable or invalid upstream routes use the same map-safe fallback.
         return RouteResponse(
             source="straight_line",

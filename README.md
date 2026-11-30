@@ -91,6 +91,7 @@ A collaborative trip management platform built for university group projects. Cr
 ```bash
 # Copy Docker environment settings (first time)
 cp .env.docker.example .env
+# Generate a value with openssl rand -hex 32 and set SECRET_KEY in .env.
 
 docker compose up -d
 ```
@@ -268,7 +269,7 @@ Users table FK:     users.id (INTEGER)
 
 ### Backend (`backend/.env`)
 
-Copy `backend/.env.example` to `backend/.env` and set the database dialect, user, password, host, port, and database name. The backend builds its SQLAlchemy URL from these values, alongside the JWT settings and frontend origin.
+Copy `backend/.env.example` to `backend/.env` and set the database dialect, user, password, host, port, and database name. The backend builds its SQLAlchemy URL from these values, alongside the JWT settings and frontend origin. Generate a private value for `SECRET_KEY` with `openssl rand -hex 32`.
 
 ### Docker database (`.env.docker`)
 
