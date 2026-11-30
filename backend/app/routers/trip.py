@@ -17,6 +17,7 @@ from app.dependencies.auth import get_current_user
 from app.models.expense import Notification
 from app.models.trip import Trip, TripMember
 from app.models.user import User
+from app.schemas.routing import RouteRequest, RouteResponse
 from app.schemas.trip import (
     TripCreate,
     TripResponse,
@@ -28,6 +29,7 @@ from app.schemas.trip import (
     TripRSVPSummaryResponse,
     MeetingPointUpdate,
 )
+from app.services.routing import get_driving_route
 from app.services.trip import (
     create_trip,
     join_trip_by_code,
@@ -160,6 +162,16 @@ def get_trip(
             detail="Trip not found or you are not a member.",
         )
     return trip
+
+
+# ---------------------------------------------------------------------------
+# POST /trips/{trip_id}/route — driving geometry with a straight-line fallback
+# ---------------------------------------------------------------------------
+
+@router.post("/{trip_id}/route", response_model=RouteResponse, dependencies=[Depends(get_trip)])
+async def get_trip_route(payload: RouteRequest) -> RouteResponse:
+    """Compute a route between two coordinates supplied by a trip member."""
+    return await get_driving_route(payload)
 
 
 # ---------------------------------------------------------------------------

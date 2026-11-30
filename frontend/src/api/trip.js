@@ -14,6 +14,10 @@ export const getMyTrips = () => api.get('/trips/');
 // GET /trips/{trip_id} — Get details of a single trip
 export const getTripDetails = (tripId) => api.get(`/trips/${tripId}`);
 
+// Requests explicit { latitude, longitude } points and returns GeoJSON [lng, lat].
+export const getTripRoute = (tripId, origin, destination, { signal } = {}) =>
+  api.post(`/trips/${tripId}/route`, { origin, destination }, { signal });
+
 // POST /trips/join — Join a trip via JSON payload {"trip_code": "..."}
 export const joinTripByCode = (tripCode) => api.post('/trips/join', { trip_code: tripCode });
 
