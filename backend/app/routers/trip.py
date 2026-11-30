@@ -16,8 +16,8 @@ from app.database import get_db
 from app.dependencies.auth import get_current_user
 from app.models.trip import Trip, TripMember
 from app.models.user import User
-from app.schemas.trip import TripCreate, TripResponse, TripJoin, JoinResponse, MemberResponse
-from app.services.trip import create_trip, join_trip_by_code
+from app.schemas.trip import TripCreate, TripResponse, TripJoin, JoinResponse, MemberResponse, MeetingPointUpdate
+from app.services.trip import create_trip, join_trip_by_code, update_meeting_point
 
 router = APIRouter(prefix="/trips", tags=["Trips"])
 
@@ -143,3 +143,12 @@ def get_trip(
             detail="Trip not found or you are not a member.",
         )
     return trip
+
+@router.patch("/{trip_id}/meeting-point", response_model=TripResponse)
+def change_meeting_point(
+    trip_id: int,
+    point: MeetingPointUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return update_meeting_point(db, trip_id, point, current_user)
