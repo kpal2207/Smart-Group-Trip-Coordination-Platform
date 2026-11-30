@@ -1,6 +1,7 @@
 import React, { useState, useContext } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   MapPin,
   DollarSign,
@@ -11,13 +12,17 @@ import {
   LayoutDashboard,
   Users,
   Navigation,
+  Crown,
+  UserMinus,
 } from 'lucide-react';
-import { getTripDetails, getTripRsvpSummary } from '../api/trip';
+import { getTripDetails, getTripRsvpSummary, getTripMembers, removeTripMember, transferTripHost } from '../api/trip';
 import { getConvoyLocations } from '../api/telemetry';
 import { AuthContext } from '../context/AuthContext';
 import ConvoyTracker from '../components/ConvoyTracker';
 import TripGlanceCard from '../components/TripGlanceCard';
 import TripRsvpPanel from '../components/TripRsvpPanel';
+
+const getRequestError = (error) => error?.response?.data?.detail || error?.message || 'Something went wrong. Please try again.';
 
 const TRIP_TABS = [
   { id: 'overview', label: 'Overview', Icon: LayoutDashboard },
@@ -35,11 +40,32 @@ const TripDetails = () => {
   const [copyCodeSuccess, setCopyCodeSuccess] = useState(false);
   const [copyLinkSuccess, setCopyLinkSuccess] = useState(false);
   const [liveConvoyMembers, setLiveConvoyMembers] = useState(null);
+  const [selectedNewHostId, setSelectedNewHostId] = useState('');
+  const [memberActionError, setMemberActionError] = useState('');
+  const [memberActionNotice, setMemberActionNotice] = useState('');
 
   const { data: trip, isLoading, error } = useQuery({
     queryKey: ['trip', tripId],
     queryFn: () => getTripDetails(tripId).then((res) => res.data),
     enabled: !!tripId,
+  });
+
+  const membersQuery = useQuery({ queryKey: ['trip-members', tripId], queryFn: () => getTripMembers(tripId).then((res) => res.data), enabled: !!trip?.id });
+  const transferMutation = useMutation({
+    mutationFn: (newHostId) => transferTripHost(trip.id, newHostId),
+    onSuccess: async (_response, newHostId) => {
+      const target = (membersQuery.data || []).find((m) => Number(m.user_id) === Number(newHostId));
+      setMemberActionError(''); setMemberActionNotice(`Host ownership transferred${target?.name ? ` to ${target.name}` : ''}.`); setSelectedNewHostId('');
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['trip', tripId] }), queryClient.invalidateQueries({ queryKey: ['trip-members', tripId] }), queryClient.invalidateQueries({ queryKey: ['myTrips'] })]);
+    }, onError: (e) => { setMemberActionNotice(''); setMemberActionError(getRequestError(e)); },
+  });
+  const removeMutation = useMutation({
+    mutationFn: (memberId) => removeTripMember(trip.id, memberId),
+    onSuccess: async (_response, memberId) => {
+      const target = (membersQuery.data || []).find((m) => Number(m.user_id) === Number(memberId));
+      setMemberActionError(''); setMemberActionNotice(`${target?.name || 'Member'} was removed from the trip.`);
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['trip-members', tripId] }), queryClient.invalidateQueries({ queryKey: ['trip', tripId] }), queryClient.invalidateQueries({ queryKey: ['myTrips'] })]);
+    }, onError: (e) => { setMemberActionNotice(''); setMemberActionError(getRequestError(e)); },
   });
 
   const {
@@ -93,6 +119,18 @@ const TripDetails = () => {
     }
   };
 
+  const handleTransferHost = (event) => {
+    event.preventDefault();
+    if (!selectedNewHostId || transferMutation.isPending) return;
+    const target = (membersQuery.data || []).find((m) => Number(m.user_id) === Number(selectedNewHostId));
+    if (!window.confirm(`Transfer host ownership to ${target?.name || 'this member'}? You will become a regular member.`)) return;
+    setMemberActionError(''); setMemberActionNotice(''); transferMutation.mutate(Number(selectedNewHostId));
+  };
+  const handleRemoveMember = (member) => {
+    if (removeMutation.isPending || !window.confirm(`Remove ${member.name || 'this member'} from the trip? They will lose access to this trip.`)) return;
+    setMemberActionError(''); setMemberActionNotice(''); removeMutation.mutate(Number(member.user_id));
+  };
+
   if (isLoading) {
     return (
       <div className="trip-page-container">
@@ -121,7 +159,9 @@ const TripDetails = () => {
 
   if (!trip) return null;
 
-  const isHost = user && trip && trip.host_id === user.id;
+  const isHost = Boolean(user && Number(trip.host_id) === Number(user.id));
+  const members = membersQuery.data || [];
+  const transferableMembers = members.filter((m) => Number(m.user_id) !== Number(trip.host_id));
   const isTripEnded = trip?.status === 'ended' || (trip?.end_date && new Date(trip.end_date + 'T23:59:59') < new Date());
 
   return (
@@ -215,9 +255,11 @@ const TripDetails = () => {
             <div className="trip-share-box">
               <h3>Invite Friends to This Trip</h3>
               <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '15px' }}>
-                Share the unique 8-character code or the invite link with travelers so they can join your group trip.
+                Share the unique 8-character code, invite link, or QR code with travelers so they can join your group trip.
               </p>
 
+              <div className="trip-invite-layout">
+                <div className="trip-invite-details">
               <div className="code-display-row">
                 <div>
                   <span className="trip-code-large">{trip.trip_code}</span>
@@ -254,6 +296,12 @@ const TripDetails = () => {
                   </button>
                 </div>
                 {copyLinkSuccess && <div className="copy-feedback">Link copied! Share it with your group.</div>}
+              </div>
+                </div>
+              <div className="trip-qr-panel">
+                <QRCodeSVG value={shareableUrl} size={168} level="M" includeMargin title={`Join ${trip.title} on ConvoySync`} />
+                <span>Scan to open the invite link</span>
+              </div>
               </div>
             </div>
           </div>
@@ -301,6 +349,26 @@ const TripDetails = () => {
           </div>
         </div>
       )}
+
+      {/* PR #47: trip roster and host controls */}
+      <section className="trip-members-panel" aria-labelledby="trip-members-heading">
+        <div className="trip-members-heading-row"><div><h2 id="trip-members-heading">Trip Members</h2><p>Manage who belongs to this trip and who has host permissions.</p></div><span className="trip-member-count">{membersQuery.isLoading ? '…' : members.length} members</span></div>
+        {memberActionError && <div className="trip-management-message error" role="alert">{memberActionError}</div>}
+        {memberActionNotice && <div className="trip-management-message success" role="status">{memberActionNotice}</div>}
+        {membersQuery.isLoading ? <p className="trip-members-empty">Loading members…</p> : membersQuery.isError ? <p className="trip-management-message error" role="alert">{getRequestError(membersQuery.error)}</p> : (
+          <div className="trip-members-list">{members.map((member) => {
+            const memberIsHost = Number(member.user_id) === Number(trip.host_id);
+            const isCurrentUser = Number(member.user_id) === Number(user?.id);
+            return <div className="trip-member-row" key={member.user_id}>
+              <div className="trip-member-identity"><span className="trip-member-avatar" aria-hidden="true">{(member.name || 'M').trim().charAt(0).toUpperCase()}</span><div><strong>{member.name || `Member #${member.user_id}`}{isCurrentUser ? ' (You)' : ''}</strong><span>{memberIsHost ? 'Trip host' : 'Trip member'}</span></div></div>
+              <div className="trip-member-actions">{memberIsHost ? <span className="trip-role-pill host"><Crown size={13} /> Host</span> : <span className="trip-role-pill">Member</span>}
+                {isHost && !memberIsHost && <button type="button" className="btn btn-remove-member btn-sm" onClick={() => handleRemoveMember(member)} disabled={removeMutation.isPending} aria-label={`Remove ${member.name || 'member'} from trip`}><UserMinus size={14} /> Remove</button>}
+              </div></div>;
+          })}{members.length === 0 && <p className="trip-members-empty">No members found for this trip.</p>}</div>
+        )}
+        {isHost && !membersQuery.isLoading && !membersQuery.isError && transferableMembers.length > 0 && <form className="trip-transfer-form" onSubmit={handleTransferHost}><div><label htmlFor="new-trip-host">Transfer host ownership</label><p>The selected member becomes the host. Your role changes to Member.</p></div><div className="trip-transfer-controls"><select id="new-trip-host" value={selectedNewHostId} onChange={(event) => setSelectedNewHostId(event.target.value)} required><option value="">Select a member</option>{transferableMembers.map((m) => <option key={m.user_id} value={m.user_id}>{m.name || `Member #${m.user_id}`}</option>)}</select><button type="submit" className="btn btn-primary btn-sm" disabled={!selectedNewHostId || transferMutation.isPending}>{transferMutation.isPending ? 'Transferring…' : 'Transfer Host'}</button></div></form>}
+        {!isHost && <p className="trip-member-permission-note">Only the trip host can transfer ownership or remove members.</p>}
+      </section>
     </div>
   );
 };

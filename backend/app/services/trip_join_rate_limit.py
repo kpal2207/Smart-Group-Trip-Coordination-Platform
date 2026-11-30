@@ -45,7 +45,7 @@ class SlidingWindowRateLimiter:
 
     def consume(self, key: str) -> int | None:
         """Record an attempt, returning retry-after seconds when blocked."""
-        
+
 
         with self._lock:
             now = self._clock()

@@ -5,8 +5,6 @@ Pydantic schemas for Trip creation, join, and responses.
 from datetime import date, datetime, timezone
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
-
-
 def _ensure_utc(dt: datetime | None) -> datetime | None:
     """Ensure datetimes returned in API responses carry an explicit UTC timezone."""
     if dt is None:
@@ -14,8 +12,6 @@ def _ensure_utc(dt: datetime | None) -> datetime | None:
     if dt.tzinfo is None or dt.utcoffset() is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
-
-
 class TripCreate(BaseModel):
     """Fields required to create a new trip."""
 
@@ -128,6 +124,29 @@ class JoinResponse(BaseModel):
     message: str
     trip: TripResponse
     membership: MemberResponse
+
+
+class HostTransferRequest(BaseModel):
+    """Request to transfer host ownership to an existing trip member."""
+
+    new_host_id: int = Field(gt=0)
+
+
+class TripMemberDetailResponse(BaseModel):
+    """Safe member details used by the trip member-management panel."""
+
+    trip_id: int
+    user_id: int
+    name: str
+    role: str
+    joined_at: datetime
+
+
+class MemberRemovalResponse(BaseModel):
+    """Confirmation returned after a member is removed."""
+
+    message: str
+    removed_user_id: int
 
 
 class RSVPUpdate(BaseModel):

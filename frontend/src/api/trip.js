@@ -21,12 +21,23 @@ export const getTripRoute = (tripId, origin, destination, { signal } = {}) =>
 // POST /trips/join — Join a trip via JSON payload {"trip_code": "..."}
 export const joinTripByCode = (tripCode) => api.post('/trips/join', { trip_code: tripCode });
 
-// GET /trips/{trip_id}/rsvp-summary — Get RSVP counts, deadline state, and member statuses
+// GET /trips/{trip_id}/members — List enrolled members for the current trip
+export const getTripMembers = (tripId) => api.get(`/trips/${tripId}/members`);
+
+// PATCH /trips/{trip_id}/host — Transfer host ownership to an enrolled member
+export const transferTripHost = (tripId, newHostId) =>
+  api.patch(`/trips/${tripId}/host`, { new_host_id: Number(newHostId) });
+
+// DELETE /trips/{trip_id}/members/{user_id} — Host-only member removal
+export const removeTripMember = (tripId, memberUserId) =>
+  api.delete(`/trips/${tripId}/members/${memberUserId}`);
+
+// GET /trips/{trip_id}/rsvp-summary — Get RSVP counts and member statuses
 export const getTripRsvpSummary = (tripId) => api.get(`/trips/${tripId}/rsvp-summary`);
 
-// PUT /trips/{trip_id}/rsvp — Submit or update current user's RSVP ('going' | 'maybe' | 'declined')
+// PUT /trips/{trip_id}/rsvp — Submit or update the current user's RSVP
 export const submitTripRsvp = (tripId, status) => api.put(`/trips/${tripId}/rsvp`, { status });
 
-// PATCH /trips/{trip_id}/rsvp-deadline — Host-only update of the RSVP deadline
+// PATCH /trips/{trip_id}/rsvp-deadline — Host-only RSVP deadline update
 export const updateTripRsvpDeadline = (tripId, rsvpDeadline) =>
   api.patch(`/trips/${tripId}/rsvp-deadline`, { rsvp_deadline: rsvpDeadline });

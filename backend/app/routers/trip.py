@@ -1,12 +1,9 @@
 """
-Trip API router — Sprint 1 endpoints.
+Trip API router.
 
-All endpoints require a valid JWT (get_current_user dependency).
-The trip code produced on creation can be shared as a link or entered manually;
-both flows resolve to the same join endpoint.
-
-Prefix:  /trips
-Tags:    Trips
+All endpoints require a valid JWT (get_current_user dependency). The trip
+code produced on creation can be shared as a link or entered manually; both
+flows resolve to the same join endpoint.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -15,27 +12,31 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies.auth import get_current_user
 from app.models.expense import Notification
-from app.models.trip import Trip, TripMember
+from app.models.trip import MemberRole, Trip, TripMember
 from app.models.user import User
 from app.schemas.routing import RouteRequest, RouteResponse
 from app.schemas.trip import (
-    TripCreate,
-    TripResponse,
-    TripJoin,
+
+    HostTransferRequest,
     JoinResponse,
+    MemberRemovalResponse,
     MemberResponse,
     RSVPUpdate,
+    TripCreate,
     TripDeadlineUpdate,
-    TripRSVPSummaryResponse,
+    TripJoin,
+    TripMemberDetailResponse,
     MeetingPointUpdate,
+    TripResponse,
+    TripRSVPSummaryResponse,
 )
 from app.services.routing import get_driving_route
 from app.services.trip import (
     create_trip,
+    get_trip_rsvp_summary,
     join_trip_by_code,
     submit_rsvp,
     update_rsvp_deadline,
-    get_trip_rsvp_summary,
 )
 
 router = APIRouter(prefix="/trips", tags=["Trips"])
@@ -50,8 +51,37 @@ def _build_join_response(trip: Trip, membership: TripMember) -> JoinResponse:
     )
 
 
+def _get_trip_for_member(db: Session, trip_id: int, user_id: int) -> Trip:
+    """Return a trip only when the requester is an enrolled member."""
+    trip = db.query(Trip).filter(Trip.id == trip_id).first()
+    if trip is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found.")
+
+    membership = (
+        db.query(TripMember)
+        .filter(TripMember.trip_id == trip_id, TripMember.user_id == user_id)
+        .first()
+    )
+    if membership is None:
+        # Keep trip existence private from non-members, matching GET /trips/{id}.
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Trip not found or you are not a member.",
+        )
+    return trip
+
+
+def _require_host(trip: Trip, user_id: int) -> None:
+    """Enforce the host role from the authoritative trips.host_id field."""
+    if trip.host_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the trip host can manage members or transfer host ownership.",
+        )
+
+
 # ---------------------------------------------------------------------------
-# POST /trips  — create a new trip
+# POST /trips — create a new trip
 # ---------------------------------------------------------------------------
 
 @router.post("/", response_model=TripResponse, status_code=status.HTTP_201_CREATED)
@@ -60,19 +90,12 @@ def create_new_trip(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Create a new trip. The authenticated user automatically becomes the host.
-
-    A unique 8-character trip code is generated server-side and returned
-    in the response. Share it (or a link containing it) with others so they
-    can join.
-    """
-    trip = create_trip(db, trip_data, current_user)
-    return trip
+    """Create a trip; the authenticated user automatically becomes its host."""
+    return create_trip(db, trip_data, current_user)
 
 
 # ---------------------------------------------------------------------------
-# POST /trips/join  — join via JSON body  {"trip_code": "ABC12345"}
+# POST /trips/join — join via JSON body
 # ---------------------------------------------------------------------------
 
 @router.post("/join", response_model=JoinResponse, status_code=status.HTTP_200_OK)
@@ -81,23 +104,13 @@ def join_trip(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Join a trip using its unique code.
-
-    Returns the trip details and the new membership record.
-    Rejects duplicate memberships (409) and invalid codes (404).
-    """
+    """Join a trip using its unique code."""
     trip, membership = join_trip_by_code(db, payload.trip_code, current_user)
     return _build_join_response(trip, membership)
 
 
 # ---------------------------------------------------------------------------
-# GET /trips/join/{trip_code}  — join via shareable link
-#
-# Frontend route: /trips/join/<code>  →  GET /trips/join/<code>
-# This resolves the code and performs the join, consistent with the link
-# the host shares.  The frontend can also POST to /trips/join with the code;
-# both routes call the same service function.
+# GET /trips/join/{trip_code} — join via shareable link
 # ---------------------------------------------------------------------------
 
 @router.get("/join/{trip_code}", response_model=JoinResponse, status_code=status.HTTP_200_OK)
@@ -106,18 +119,13 @@ def join_trip_via_link(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Join a trip by following a shareable link that contains the code.
-
-    Functionally identical to POST /trips/join — the frontend can redirect
-    the user here after they click the shared link.
-    """
+    """Join a trip by following a shareable link that contains the code."""
     trip, membership = join_trip_by_code(db, trip_code, current_user)
     return _build_join_response(trip, membership)
 
 
 # ---------------------------------------------------------------------------
-# GET /trips/  — list trips for the current user
+# GET /trips/ — list trips for the current user
 # ---------------------------------------------------------------------------
 
 @router.get("/", response_model=list[TripResponse])
@@ -125,20 +133,17 @@ def list_my_trips(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Return all trips the authenticated user belongs to (as host or member).
-    """
-    trips = (
+    """Return all trips the authenticated user belongs to (as host or member)."""
+    return (
         db.query(Trip)
         .join(TripMember, TripMember.trip_id == Trip.id)
         .filter(TripMember.user_id == current_user.id)
         .all()
     )
-    return trips
 
 
 # ---------------------------------------------------------------------------
-# GET /trips/{trip_id}  — get a single trip by ID
+# GET /trips/{trip_id} — get a single trip by ID
 # ---------------------------------------------------------------------------
 
 @router.get("/{trip_id}", response_model=TripResponse)
@@ -147,9 +152,7 @@ def get_trip(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Return details for a single trip the user is a member of.
-    """
+    """Return details for a single trip the user is a member of."""
     trip = (
         db.query(Trip)
         .join(TripMember, TripMember.trip_id == Trip.id)
@@ -162,7 +165,6 @@ def get_trip(
             detail="Trip not found or you are not a member.",
         )
     return trip
-
 
 # ---------------------------------------------------------------------------
 # POST /trips/{trip_id}/route — driving geometry with a straight-line fallback
@@ -198,6 +200,7 @@ def update_meeting_point(
     trip.meeting_point_name = payload.meeting_point_name
     trip.meeting_point_lat = payload.meeting_point_lat
     trip.meeting_point_lng = payload.meeting_point_lng
+
     members = (
         db.query(TripMember)
         .filter(
@@ -206,6 +209,7 @@ def update_meeting_point(
         )
         .all()
     )
+
     for member in members:
         db.add(
             Notification(
@@ -215,6 +219,7 @@ def update_meeting_point(
                 notification_type="meeting_point_updated",
             )
         )
+
     db.commit()
     db.refresh(trip)
     return trip
@@ -239,6 +244,7 @@ def end_trip(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the trip host can end this trip.",
         )
+
     trip.trip_status = "ended"
     db.commit()
     db.refresh(trip)
@@ -246,7 +252,138 @@ def end_trip(
 
 
 # ---------------------------------------------------------------------------
-# PUT /trips/{trip_id}/rsvp  — submit or update member RSVP
+# Sprint 3 — member list, host transfer, and member removal
+# ---------------------------------------------------------------------------
+
+@router.get("/{trip_id}/members", response_model=list[TripMemberDetailResponse])
+def list_trip_members(
+    trip_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List enrolled members. Only trip members can view this roster."""
+    _get_trip_for_member(db, trip_id, current_user.id)
+    memberships = (
+        db.query(TripMember)
+        .filter(TripMember.trip_id == trip_id)
+        .order_by(TripMember.joined_at.asc(), TripMember.user_id.asc())
+        .all()
+    )
+    return [
+        TripMemberDetailResponse(
+            trip_id=membership.trip_id,
+            user_id=membership.user_id,
+            name=membership.user.name,
+            role=membership.role.value,
+            joined_at=membership.joined_at,
+        )
+        for membership in memberships
+    ]
+
+
+@router.patch("/{trip_id}/host", response_model=TripResponse)
+def transfer_trip_host(
+    trip_id: int,
+    payload: HostTransferRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Transfer host ownership to an existing member, leaving one host only."""
+    # Lock the trip row so concurrent host changes cannot both succeed on PostgreSQL.
+    trip = db.query(Trip).filter(Trip.id == trip_id).with_for_update().first()
+    if trip is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found.")
+    _get_trip_for_member(db, trip_id, current_user.id)
+    _require_host(trip, current_user.id)
+
+    if payload.new_host_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The selected user is already the trip host.",
+        )
+
+    target_membership = (
+        db.query(TripMember)
+        .filter(
+            TripMember.trip_id == trip_id,
+            TripMember.user_id == payload.new_host_id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if target_membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The new host must already be a member of this trip.",
+        )
+
+    # Normalize every membership role in the same transaction. This repairs any
+    # legacy drift and guarantees exactly one host after a successful transfer.
+    memberships = (
+        db.query(TripMember)
+        .filter(TripMember.trip_id == trip_id)
+        .with_for_update()
+        .all()
+    )
+    for membership in memberships:
+        membership.role = (
+            MemberRole.host if membership.user_id == payload.new_host_id else MemberRole.member
+        )
+
+    trip.host_id = payload.new_host_id
+    db.commit()
+    db.refresh(trip)
+    return trip
+
+
+@router.delete(
+    "/{trip_id}/members/{member_user_id}",
+    response_model=MemberRemovalResponse,
+)
+def remove_trip_member(
+    trip_id: int,
+    member_user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Allow the host to remove a regular member; the host cannot remove themself."""
+    trip = db.query(Trip).filter(Trip.id == trip_id).with_for_update().first()
+    if trip is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found.")
+    _get_trip_for_member(db, trip_id, current_user.id)
+    _require_host(trip, current_user.id)
+
+    if member_user_id == trip.host_id or member_user_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Transfer host ownership before leaving or removing the current host.",
+        )
+
+    membership = (
+        db.query(TripMember)
+        .filter(
+            TripMember.trip_id == trip_id,
+            TripMember.user_id == member_user_id,
+        )
+        .with_for_update()
+        .first()
+    )
+    if membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The requested user is not a member of this trip.",
+        )
+
+    db.delete(membership)
+    db.commit()
+    return MemberRemovalResponse(
+        message="Trip member removed successfully.",
+        removed_user_id=member_user_id,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Sprint 3 — RSVP submission, summary, and deadline management
 # ---------------------------------------------------------------------------
 
 @router.put("/{trip_id}/rsvp", response_model=MemberResponse, status_code=status.HTTP_200_OK)
@@ -256,16 +393,9 @@ def update_my_rsvp(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Submit or update the authenticated member's RSVP ('going', 'maybe', 'declined').
-    Rejects responses with 400 Bad Request once the trip's rsvp_deadline has passed.
-    """
+    """Submit or update the authenticated member's RSVP."""
     return submit_rsvp(db, trip_id, current_user, payload.status)
 
-
-# ---------------------------------------------------------------------------
-# GET /trips/{trip_id}/rsvp-summary  — host & member RSVP summary
-# ---------------------------------------------------------------------------
 
 @router.get("/{trip_id}/rsvp-summary", response_model=TripRSVPSummaryResponse)
 def read_rsvp_summary(
@@ -273,16 +403,9 @@ def read_rsvp_summary(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Return RSVP counts (going, maybe, declined, pending), deadline state,
-    and per-member RSVP statuses for a trip.
-    """
+    """Return RSVP counts, deadline state, and per-member statuses."""
     return get_trip_rsvp_summary(db, trip_id, current_user)
 
-
-# ---------------------------------------------------------------------------
-# PATCH /trips/{trip_id}/rsvp-deadline  — host-only RSVP deadline update
-# ---------------------------------------------------------------------------
 
 @router.patch("/{trip_id}/rsvp-deadline", response_model=TripResponse)
 def set_rsvp_deadline(
@@ -291,7 +414,5 @@ def set_rsvp_deadline(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """
-    Allow the trip host to set, extend, or clear the trip's RSVP deadline.
-    """
+    """Allow the trip host to set, extend, or clear the RSVP deadline."""
     return update_rsvp_deadline(db, trip_id, current_user, payload.rsvp_deadline)
