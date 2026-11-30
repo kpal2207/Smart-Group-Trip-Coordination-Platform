@@ -214,6 +214,12 @@ describe('Sprint 3 Trip Overview & Glance Card Utilities', () => {
       });
     });
 
+    it('rejects (0, 0) Null Island consistently with route map validation', () => {
+      const zeroZero = validateMeetingPointInput('Null Island', '0', '0');
+      assert.equal(zeroZero.valid, false);
+      assert.match(zeroZero.error, /\(0, 0\)/);
+    });
+
     it('rejects out-of-range coordinates and blank names', () => {
       assert.equal(validateMeetingPointInput('   ', '15.49', '73.82').valid, false);
       assert.equal(validateMeetingPointInput('Bad Lat', '91', '73.82').valid, false);

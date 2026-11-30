@@ -52,14 +52,9 @@ const ConvoyTracker = ({
   onToggleSimulateTimeout = null,
 }) => {
   const { user } = useContext(AuthContext);
-  const [remoteTripEnded, setRemoteTripEnded] = useState(false);
-  const isTripEnded = Boolean(isEnded || tripStatus === 'ended' || remoteTripEnded);
+  const isTripEnded = Boolean(isEnded || tripStatus === 'ended');
   const isTripEndedRef = useRef(isTripEnded);
   isTripEndedRef.current = isTripEnded;
-
-  useEffect(() => {
-    setRemoteTripEnded(false);
-  }, [tripId]);
 
   // Real Convoy Members state: Map of user_id -> member location object
   const [members, setMembers] = useState([]);
@@ -285,14 +280,6 @@ const ConvoyTracker = ({
       setSimulatedMembers((prev) => filterTeardownMembers(prev, teardownData));
     });
 
-    // D. Listen for host ending the trip so all open member trackers stop GPS/broadcasting immediately
-    channel.on('broadcast', { event: 'trip_ended' }, () => {
-      setRemoteTripEnded(true);
-      if (typeof onTripEnded === 'function') {
-        onTripEnded();
-      }
-    });
-
     // C. Listen for presence sync (who is currently connected to this convoy)
     channel.on('presence', { event: 'sync' }, () => {
       const presenceState = channel.presenceState();
@@ -340,31 +327,31 @@ const ConvoyTracker = ({
   const emitTelemetryPing = async (pingData) => {
     if (isTripEndedRef.current) return;
 
-    // A. Send sub-second Realtime broadcast to all convoy members
-    // CRITICAL PRIVACY: Mask coordinates to null if Ghost Mode is active so raw GPS is never transmitted over WebSocket!
-    if (channelRef.current && isConnectedRef.current) {
-      const broadcastPayload = buildBroadcastTelemetryPayload(user, pingData);
-      channelRef.current.send({
-        type: 'broadcast',
-        event: 'telemetry_ping',
-        payload: broadcastPayload,
-      });
-    }
-
-    // B. Persist into backend database
+    // A. Persist into backend database first; only broadcast over Realtime if backend accepts the ping
     try {
       await submitTelemetry(tripId, pingData);
     } catch (err) {
       const status = err?.response?.status;
       const detail = String(err?.response?.data?.detail || '').toLowerCase();
       if (status === 409 || (status === 400 && detail.includes('ended'))) {
-        setRemoteTripEnded(true);
         if (typeof onTripEnded === 'function') {
           onTripEnded();
         }
         return;
       }
       console.warn('Backend telemetry persistence failed (offline/mock):', err);
+      return;
+    }
+
+    // B. Send sub-second Realtime broadcast only after backend acceptance
+    // CRITICAL PRIVACY: Mask coordinates to null if Ghost Mode is active so raw GPS is never transmitted over WebSocket!
+    if (!isTripEndedRef.current && channelRef.current && isConnectedRef.current) {
+      const broadcastPayload = buildBroadcastTelemetryPayload(user, pingData);
+      channelRef.current.send({
+        type: 'broadcast',
+        event: 'telemetry_ping',
+        payload: broadcastPayload,
+      });
     }
   };
 

@@ -41,6 +41,9 @@ export function validateMeetingPointInput(nameRaw, latRaw, lngRaw) {
   if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
     return { valid: false, error: 'Longitude must be between -180 and 180.', payload: null };
   }
+  if (lat === 0 && lng === 0) {
+    return { valid: false, error: 'Coordinates (0, 0) are not a valid meeting point.', payload: null };
+  }
 
   return {
     valid: true,

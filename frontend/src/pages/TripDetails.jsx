@@ -491,7 +491,9 @@ const TripDetails = () => {
 
             {isHost && !isTripEnded && (
               <form className="rsvp-deadline-form" onSubmit={handleSaveMeetingPoint} style={{ marginBottom: '20px' }}>
-                <label htmlFor="meeting-point-name">Host Control — Set / Update Meeting Point</label>
+                <div style={{ fontSize: '0.84rem', fontWeight: 700, marginBottom: '10px' }}>
+                  Host Control — Set / Update Meeting Point
+                </div>
                 {meetingActionError && (
                   <div className="trip-management-message error" role="alert" style={{ marginBottom: '10px' }}>
                     {meetingActionError}
@@ -502,33 +504,45 @@ const TripDetails = () => {
                     {meetingActionNotice}
                   </div>
                 )}
-                <div className="rsvp-deadline-controls">
-                  <input
-                    id="meeting-point-name"
-                    type="text"
-                    placeholder="Meeting point name (e.g. Panaji Bus Stand)"
-                    value={meetingName}
-                    onChange={(e) => setMeetingName(e.target.value)}
-                    style={{ flex: '2 1 180px' }}
-                  />
-                  <input
-                    id="meeting-point-lat"
-                    type="number"
-                    step="any"
-                    placeholder="Latitude"
-                    value={meetingLat}
-                    onChange={(e) => setMeetingLat(e.target.value)}
-                    style={{ flex: '1 1 110px' }}
-                  />
-                  <input
-                    id="meeting-point-lng"
-                    type="number"
-                    step="any"
-                    placeholder="Longitude"
-                    value={meetingLng}
-                    onChange={(e) => setMeetingLng(e.target.value)}
-                    style={{ flex: '1 1 110px' }}
-                  />
+                <div className="rsvp-deadline-controls" style={{ alignItems: 'flex-end' }}>
+                  <div style={{ flex: '2 1 180px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label htmlFor="meeting-point-name" style={{ margin: 0, fontSize: '0.78rem', fontWeight: 600 }}>
+                      Location Name
+                    </label>
+                    <input
+                      id="meeting-point-name"
+                      type="text"
+                      placeholder="e.g. Panaji Bus Stand"
+                      value={meetingName}
+                      onChange={(e) => setMeetingName(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ flex: '1 1 110px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label htmlFor="meeting-point-lat" style={{ margin: 0, fontSize: '0.78rem', fontWeight: 600 }}>
+                      Latitude
+                    </label>
+                    <input
+                      id="meeting-point-lat"
+                      type="number"
+                      step="any"
+                      placeholder="e.g. 15.4909"
+                      value={meetingLat}
+                      onChange={(e) => setMeetingLat(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ flex: '1 1 110px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label htmlFor="meeting-point-lng" style={{ margin: 0, fontSize: '0.78rem', fontWeight: 600 }}>
+                      Longitude
+                    </label>
+                    <input
+                      id="meeting-point-lng"
+                      type="number"
+                      step="any"
+                      placeholder="e.g. 73.8278"
+                      value={meetingLng}
+                      onChange={(e) => setMeetingLng(e.target.value)}
+                    />
+                  </div>
                   <button
                     type="submit"
                     className="btn btn-primary btn-sm"
