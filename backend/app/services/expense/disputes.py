@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
 
+from app.dependencies.trip_access import require_trip_host
 from app.models.user import User
 from app.models.trip import Trip
 from app.models.expense import (
@@ -90,11 +91,7 @@ def review_dispute(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found.")
 
     trip = db.query(Trip).filter(Trip.id == expense.trip_id).first()
-    if not trip or trip.host_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the trip host can review and resolve disputes."
-        )
+    require_trip_host(trip, current_user.id, detail="Only the trip host can review and resolve disputes.")
 
     if review_data.modify_split:
         # [YES] Modify split -> Update split -> Recalculate expense shares -> Record in trip ledger

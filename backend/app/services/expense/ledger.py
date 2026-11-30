@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session, selectinload
 from fastapi import HTTPException, status
 
+from app.dependencies.trip_access import require_trip_host
 from app.models.user import User
 from app.models.trip import TripMember
 from app.models.expense import (
@@ -304,11 +305,7 @@ def send_host_payment_nudges(db: Session, trip_id: int, current_user: User) -> d
     """
     trip, _ = get_trip_and_verify_membership(db, trip_id, current_user)
 
-    if trip.host_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the trip host can send payment nudges to members.",
-        )
+    require_trip_host(trip, current_user.id, detail="Only the trip host can send payment nudges to members.")
 
     member_balances, who_owes_whom, total_pending_debt, all_cleared = (
         calculate_balances_and_simplify_debt(db, trip_id)

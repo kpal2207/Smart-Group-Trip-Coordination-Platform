@@ -12,6 +12,7 @@ import string
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
 
+from app.dependencies.trip_access import require_trip, require_trip_host, require_visible_trip_membership
 from app.models.trip import Trip, TripMember, MemberRole, RSVPStatus
 from app.models.user import User
 from app.schemas.trip import (
@@ -152,22 +153,6 @@ def is_rsvp_deadline_passed(trip: Trip, now: datetime | None = None) -> bool:
     return current > deadline
 
 
-def _get_trip_and_membership(db: Session, trip_id: int, user_id: int) -> tuple[Trip, TripMember]:
-    """Fetch (trip, membership) or raise 404 if the trip doesn't exist or user is not a member."""
-    row = (
-        db.query(Trip, TripMember)
-        .join(TripMember, TripMember.trip_id == Trip.id)
-        .filter(Trip.id == trip_id, TripMember.user_id == user_id)
-        .first()
-    )
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Trip not found or you are not a member.",
-        )
-    return row
-
-
 def submit_rsvp(
     db: Session,
     trip_id: int,
@@ -176,7 +161,7 @@ def submit_rsvp(
     now: datetime | None = None,
 ) -> TripMember:
     """Submit or update a member's RSVP status, enforcing the trip's RSVP deadline."""
-    trip, membership = _get_trip_and_membership(db, trip_id, current_user.id)
+    trip, membership = require_visible_trip_membership(db, trip_id, current_user.id)
 
     if is_rsvp_deadline_passed(trip, now=now):
         raise HTTPException(
@@ -199,17 +184,8 @@ def update_rsvp_deadline(
     rsvp_deadline: datetime | None,
 ) -> Trip:
     """Allow the trip host to set, extend, or clear the RSVP deadline."""
-    trip = db.query(Trip).filter(Trip.id == trip_id).first()
-    if trip is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Trip not found.",
-        )
-    if trip.host_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the trip host can update the RSVP deadline.",
-        )
+    trip = require_trip(db, trip_id)
+    require_trip_host(trip, current_user.id, detail="Only the trip host can update the RSVP deadline.")
 
     trip.rsvp_deadline = _to_utc(rsvp_deadline)
     db.commit()
@@ -224,7 +200,7 @@ def get_trip_rsvp_summary(
     now: datetime | None = None,
 ) -> TripRSVPSummaryResponse:
     """Return aggregate RSVP counts, deadline state, and member RSVP breakdown."""
-    trip, my_membership = _get_trip_and_membership(db, trip_id, current_user.id)
+    trip, my_membership = require_visible_trip_membership(db, trip_id, current_user.id)
 
     rows = (
         db.query(TripMember, User)
