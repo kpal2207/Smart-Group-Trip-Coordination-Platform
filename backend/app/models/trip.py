@@ -20,22 +20,27 @@ from app.database import Base
 class UTCDateTime(TypeDecorator):
     """Store timestamps as UTC and restore UTC awareness on SQLite reads."""
 
-    impl = DateTime(timezone=True)
+    impl = DateTime
     cache_ok = True
 
-    def load_dialect_impl(self, dialect):
-        return dialect.type_descriptor(DateTime(timezone=True))
+    def __init__(self, timezone_aware: bool = True):
+        # Existing timestamp-without-time-zone columns store UTC without metadata.
+        self.timezone_aware = timezone_aware
+        super().__init__(timezone=timezone_aware)
 
     def process_bind_param(self, value, dialect):
         if value is None:
             return None
-        if value.tzinfo is None or value.utcoffset() is None:
-            return value.replace(tzinfo=timezone.utc)
-        return value.astimezone(timezone.utc)
+        utc_value = self._as_utc(value)
+        return utc_value if self.timezone_aware else utc_value.replace(tzinfo=None)
 
     def process_result_value(self, value, dialect):
         if value is None:
             return None
+        return self._as_utc(value)
+
+    @staticmethod
+    def _as_utc(value: datetime) -> datetime:
         if value.tzinfo is None or value.utcoffset() is None:
             return value.replace(tzinfo=timezone.utc)
         return value.astimezone(timezone.utc)
@@ -94,12 +99,12 @@ class Trip(Base):
     )
 
     created_at = Column(
-        DateTime,
+        UTCDateTime(timezone_aware=False),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
     updated_at = Column(
-        DateTime,
+        UTCDateTime(timezone_aware=False),
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
@@ -138,7 +143,7 @@ class TripMember(Base):
     rsvp_updated_at = Column(UTCDateTime, nullable=True)
 
     joined_at = Column(
-        DateTime,
+        UTCDateTime(timezone_aware=False),
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )

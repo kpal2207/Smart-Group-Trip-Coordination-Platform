@@ -17,6 +17,8 @@ from app.schemas.telemetry import (
     TelemetryPingResponse,
 )
 
+from app.trip_lifecycle import trip_end_reason
+
 router = APIRouter(prefix="/trips", tags=["Telemetry"])
 
 
@@ -48,13 +50,13 @@ def submit_telemetry(
     if trip is None:
         raise HTTPException(status_code=404, detail="Trip not found.")
 
-    if trip.trip_status == "ended":
+    end_reason = trip_end_reason(trip.trip_status, trip.end_date, today=datetime.now(timezone.utc).date())
+    if end_reason == "host":
         raise HTTPException(
             status_code=409,
             detail="This trip has ended. GPS updates are closed.",
         )
-
-    if trip.end_date < datetime.now(timezone.utc).date():
+    if end_reason == "scheduled":
         raise HTTPException(
             status_code=400,
             detail="Trip has ended. Telemetry submissions are no longer accepted.",

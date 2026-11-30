@@ -5,6 +5,9 @@ Pydantic schemas for Trip creation, join, and responses.
 from datetime import date, datetime, timezone
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+
+from app.trip_lifecycle import trip_end_reason
+
 def _ensure_utc(dt: datetime | None) -> datetime | None:
     """Ensure datetimes returned in API responses carry an explicit UTC timezone."""
     if dt is None:
@@ -92,11 +95,8 @@ class TripResponse(BaseModel):
     @computed_field
     @property
     def status(self) -> str:
-        if self.trip_status == "ended":
-            return "ended"
-        if self.end_date and self.end_date < date.today():
-            return "ended"
-        return "active"
+        reason = trip_end_reason(self.trip_status, self.end_date, today=date.today())
+        return "ended" if reason else "active"
 
 
 class TripJoin(BaseModel):
