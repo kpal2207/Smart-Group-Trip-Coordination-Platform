@@ -304,3 +304,54 @@ class TestListAndGetTrip:
         ]
         assert len(updates) == 1, updates
         assert point["meeting_point_name"] in updates[0]["message"]
+
+def test_host_ends_trip_and_member_ping_is_rejected(
+    client, auth_header, auth_header_second
+):
+    from datetime import date, timedelta
+
+    # Keep the scheduled end date in the future to test an early host-ended trip.
+    today = date.today()
+    trip_data = {
+        **VALID_TRIP,
+        "start_date": today.isoformat(),
+        "end_date": (today + timedelta(days=2)).isoformat(),
+    }
+    created = _create_trip(client, auth_header, trip_data)
+    assert created.status_code == 201, created.text
+    trip = created.json()
+    trip_url = f"/trips/{trip['id']}"
+
+    joined = client.post(
+        "/trips/join",
+        json={"trip_code": trip["trip_code"]},
+        headers=auth_header_second,
+    )
+    assert joined.status_code == 200, joined.text
+
+    # A regular member cannot end the trip.
+    denied = client.post(f"{trip_url}/end", headers=auth_header_second)
+    assert denied.status_code == 403, denied.text
+
+    ping = {
+        "latitude": 22.31,
+        "longitude": 73.18,
+        "speed_kmh": 30,
+        "heading": 90,
+        "is_ghost_mode": False,
+    }
+    accepted = client.post(
+        f"{trip_url}/telemetry", json=ping, headers=auth_header_second
+    )
+    assert accepted.status_code == 201, accepted.text
+
+    # The host ends the trip before its scheduled end date.
+    ended = client.post(f"{trip_url}/end", headers=auth_header)
+    assert ended.status_code == 200, ended.text
+    assert ended.json()["trip_status"] == "ended"
+    assert ended.json()["status"] == "ended"
+
+    rejected = client.post(
+        f"{trip_url}/telemetry", json=ping, headers=auth_header_second
+    )
+    assert rejected.status_code == 409, rejected.text
