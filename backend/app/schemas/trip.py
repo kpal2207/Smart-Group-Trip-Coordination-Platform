@@ -3,7 +3,7 @@ Pydantic schemas for Trip creation, join, and responses.
 """
 
 from datetime import date, datetime
-from pydantic import BaseModel, ConfigDict, field_validator, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 
 class TripCreate(BaseModel):
@@ -42,6 +42,22 @@ class TripCreate(BaseModel):
         return v
 
 
+class MeetingPointUpdate(BaseModel):
+    """Payload for updating a trip's meeting point coordinates and name."""
+
+    meeting_point_name: str = Field(min_length=1, max_length=200)
+    meeting_point_lat: float = Field(ge=-90, le=90)
+    meeting_point_lng: float = Field(ge=-180, le=180)
+
+    @field_validator("meeting_point_name")
+    @classmethod
+    def validate_meeting_point_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise ValueError("Meeting point name cannot be blank")
+        return name
+
+
 class TripResponse(BaseModel):
     """Trip data returned to the client."""
 
@@ -54,12 +70,19 @@ class TripResponse(BaseModel):
     host_id: int
     trip_code: str
     created_at: datetime
+    meeting_point_name: str | None = None
+    meeting_point_lat: float | None = None
+    meeting_point_lng: float | None = None
+    rsvp_deadline: datetime | None = None
+    trip_status: str = "active"
 
     model_config = ConfigDict(from_attributes=True)
 
     @computed_field
     @property
     def status(self) -> str:
+        if self.trip_status == "ended":
+            return "ended"
         if self.end_date and self.end_date < date.today():
             return "ended"
         return "active"
