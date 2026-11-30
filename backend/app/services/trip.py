@@ -13,7 +13,8 @@ from fastapi import HTTPException, status
 
 from app.models.trip import Trip, TripMember, MemberRole
 from app.models.user import User
-from app.schemas.trip import TripCreate
+from app.models.expense import Notification
+from app.schemas.trip import MeetingPointUpdate, TripCreate
 
 
 # ---------------------------------------------------------------------------
@@ -116,3 +117,12 @@ def join_trip_by_code(db: Session, trip_code: str, current_user: User) -> tuple[
     db.refresh(membership)
     db.refresh(trip)
     return trip, membership
+
+@router.patch("/{trip_id}/meeting-point", response_model=TripResponse)
+def change_meeting_point(
+    trip_id: int,
+    point: MeetingPointUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return update_meeting_point(db, trip_id, point, current_user)
