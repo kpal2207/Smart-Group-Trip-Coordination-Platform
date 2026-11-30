@@ -5,7 +5,13 @@ Pydantic schemas for Trip creation, join, and responses.
 from datetime import date, datetime, timezone
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
-
+def _ensure_utc(dt: datetime | None) -> datetime | None:
+    """Ensure datetimes returned in API responses carry an explicit UTC timezone."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 class TripCreate(BaseModel):
     """Fields required to create a new trip."""
 
