@@ -294,3 +294,61 @@ def get_trip_ledger_dashboard(
         settlements=settlement_responses,
         members=members_list,
     )
+
+
+def send_host_payment_nudges(db: Session, trip_id: int, current_user: User) -> dict:
+    """
+    Host-only service to send payment reminder nudges to members with pending balances.
+    Excludes settled members.
+    Rejects non-hosts with HTTP 403 Forbidden.
+    """
+    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user)
+
+    if trip.host_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the trip host can send payment nudges to members.",
+        )
+
+    member_balances, who_owes_whom, total_pending_debt, all_cleared = (
+        calculate_balances_and_simplify_debt(db, trip_id)
+    )
+
+    if all_cleared or total_pending_debt <= Decimal("0.05"):
+        return {
+            "message": "All balances are settled. No members have pending payments to nudge.",
+            "nudged_count": 0,
+            "nudged_users": [],
+        }
+
+    debtor_balances = [m for m in member_balances if m.net_balance < Decimal("-0.01")]
+    if not debtor_balances:
+        return {
+            "message": "No members currently owe money. No nudges sent.",
+            "nudged_count": 0,
+            "nudged_users": [],
+        }
+
+    nudged_users = []
+    for debtor in debtor_balances:
+        debt_amount = abs(debtor.net_balance)
+        notif = Notification(
+            user_id=debtor.user_id,
+            trip_id=trip.id,
+            expense_id=None,
+            notification_type="payment_nudge",
+            message=(
+                f"Reminder from trip host {current_user.name}: You have an outstanding balance "
+                f"of USD {debt_amount:.2f} for trip '{trip.title}'. Please settle your pending balance."
+            ),
+        )
+        db.add(notif)
+        nudged_users.append(debtor.user_name)
+
+    db.commit()
+
+    return {
+        "message": f"Successfully sent payment nudges to {len(nudged_users)} member(s).",
+        "nudged_count": len(nudged_users),
+        "nudged_users": nudged_users,
+    }

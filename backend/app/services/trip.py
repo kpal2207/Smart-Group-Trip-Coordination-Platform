@@ -22,13 +22,13 @@ from app.schemas.trip import (
 )
 
 
-def _to_naive_utc(dt: datetime | None) -> datetime | None:
-    """Normalize an aware or naive datetime to naive UTC for consistent DB storage and comparison."""
+def _to_utc(dt: datetime | None) -> datetime | None:
+    """Normalize an aware or naive datetime to timezone-aware UTC."""
     if dt is None:
         return None
-    if dt.tzinfo is not None:
-        return dt.astimezone(timezone.utc).replace(tzinfo=None)
-    return dt
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 # ---------------------------------------------------------------------------
@@ -71,7 +71,7 @@ def create_trip(db: Session, trip_data: TripCreate, host: User) -> Trip:
         destination=trip_data.destination,
         start_date=trip_data.start_date,
         end_date=trip_data.end_date,
-        rsvp_deadline=_to_naive_utc(trip_data.rsvp_deadline),
+        rsvp_deadline=_to_utc(trip_data.rsvp_deadline),
         host_id=host.id,
         trip_code=code,
     )
@@ -142,8 +142,8 @@ def is_rsvp_deadline_passed(trip: Trip, now: datetime | None = None) -> bool:
     """Return True if the trip has an RSVP deadline and *now* (UTC) is past it."""
     if trip.rsvp_deadline is None:
         return False
-    current = _to_naive_utc(now) if now is not None else datetime.now(timezone.utc).replace(tzinfo=None)
-    deadline = _to_naive_utc(trip.rsvp_deadline)
+    current = _to_utc(now) if now is not None else datetime.now(timezone.utc)
+    deadline = _to_utc(trip.rsvp_deadline)
     return current > deadline
 
 
@@ -179,7 +179,7 @@ def submit_rsvp(
             detail="RSVP deadline has passed. Responses are locked.",
         )
 
-    current_utc = _to_naive_utc(now) if now is not None else datetime.now(timezone.utc).replace(tzinfo=None)
+    current_utc = _to_utc(now) if now is not None else datetime.now(timezone.utc)
     membership.rsvp_status = RSVPStatus(rsvp_status)
     membership.rsvp_updated_at = current_utc
     db.commit()
@@ -206,7 +206,7 @@ def update_rsvp_deadline(
             detail="Only the trip host can update the RSVP deadline.",
         )
 
-    trip.rsvp_deadline = _to_naive_utc(rsvp_deadline)
+    trip.rsvp_deadline = _to_utc(rsvp_deadline)
     db.commit()
     db.refresh(trip)
     return trip

@@ -236,3 +236,35 @@ class TestRSVPBeforeAndAfterDeadline:
             headers=auth_header,
         )
         assert res.status_code == 422
+
+    def test_rsvp_deadline_returns_explicit_utc_offset_and_preserves_round_trip(
+        self, client, auth_header
+    ):
+        # 6:00 PM IST (+05:30) == 12:30 PM UTC
+        ist_deadline = "2026-12-30T18:00:00+05:30"
+        expected_utc = datetime(2026, 12, 30, 12, 30, 0, tzinfo=timezone.utc)
+
+        create_res = _create_trip(client, auth_header, rsvp_deadline=ist_deadline)
+        assert create_res.status_code == 201
+        created = create_res.json()
+        trip_id = created["id"]
+
+        for raw_deadline in [
+            created["rsvp_deadline"],
+            client.get(f"/trips/{trip_id}", headers=auth_header).json()["rsvp_deadline"],
+            client.get(f"/trips/{trip_id}/rsvp-summary", headers=auth_header).json()["rsvp_deadline"],
+        ]:
+            assert raw_deadline.endswith("Z") or raw_deadline.endswith("+00:00")
+            assert datetime.fromisoformat(raw_deadline) == expected_utc
+
+        # Re-saving the unchanged returned deadline preserves the exact cutoff instant
+        returned_deadline = created["rsvp_deadline"]
+        patch_res = client.patch(
+            f"/trips/{trip_id}/rsvp-deadline",
+            json={"rsvp_deadline": returned_deadline},
+            headers=auth_header,
+        )
+        assert patch_res.status_code == 200
+        patched_deadline = patch_res.json()["rsvp_deadline"]
+        assert patched_deadline.endswith("Z") or patched_deadline.endswith("+00:00")
+        assert datetime.fromisoformat(patched_deadline) == expected_utc

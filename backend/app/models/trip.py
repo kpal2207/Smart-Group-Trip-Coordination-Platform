@@ -8,12 +8,37 @@ TripMember — join table recording who belongs to which trip and their role.
 from datetime import datetime, timezone
 from sqlalchemy import (
     Column, Integer, String, Text, Date, DateTime,
-    ForeignKey, UniqueConstraint, Enum as SAEnum
+    ForeignKey, UniqueConstraint, Enum as SAEnum,
+    Numeric, CheckConstraint, TypeDecorator
 )
 import enum
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+
+
+class UTCDateTime(TypeDecorator):
+    """Store timestamps as UTC and restore UTC awareness on SQLite reads."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        return dialect.type_descriptor(DateTime(timezone=True))
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
 
 
 class MemberRole(str, enum.Enum):
@@ -30,6 +55,12 @@ class RSVPStatus(str, enum.Enum):
     declined = "declined"
 
 
+class TripStatus(str, enum.Enum):
+    """Lifecycle status of a trip."""
+    active = "active"
+    ended = "ended"
+
+
 class Trip(Base):
     """A group trip created by one user (the host)."""
 
@@ -43,13 +74,24 @@ class Trip(Base):
     destination = Column(String(200), nullable=False)
     start_date  = Column(Date, nullable=False)
     end_date    = Column(Date, nullable=False)
-    rsvp_deadline = Column(DateTime, nullable=True)
 
     # Creator / host (never trust user-supplied value — set server-side)
     host_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
 
     # Unique 8-char alphanumeric code used to join the trip
     trip_code = Column(String(8), unique=True, nullable=False, index=True)
+
+    # Sprint 3 additions: Meeting point, RSVP deadline, and trip status
+    meeting_point_name = Column(String(200), nullable=True)
+    meeting_point_lat  = Column(Numeric(precision=10, scale=8), nullable=True)
+    meeting_point_lng  = Column(Numeric(precision=11, scale=8), nullable=True)
+    rsvp_deadline      = Column(UTCDateTime, nullable=True)
+    trip_status        = Column(
+        String(20),
+        default=TripStatus.active.value,
+        server_default="active",
+        nullable=False,
+    )
 
     created_at = Column(
         DateTime,
@@ -61,6 +103,21 @@ class Trip(Base):
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "meeting_point_lat IS NULL OR (meeting_point_lat >= -90 AND meeting_point_lat <= 90)",
+            name="ck_trips_meeting_point_latitude_range",
+        ),
+        CheckConstraint(
+            "meeting_point_lng IS NULL OR (meeting_point_lng >= -180 AND meeting_point_lng <= 180)",
+            name="ck_trips_meeting_point_longitude_range",
+        ),
+        CheckConstraint(
+            "trip_status IN ('active', 'ended')",
+            name="ck_trips_status_valid",
+        ),
     )
 
     # Relationships
@@ -78,7 +135,7 @@ class TripMember(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     role    = Column(SAEnum(MemberRole), default=MemberRole.member, nullable=False)
     rsvp_status     = Column(SAEnum(RSVPStatus), default=RSVPStatus.pending, nullable=False)
-    rsvp_updated_at = Column(DateTime, nullable=True)
+    rsvp_updated_at = Column(UTCDateTime, nullable=True)
 
     joined_at = Column(
         DateTime,

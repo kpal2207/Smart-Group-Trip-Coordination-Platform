@@ -21,7 +21,8 @@ from app.models.expense import Notification
 from app.schemas.expense import (
     ExpenseCreate, ExpenseResponse, DisputeCreate, DisputeResponse,
     DisputeReview, SettlementCreate, SettlementResponse,
-    TripMemberItem, TripLedgerDashboard, NotificationResponse, StatusResponse
+    TripMemberItem, TripLedgerDashboard, NotificationResponse, StatusResponse,
+    NudgeResponse
 )
 from app.services import expense as expense_service
 
@@ -146,6 +147,24 @@ def settle_balance(
         db, trip_id, payload, current_user
     )
     return SettlementResponse.model_validate(settlement)
+
+
+# ---------------------------------------------------------------------------
+# 4b. Host Payment Nudges (Sprint 3 Issue #43)
+# ---------------------------------------------------------------------------
+
+@router.post("/trips/{trip_id}/expenses/nudge", response_model=NudgeResponse, status_code=status.HTTP_200_OK)
+@router.post("/trips/{trip_id}/nudge", response_model=NudgeResponse, status_code=status.HTTP_200_OK)
+def nudge_pending_members(
+    trip_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Host-only endpoint to send payment reminder notifications to members with pending balances.
+    Rejects non-hosts with HTTP 403 Forbidden.
+    """
+    return expense_service.send_host_payment_nudges(db, trip_id, current_user)
 
 
 # ---------------------------------------------------------------------------

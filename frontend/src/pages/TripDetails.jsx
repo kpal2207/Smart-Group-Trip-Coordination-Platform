@@ -122,6 +122,7 @@ const TripDetails = () => {
   if (!trip) return null;
 
   const isHost = user && trip && trip.host_id === user.id;
+  const isTripEnded = trip?.status === 'ended' || (trip?.end_date && new Date(trip.end_date + 'T23:59:59') < new Date());
 
   return (
     <div className="trip-page-container">
@@ -132,6 +133,11 @@ const TripDetails = () => {
             <span className={`badge ${isHost ? 'badge-host' : 'badge-member'}`}>
               {isHost ? 'Host' : 'Member'}
             </span>
+            {isTripEnded && (
+              <span className="badge" style={{ backgroundColor: '#ef4444', color: '#fff' }}>
+                Ended
+              </span>
+            )}
           </div>
           <p style={{ color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
             <MapPin size={16} /> {trip.destination}
@@ -274,6 +280,8 @@ const TripDetails = () => {
             tripId={trip.id}
             tripTitle={trip.title}
             onTelemetryUpdate={setLiveConvoyMembers}
+            isEnded={isTripEnded}
+            tripStatus={trip.status || (isTripEnded ? 'ended' : 'active')}
           />
         </div>
       )}
