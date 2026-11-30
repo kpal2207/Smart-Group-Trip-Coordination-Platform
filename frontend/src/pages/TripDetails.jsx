@@ -14,8 +14,18 @@ import {
   Navigation,
   Crown,
   UserMinus,
+  Flag,
 } from 'lucide-react';
-import { getTripDetails, getTripRsvpSummary, getTripMembers, getTripRoute, removeTripMember, transferTripHost } from '../api/trip';
+import {
+  getTripDetails,
+  getTripRsvpSummary,
+  getTripMembers,
+  getTripRoute,
+  removeTripMember,
+  transferTripHost,
+  updateTripMeetingPoint,
+  endTrip,
+} from '../api/trip';
 import { getConvoyLocations } from '../api/telemetry';
 import { AuthContext } from '../context/AuthContext';
 import ConvoyTracker from '../components/ConvoyTracker';
@@ -51,6 +61,11 @@ const TripDetails = () => {
   const [memberActionNotice, setMemberActionNotice] = useState('');
   const [simulateRouteTimeout, setSimulateRouteTimeout] = useState(false);
   const [routeClock, setRouteClock] = useState(() => Date.now());
+  const [meetingName, setMeetingName] = useState('');
+  const [meetingLat, setMeetingLat] = useState('');
+  const [meetingLng, setMeetingLng] = useState('');
+  const [meetingActionError, setMeetingActionError] = useState('');
+  const [meetingActionNotice, setMeetingActionNotice] = useState('');
 
   useEffect(() => {
     setSimulateRouteTimeout(false);
@@ -69,6 +84,77 @@ const TripDetails = () => {
     queryFn: () => getTripDetails(tripId).then((res) => res.data),
     enabled: !!tripId,
   });
+
+  useEffect(() => {
+    if (!trip) return;
+    setMeetingName(trip.meeting_point_name || '');
+    setMeetingLat(trip.meeting_point_lat != null ? String(trip.meeting_point_lat) : '');
+    setMeetingLng(trip.meeting_point_lng != null ? String(trip.meeting_point_lng) : '');
+  }, [trip?.id, trip?.meeting_point_name, trip?.meeting_point_lat, trip?.meeting_point_lng]);
+
+  const meetingPointMutation = useMutation({
+    mutationFn: (payload) => updateTripMeetingPoint(trip.id, payload),
+    onSuccess: async () => {
+      setMeetingActionError('');
+      setMeetingActionNotice('Meeting point updated and members notified.');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['trip', tripId] }),
+        queryClient.invalidateQueries({ queryKey: ['tripRoute', trip.id] }),
+      ]);
+    },
+    onError: (e) => {
+      setMeetingActionNotice('');
+      setMeetingActionError(getRequestError(e));
+    },
+  });
+
+  const endTripMutation = useMutation({
+    mutationFn: () => endTrip(trip.id),
+    onSuccess: async () => {
+      setMeetingActionError('');
+      setMeetingActionNotice('Trip marked as ended. Live GPS pings are now stopped.');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['trip', tripId] }),
+        queryClient.invalidateQueries({ queryKey: ['myTrips'] }),
+      ]);
+    },
+    onError: (e) => {
+      setMeetingActionNotice('');
+      setMeetingActionError(getRequestError(e));
+    },
+  });
+
+  const handleSaveMeetingPoint = (e) => {
+    e.preventDefault();
+    setMeetingActionError('');
+    setMeetingActionNotice('');
+    const name = meetingName.trim();
+    const lat = Number(meetingLat);
+    const lng = Number(meetingLng);
+    if (!name) {
+      setMeetingActionError('Meeting point name is required.');
+      return;
+    }
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+      setMeetingActionError('Latitude must be between -90 and 90.');
+      return;
+    }
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+      setMeetingActionError('Longitude must be between -180 and 180.');
+      return;
+    }
+    meetingPointMutation.mutate({
+      meeting_point_name: name,
+      meeting_point_lat: lat,
+      meeting_point_lng: lng,
+    });
+  };
+
+  const handleEndTrip = () => {
+    if (window.confirm('End this trip now? Live GPS pings and simulation will be permanently stopped.')) {
+      endTripMutation.mutate();
+    }
+  };
 
   const membersQuery = useQuery({ queryKey: ['trip-members', tripId], queryFn: () => getTripMembers(tripId).then((res) => res.data), enabled: !!trip?.id });
   const transferMutation = useMutation({
@@ -286,6 +372,18 @@ const TripDetails = () => {
           </p>
         </div>
         <div className="page-header-actions">
+          {isHost && !isTripEnded && (
+            <button
+              type="button"
+              onClick={handleEndTrip}
+              disabled={endTripMutation.isPending}
+              className="btn btn-sm"
+              style={{ backgroundColor: '#ef4444', color: '#fff', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+            >
+              <Flag size={14} />
+              {endTripMutation.isPending ? 'Ending...' : 'End Trip'}
+            </button>
+          )}
           <Link to={`/trips/${trip.id}/expenses`} className="btn btn-primary btn-sm">
             <DollarSign size={14} style={{ marginRight: '4px' }} />
             Expenses &amp; Splits
@@ -345,7 +443,66 @@ const TripDetails = () => {
                 <label>Your Role</label>
                 <p>{isHost ? 'Trip Host (Creator)' : 'Trip Member'}</p>
               </div>
+              <div className="trip-meta-item">
+                <label>Meeting Point</label>
+                <p>
+                  {trip.meeting_point_name
+                    ? `${trip.meeting_point_name} (${Number(trip.meeting_point_lat).toFixed(4)}, ${Number(trip.meeting_point_lng).toFixed(4)})`
+                    : 'Not set yet'}
+                </p>
+              </div>
             </div>
+
+            {isHost && !isTripEnded && (
+              <form className="rsvp-deadline-form" onSubmit={handleSaveMeetingPoint} style={{ marginBottom: '20px' }}>
+                <label htmlFor="meeting-point-name">Host Control — Set / Update Meeting Point</label>
+                {meetingActionError && (
+                  <div className="trip-management-message error" role="alert" style={{ marginBottom: '10px' }}>
+                    {meetingActionError}
+                  </div>
+                )}
+                {meetingActionNotice && (
+                  <div className="trip-management-message success" role="status" style={{ marginBottom: '10px' }}>
+                    {meetingActionNotice}
+                  </div>
+                )}
+                <div className="rsvp-deadline-controls">
+                  <input
+                    id="meeting-point-name"
+                    type="text"
+                    placeholder="Meeting point name (e.g. Panaji Bus Stand)"
+                    value={meetingName}
+                    onChange={(e) => setMeetingName(e.target.value)}
+                    style={{ flex: '2 1 180px' }}
+                  />
+                  <input
+                    id="meeting-point-lat"
+                    type="number"
+                    step="any"
+                    placeholder="Latitude"
+                    value={meetingLat}
+                    onChange={(e) => setMeetingLat(e.target.value)}
+                    style={{ flex: '1 1 110px' }}
+                  />
+                  <input
+                    id="meeting-point-lng"
+                    type="number"
+                    step="any"
+                    placeholder="Longitude"
+                    value={meetingLng}
+                    onChange={(e) => setMeetingLng(e.target.value)}
+                    style={{ flex: '1 1 110px' }}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-sm"
+                    disabled={meetingPointMutation.isPending}
+                  >
+                    {meetingPointMutation.isPending ? 'Saving...' : 'Save Meeting Point'}
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div className="trip-description">
               <label>Description</label>
@@ -420,6 +577,26 @@ const TripDetails = () => {
             isLoading={isRsvpLoading}
             onRsvpUpdated={handleRsvpUpdated}
           />
+
+          {/* PR #47: trip roster and host controls */}
+          <section className="trip-members-panel" aria-labelledby="trip-members-heading" style={{ marginTop: '20px' }}>
+            <div className="trip-members-heading-row"><div><h2 id="trip-members-heading">Trip Members</h2><p>Manage who belongs to this trip and who has host permissions.</p></div><span className="trip-member-count">{membersQuery.isLoading ? '…' : members.length} members</span></div>
+            {memberActionError && <div className="trip-management-message error" role="alert">{memberActionError}</div>}
+            {memberActionNotice && <div className="trip-management-message success" role="status">{memberActionNotice}</div>}
+            {membersQuery.isLoading ? <p className="trip-members-empty">Loading members…</p> : membersQuery.isError ? <p className="trip-management-message error" role="alert">{getRequestError(membersQuery.error)}</p> : (
+              <div className="trip-members-list">{members.map((member) => {
+                const memberIsHost = Number(member.user_id) === Number(trip.host_id);
+                const isCurrentUser = Number(member.user_id) === Number(user?.id);
+                return <div className="trip-member-row" key={member.user_id}>
+                  <div className="trip-member-identity"><span className="trip-member-avatar" aria-hidden="true">{(member.name || 'M').trim().charAt(0).toUpperCase()}</span><div><strong>{member.name || `Member #${member.user_id}`}{isCurrentUser ? ' (You)' : ''}</strong><span>{memberIsHost ? 'Trip host' : 'Trip member'}</span></div></div>
+                  <div className="trip-member-actions">{memberIsHost ? <span className="trip-role-pill host"><Crown size={13} /> Host</span> : <span className="trip-role-pill">Member</span>}
+                    {isHost && !memberIsHost && <button type="button" className="btn btn-remove-member btn-sm" onClick={() => handleRemoveMember(member)} disabled={removeMutation.isPending} aria-label={`Remove ${member.name || 'member'} from trip`}><UserMinus size={14} /> Remove</button>}
+                  </div></div>;
+              })}{members.length === 0 && <p className="trip-members-empty">No members found for this trip.</p>}</div>
+            )}
+            {isHost && !membersQuery.isLoading && !membersQuery.isError && transferableMembers.length > 0 && <form className="trip-transfer-form" onSubmit={handleTransferHost}><div><label htmlFor="new-trip-host">Transfer host ownership</label><p>The selected member becomes the host. Your role changes to Member.</p></div><div className="trip-transfer-controls"><select id="new-trip-host" value={selectedNewHostId} onChange={(event) => setSelectedNewHostId(event.target.value)} required><option value="">Select a member</option>{transferableMembers.map((m) => <option key={m.user_id} value={m.user_id}>{m.name || `Member #${m.user_id}`}</option>)}</select><button type="submit" className="btn btn-primary btn-sm" disabled={!selectedNewHostId || transferMutation.isPending}>{transferMutation.isPending ? 'Transferring…' : 'Transfer Host'}</button></div></form>}
+            {!isHost && <p className="trip-member-permission-note">Only the trip host can transfer ownership or remove members.</p>}
+          </section>
         </div>
       )}
 
@@ -455,26 +632,6 @@ const TripDetails = () => {
           </div>
         </div>
       )}
-
-      {/* PR #47: trip roster and host controls */}
-      <section className="trip-members-panel" aria-labelledby="trip-members-heading">
-        <div className="trip-members-heading-row"><div><h2 id="trip-members-heading">Trip Members</h2><p>Manage who belongs to this trip and who has host permissions.</p></div><span className="trip-member-count">{membersQuery.isLoading ? '…' : members.length} members</span></div>
-        {memberActionError && <div className="trip-management-message error" role="alert">{memberActionError}</div>}
-        {memberActionNotice && <div className="trip-management-message success" role="status">{memberActionNotice}</div>}
-        {membersQuery.isLoading ? <p className="trip-members-empty">Loading members…</p> : membersQuery.isError ? <p className="trip-management-message error" role="alert">{getRequestError(membersQuery.error)}</p> : (
-          <div className="trip-members-list">{members.map((member) => {
-            const memberIsHost = Number(member.user_id) === Number(trip.host_id);
-            const isCurrentUser = Number(member.user_id) === Number(user?.id);
-            return <div className="trip-member-row" key={member.user_id}>
-              <div className="trip-member-identity"><span className="trip-member-avatar" aria-hidden="true">{(member.name || 'M').trim().charAt(0).toUpperCase()}</span><div><strong>{member.name || `Member #${member.user_id}`}{isCurrentUser ? ' (You)' : ''}</strong><span>{memberIsHost ? 'Trip host' : 'Trip member'}</span></div></div>
-              <div className="trip-member-actions">{memberIsHost ? <span className="trip-role-pill host"><Crown size={13} /> Host</span> : <span className="trip-role-pill">Member</span>}
-                {isHost && !memberIsHost && <button type="button" className="btn btn-remove-member btn-sm" onClick={() => handleRemoveMember(member)} disabled={removeMutation.isPending} aria-label={`Remove ${member.name || 'member'} from trip`}><UserMinus size={14} /> Remove</button>}
-              </div></div>;
-          })}{members.length === 0 && <p className="trip-members-empty">No members found for this trip.</p>}</div>
-        )}
-        {isHost && !membersQuery.isLoading && !membersQuery.isError && transferableMembers.length > 0 && <form className="trip-transfer-form" onSubmit={handleTransferHost}><div><label htmlFor="new-trip-host">Transfer host ownership</label><p>The selected member becomes the host. Your role changes to Member.</p></div><div className="trip-transfer-controls"><select id="new-trip-host" value={selectedNewHostId} onChange={(event) => setSelectedNewHostId(event.target.value)} required><option value="">Select a member</option>{transferableMembers.map((m) => <option key={m.user_id} value={m.user_id}>{m.name || `Member #${m.user_id}`}</option>)}</select><button type="submit" className="btn btn-primary btn-sm" disabled={!selectedNewHostId || transferMutation.isPending}>{transferMutation.isPending ? 'Transferring…' : 'Transfer Host'}</button></div></form>}
-        {!isHost && <p className="trip-member-permission-note">Only the trip host can transfer ownership or remove members.</p>}
-      </section>
     </div>
   );
 };
