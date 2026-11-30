@@ -3,7 +3,7 @@ Pydantic schemas for Trip creation, join, and responses.
 """
 
 from datetime import date, datetime
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 
 class TripCreate(BaseModel):
@@ -77,6 +77,13 @@ class TripResponse(BaseModel):
     trip_status: str = "active"
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field
+    @property
+    def status(self) -> str:
+        if self.end_date and self.end_date < date.today():
+            return "ended"
+        return "active"
 
 
 class TripJoin(BaseModel):

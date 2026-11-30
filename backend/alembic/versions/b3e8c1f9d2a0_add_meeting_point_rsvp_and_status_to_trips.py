@@ -1,7 +1,7 @@
 """add meeting point rsvp and status to trips
 
 Revision ID: b3e8c1f9d2a0
-Revises: a91f6b2c7d40
+Revises: b71e8f3d9a12
 Create Date: 2026-11-29 21:00:00.000000
 
 Sprint 3 — Meeting point, RSVP deadline, and Trip lifecycle status
@@ -20,7 +20,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "b3e8c1f9d2a0"
-down_revision: Union[str, None] = "a91f6b2c7d40"
+down_revision: Union[str, None] = "b71e8f3d9a12"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

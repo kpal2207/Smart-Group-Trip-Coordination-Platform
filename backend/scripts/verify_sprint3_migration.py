@@ -1,9 +1,9 @@
 """Verify Sprint 3 Alembic migration on a seeded database (GOASP2DM).
 
 Checks:
-1. Runs Alembic up to Sprint 2 head (a91f6b2c7d40).
+1. Runs Alembic up to down_revision head (b71e8f3d9a12).
 2. Seeds GOASP2DM demo trip with 4 members (Mrunali [host], Kanika [member],
-   Manthan [member], Rahul [member]) into the Sprint 2 schema.
+   Manthan [member], Rahul [member]) into the pre-migration schema.
 3. Records before-migration state (trip code, member count, user roles).
 4. Runs Alembic upgrade to head (b3e8c1f9d2a0).
 5. Verifies after-migration state:
@@ -11,7 +11,7 @@ Checks:
      rsvp_deadline, trip_status.
    - Existing trip has trip_status='active', meeting point fields null.
    - Exactly 4 members and their roles ('host', 'member') are preserved.
-6. Tests rollback to Sprint 2 (downgrade to a91f6b2c7d40) and re-upgrade to head.
+6. Tests rollback (downgrade to b71e8f3d9a12) and re-upgrade to head.
 7. Verifies that `scripts.seed_convoy_data` works seamlessly on the Sprint 3 schema.
 """
 
@@ -144,9 +144,9 @@ def run_verification(db_url: str | None = None) -> bool:
     engine = create_engine(db_url)
 
     try:
-        # Step 1: Migrate up to Sprint 2 head (a91f6b2c7d40)
-        print("\n[Step 1] Migrating to Sprint 2 head (a91f6b2c7d40)...")
-        command.upgrade(alembic_cfg, "a91f6b2c7d40")
+        # Step 1: Migrate up to down_revision head (b71e8f3d9a12)
+        print("\n[Step 1] Migrating to down_revision head (b71e8f3d9a12)...")
+        command.upgrade(alembic_cfg, "b71e8f3d9a12")
 
         # Step 2: Seed GOASP2DM into Sprint 2 database
         print("\n[Step 2] Seeding GOASP2DM trip and 4 members (Sprint 2 schema)...")
@@ -236,8 +236,8 @@ def run_verification(db_url: str | None = None) -> bool:
             print("  All 4 members and their roles match the pre-migration state exactly.")
 
         # Step 6: Test Rollback (downgrade) and Re-upgrade
-        print("\n[Step 6] Testing Alembic rollback (downgrade to a91f6b2c7d40)...")
-        command.downgrade(alembic_cfg, "a91f6b2c7d40")
+        print("\n[Step 6] Testing Alembic rollback (downgrade to b71e8f3d9a12)...")
+        command.downgrade(alembic_cfg, "b71e8f3d9a12")
 
         inspector = inspect(engine)
         columns_after_downgrade = {col["name"] for col in inspector.get_columns("trips")}
