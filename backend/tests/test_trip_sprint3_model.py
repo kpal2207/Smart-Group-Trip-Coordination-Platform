@@ -138,3 +138,24 @@ def test_trip_response_schema_serialization(test_user):
 def test_sprint3_migration_and_seed_preservation():
     """End-to-end test of Alembic migration upgrade/downgrade and GOASP2DM member preservation."""
     assert run_verification() is True
+
+def test_host_ended_trip_with_future_end_date_reports_ended():
+    from datetime import date, datetime, timedelta, timezone
+    from app.schemas.trip import TripResponse
+
+    today = date.today()
+    trip = TripResponse(
+        id=1,
+        title="Goa Trip",
+        destination="Goa",
+        start_date=today,
+        end_date=today + timedelta(days=1),
+        host_id=1,
+        trip_code="GOASP2DM",
+        created_at=datetime.now(timezone.utc),
+        trip_status="ended",
+    )
+
+    response = trip.model_dump()
+    assert response["trip_status"] == "ended"
+    assert response["status"] == "ended"
