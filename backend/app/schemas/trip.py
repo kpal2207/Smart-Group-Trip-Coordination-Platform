@@ -69,6 +69,7 @@ class TripResponse(BaseModel):
     meeting_point_name: str | None = None
     meeting_point_lat: float | None = None
     meeting_point_lng: float | None = None
+    trip_status: str = "active"
 
     model_config = ConfigDict(from_attributes=True)
 
