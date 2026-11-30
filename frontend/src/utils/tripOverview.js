@@ -11,6 +11,49 @@ import {
 } from './geolocation.js';
 
 /**
+ * Validates meeting-point form inputs before submitting to PATCH /trips/{id}/meeting-point.
+ * Rejects blank/whitespace-only coordinates (preventing Number('') -> 0),
+ * while allowing explicitly entered 0 coordinates.
+ */
+export function validateMeetingPointInput(nameRaw, latRaw, lngRaw) {
+  const name = typeof nameRaw === 'string' ? nameRaw.trim() : '';
+  if (!name) {
+    return { valid: false, error: 'Meeting point name is required.', payload: null };
+  }
+
+  const latStr = latRaw === null || latRaw === undefined ? '' : String(latRaw).trim();
+  const lngStr = lngRaw === null || lngRaw === undefined ? '' : String(lngRaw).trim();
+
+  if (latStr === '' || lngStr === '') {
+    return {
+      valid: false,
+      error: 'Both latitude and longitude are required.',
+      payload: null,
+    };
+  }
+
+  const lat = Number(latStr);
+  const lng = Number(lngStr);
+
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+    return { valid: false, error: 'Latitude must be between -90 and 90.', payload: null };
+  }
+  if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+    return { valid: false, error: 'Longitude must be between -180 and 180.', payload: null };
+  }
+
+  return {
+    valid: true,
+    error: null,
+    payload: {
+      meeting_point_name: name,
+      meeting_point_lat: lat,
+      meeting_point_lng: lng,
+    },
+  };
+}
+
+/**
  * Formats how long ago a telemetry ping was recorded.
  * Returns null if recordedAt is missing or invalid.
  */

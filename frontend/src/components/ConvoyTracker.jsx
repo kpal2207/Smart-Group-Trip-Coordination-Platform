@@ -43,6 +43,7 @@ const ConvoyTracker = ({
   tripTitle,
   onTelemetryUpdate,
   onSeparationAlert,
+  onTripEnded,
   isEnded = false,
   tripStatus = 'active',
   destination = null,
@@ -51,7 +52,14 @@ const ConvoyTracker = ({
   onToggleSimulateTimeout = null,
 }) => {
   const { user } = useContext(AuthContext);
-  const isTripEnded = Boolean(isEnded || tripStatus === 'ended');
+  const [remoteTripEnded, setRemoteTripEnded] = useState(false);
+  const isTripEnded = Boolean(isEnded || tripStatus === 'ended' || remoteTripEnded);
+  const isTripEndedRef = useRef(isTripEnded);
+  isTripEndedRef.current = isTripEnded;
+
+  useEffect(() => {
+    setRemoteTripEnded(false);
+  }, [tripId]);
 
   // Real Convoy Members state: Map of user_id -> member location object
   const [members, setMembers] = useState([]);
@@ -277,6 +285,14 @@ const ConvoyTracker = ({
       setSimulatedMembers((prev) => filterTeardownMembers(prev, teardownData));
     });
 
+    // D. Listen for host ending the trip so all open member trackers stop GPS/broadcasting immediately
+    channel.on('broadcast', { event: 'trip_ended' }, () => {
+      setRemoteTripEnded(true);
+      if (typeof onTripEnded === 'function') {
+        onTripEnded();
+      }
+    });
+
     // C. Listen for presence sync (who is currently connected to this convoy)
     channel.on('presence', { event: 'sync' }, () => {
       const presenceState = channel.presenceState();
@@ -322,7 +338,7 @@ const ConvoyTracker = ({
 
   // 3. Helper to broadcast a telemetry ping (to FastAPI + Supabase Realtime)
   const emitTelemetryPing = async (pingData) => {
-    if (isTripEnded) return;
+    if (isTripEndedRef.current) return;
 
     // A. Send sub-second Realtime broadcast to all convoy members
     // CRITICAL PRIVACY: Mask coordinates to null if Ghost Mode is active so raw GPS is never transmitted over WebSocket!
@@ -339,6 +355,15 @@ const ConvoyTracker = ({
     try {
       await submitTelemetry(tripId, pingData);
     } catch (err) {
+      const status = err?.response?.status;
+      const detail = String(err?.response?.data?.detail || '').toLowerCase();
+      if (status === 409 || (status === 400 && detail.includes('ended'))) {
+        setRemoteTripEnded(true);
+        if (typeof onTripEnded === 'function') {
+          onTripEnded();
+        }
+        return;
+      }
       console.warn('Backend telemetry persistence failed (offline/mock):', err);
     }
   };

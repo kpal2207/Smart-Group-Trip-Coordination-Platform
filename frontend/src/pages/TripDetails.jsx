@@ -28,6 +28,8 @@ import {
 } from '../api/trip';
 import { getConvoyLocations } from '../api/telemetry';
 import { AuthContext } from '../context/AuthContext';
+import { supabase } from '../utils/supabase';
+import { validateMeetingPointInput } from '../utils/tripOverview';
 import ConvoyTracker from '../components/ConvoyTracker';
 import TripGlanceCard from '../components/TripGlanceCard';
 import TripRsvpPanel from '../components/TripRsvpPanel';
@@ -66,10 +68,15 @@ const TripDetails = () => {
   const [meetingLng, setMeetingLng] = useState('');
   const [meetingActionError, setMeetingActionError] = useState('');
   const [meetingActionNotice, setMeetingActionNotice] = useState('');
+  const [tripActionError, setTripActionError] = useState('');
+  const [tripActionNotice, setTripActionNotice] = useState('');
+  const lifecycleChannelRef = useRef(null);
 
   useEffect(() => {
     setSimulateRouteTimeout(false);
     setLiveConvoyMembers(null);
+    setTripActionError('');
+    setTripActionNotice('');
   }, [tripId]);
 
   useEffect(() => {
@@ -83,7 +90,31 @@ const TripDetails = () => {
     queryKey: ['trip', tripId],
     queryFn: () => getTripDetails(tripId).then((res) => res.data),
     enabled: !!tripId,
+    refetchInterval: (query) => (query.state.data?.trip_status === 'ended' ? false : 15_000),
   });
+
+  useEffect(() => {
+    if (!tripId || !supabase) return undefined;
+    const channel = supabase
+      .channel(`trip-lifecycle:${tripId}`)
+      .on('broadcast', { event: 'trip_ended' }, () => {
+        queryClient.invalidateQueries({ queryKey: ['trip', tripId] });
+      })
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'trips', filter: `id=eq.${tripId}` },
+        () => {
+          queryClient.invalidateQueries({ queryKey: ['trip', tripId] });
+        }
+      )
+      .subscribe();
+
+    lifecycleChannelRef.current = channel;
+    return () => {
+      lifecycleChannelRef.current = null;
+      supabase.removeChannel(channel);
+    };
+  }, [tripId, queryClient]);
 
   useEffect(() => {
     if (!trip) return;
@@ -111,16 +142,23 @@ const TripDetails = () => {
   const endTripMutation = useMutation({
     mutationFn: () => endTrip(trip.id),
     onSuccess: async () => {
-      setMeetingActionError('');
-      setMeetingActionNotice('Trip marked as ended. Live GPS pings are now stopped.');
+      setTripActionError('');
+      setTripActionNotice('Trip marked as ended. Live GPS pings are now stopped.');
+      if (lifecycleChannelRef.current) {
+        lifecycleChannelRef.current.send({
+          type: 'broadcast',
+          event: 'trip_ended',
+          payload: { trip_id: trip.id, ended_at: new Date().toISOString() },
+        });
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['trip', tripId] }),
         queryClient.invalidateQueries({ queryKey: ['myTrips'] }),
       ]);
     },
     onError: (e) => {
-      setMeetingActionNotice('');
-      setMeetingActionError(getRequestError(e));
+      setTripActionNotice('');
+      setTripActionError(getRequestError(e));
     },
   });
 
@@ -128,26 +166,12 @@ const TripDetails = () => {
     e.preventDefault();
     setMeetingActionError('');
     setMeetingActionNotice('');
-    const name = meetingName.trim();
-    const lat = Number(meetingLat);
-    const lng = Number(meetingLng);
-    if (!name) {
-      setMeetingActionError('Meeting point name is required.');
+    const result = validateMeetingPointInput(meetingName, meetingLat, meetingLng);
+    if (!result.valid) {
+      setMeetingActionError(result.error);
       return;
     }
-    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
-      setMeetingActionError('Latitude must be between -90 and 90.');
-      return;
-    }
-    if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
-      setMeetingActionError('Longitude must be between -180 and 180.');
-      return;
-    }
-    meetingPointMutation.mutate({
-      meeting_point_name: name,
-      meeting_point_lat: lat,
-      meeting_point_lng: lng,
-    });
+    meetingPointMutation.mutate(result.payload);
   };
 
   const handleEndTrip = () => {
@@ -395,6 +419,18 @@ const TripDetails = () => {
         </div>
       </div>
 
+      {/* Page-level lifecycle feedback (visible across all tabs) */}
+      {tripActionError && (
+        <div className="trip-management-message error" role="alert" style={{ marginBottom: '14px' }}>
+          {tripActionError}
+        </div>
+      )}
+      {tripActionNotice && (
+        <div className="trip-management-message success" role="status" style={{ marginBottom: '14px' }}>
+          {tripActionNotice}
+        </div>
+      )}
+
       {/* Sprint 3 Trip Navigation Tabs */}
       <nav className="trip-tabs-bar" role="tablist" aria-label="Trip sections">
         {TRIP_TABS.map(({ id, label, Icon }) => (
@@ -607,6 +643,7 @@ const TripDetails = () => {
             tripId={trip.id}
             tripTitle={trip.title}
             onTelemetryUpdate={setLiveConvoyMembers}
+            onTripEnded={() => queryClient.invalidateQueries({ queryKey: ['trip', tripId] })}
             isEnded={isTripEnded}
             tripStatus={trip.status || (isTripEnded ? 'ended' : 'active')}
             destination={routeDestination}

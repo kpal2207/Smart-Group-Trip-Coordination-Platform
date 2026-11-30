@@ -7,6 +7,7 @@ import {
   formatMemberGlanceDistance,
   formatRsvpDeadline,
   buildTripGlanceSummary,
+  validateMeetingPointInput,
 } from './tripOverview.js';
 
 describe('Sprint 3 Trip Overview & Glance Card Utilities', () => {
@@ -178,6 +179,45 @@ describe('Sprint 3 Trip Overview & Glance Card Utilities', () => {
       assert.ok(summary.memberSnapshots[1].distanceLabel.includes('(stale)'));
       assert.equal(summary.memberSnapshots[2].distanceLabel, 'Position unavailable');
       assert.equal(summary.memberSnapshots[3].distanceLabel, 'Hidden (Ghost Mode)');
+    });
+  });
+
+  describe('validateMeetingPointInput', () => {
+    it('rejects blank or whitespace-only coordinates instead of coercing to 0', () => {
+      const bothBlank = validateMeetingPointInput('Panaji Station', '', '');
+      assert.equal(bothBlank.valid, false);
+      assert.match(bothBlank.error, /latitude and longitude are required/i);
+
+      const oneBlank = validateMeetingPointInput('Panaji Station', '15.49', '   ');
+      assert.equal(oneBlank.valid, false);
+      assert.match(oneBlank.error, /latitude and longitude are required/i);
+
+      const nullCoord = validateMeetingPointInput('Panaji Station', null, '73.82');
+      assert.equal(nullCoord.valid, false);
+    });
+
+    it('allows explicitly entered 0 for latitude or longitude', () => {
+      const equator = validateMeetingPointInput('Equator Stop', '0', '74.12');
+      assert.equal(equator.valid, true);
+      assert.deepEqual(equator.payload, {
+        meeting_point_name: 'Equator Stop',
+        meeting_point_lat: 0,
+        meeting_point_lng: 74.12,
+      });
+
+      const primeMeridian = validateMeetingPointInput('Greenwich', 51.48, 0);
+      assert.equal(primeMeridian.valid, true);
+      assert.deepEqual(primeMeridian.payload, {
+        meeting_point_name: 'Greenwich',
+        meeting_point_lat: 51.48,
+        meeting_point_lng: 0,
+      });
+    });
+
+    it('rejects out-of-range coordinates and blank names', () => {
+      assert.equal(validateMeetingPointInput('   ', '15.49', '73.82').valid, false);
+      assert.equal(validateMeetingPointInput('Bad Lat', '91', '73.82').valid, false);
+      assert.equal(validateMeetingPointInput('Bad Lng', '15.49', '-181').valid, false);
     });
   });
 });
