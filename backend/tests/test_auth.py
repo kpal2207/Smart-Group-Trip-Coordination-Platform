@@ -1,4 +1,9 @@
+from unittest.mock import Mock
+
 import pytest
+from fastapi.security import HTTPAuthorizationCredentials
+
+from app.dependencies import auth as auth_dependency
 from app.models.user import User
 
 def test_register_success(client, db):
@@ -229,3 +234,22 @@ def test_token_missing_email_rejected(client):
     token = create_access_token(data={"sub": "12345678-1234-5678-1234-567812345678"})
     response = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 401
+
+
+def test_supabase_provisioning_recovers_after_concurrent_insert(db, test_user, monkeypatch):
+    email = test_user.email
+    existing_user_id = test_user.id
+    query = db.query
+    missed_lookup = Mock()
+    missed_lookup.filter.return_value.first.return_value = None
+    monkeypatch.setattr(db, "query", Mock(side_effect=[missed_lookup, query(User)]))
+    monkeypatch.setattr(
+        auth_dependency, "decode_access_token", lambda token: {"email": email}
+    )
+
+    user = auth_dependency.get_current_user(
+        db, HTTPAuthorizationCredentials(scheme="Bearer", credentials="verified-token")
+    )
+
+    assert user.id == existing_user_id
+    assert query(User).filter(User.email == email).count() == 1

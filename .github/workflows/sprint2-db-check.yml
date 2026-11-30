@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  SECRET_KEY: sprint2-test-key
+
 jobs:
   seed:
     name: Seed GOASP2DM twice on SQLite
