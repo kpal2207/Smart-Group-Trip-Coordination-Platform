@@ -16,11 +16,12 @@ import app.models # noqa: F401
 # access to the values within the .ini file in use.
 config = context.config
 
-# Set the database URL from the same SQLAlchemy URL used by the application.
-config.set_main_option(
-    "sqlalchemy.url",
-    SQL_DATABASE_URL.render_as_string(hide_password=False).replace("%", "%%"),
-)
+# Set the database URL from the application only if not already specified.
+if not config.get_main_option("sqlalchemy.url"):
+    config.set_main_option(
+        "sqlalchemy.url",
+        SQL_DATABASE_URL.render_as_string(hide_password=False).replace("%", "%%"),
+    )
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
