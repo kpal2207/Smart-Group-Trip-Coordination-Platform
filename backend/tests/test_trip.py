@@ -251,3 +251,107 @@ class TestListAndGetTrip:
         """GET /trips/ without token must return 401."""
         response = client.get("/trips/")
         assert response.status_code == 401
+
+    def test_only_host_can_change_meeting_point(self, client, auth_header, auth_header_second):
+        # Create a trip as the host and join as a second user.
+        created = _create_trip(client, auth_header)
+        assert created.status_code == 201, created.text
+        trip = created.json()
+    
+        joined = client.post(
+            "/trips/join",
+            json={"trip_code": trip["trip_code"]},
+            headers=auth_header_second,
+        )
+        assert joined.status_code == 200, joined.text
+    
+        trip_url = f"/trips/{trip['id']}"
+        meeting_point_url = f"{trip_url}/meeting-point"
+        point = {
+            "meeting_point_name": "Vadodara Station",
+            "meeting_point_lat": 22.31,
+            "meeting_point_lng": 73.18,
+        }
+    
+        # The host can set the meeting point.
+        updated = client.patch(meeting_point_url, json=point, headers=auth_header)
+        assert updated.status_code == 200, updated.text
+    
+        # A joined member cannot overwrite the host's choice.
+        denied = client.patch(
+            meeting_point_url,
+            json={**point, "meeting_point_name": "Another station"},
+            headers=auth_header_second,
+        )
+        assert denied.status_code == 403, denied.text
+    
+        # The member can read the meeting point originally set by the host.
+        saved = client.get(trip_url, headers=auth_header_second)
+        assert saved.status_code == 200, saved.text
+        saved_trip = saved.json()
+        for field, expected in point.items():
+            assert saved_trip[field] == expected
+    
+        # The member receives exactly one meeting-point notification for this trip.
+        inbox = client.get("/notifications", headers=auth_header_second)
+        assert inbox.status_code == 200, inbox.text
+    
+        updates = [
+            item
+            for item in inbox.json()
+            if item["trip_id"] == trip["id"]
+            and item["notification_type"] == "meeting_point_updated"
+        ]
+        assert len(updates) == 1, updates
+        assert point["meeting_point_name"] in updates[0]["message"]
+
+def test_host_ends_trip_and_member_ping_is_rejected(
+    client, auth_header, auth_header_second
+):
+    from datetime import date, timedelta
+
+    # Keep the scheduled end date in the future to test an early host-ended trip.
+    today = date.today()
+    trip_data = {
+        **VALID_TRIP,
+        "start_date": today.isoformat(),
+        "end_date": (today + timedelta(days=2)).isoformat(),
+    }
+    created = _create_trip(client, auth_header, trip_data)
+    assert created.status_code == 201, created.text
+    trip = created.json()
+    trip_url = f"/trips/{trip['id']}"
+
+    joined = client.post(
+        "/trips/join",
+        json={"trip_code": trip["trip_code"]},
+        headers=auth_header_second,
+    )
+    assert joined.status_code == 200, joined.text
+
+    # A regular member cannot end the trip.
+    denied = client.post(f"{trip_url}/end", headers=auth_header_second)
+    assert denied.status_code == 403, denied.text
+
+    ping = {
+        "latitude": 22.31,
+        "longitude": 73.18,
+        "speed_kmh": 30,
+        "heading": 90,
+        "is_ghost_mode": False,
+    }
+    accepted = client.post(
+        f"{trip_url}/telemetry", json=ping, headers=auth_header_second
+    )
+    assert accepted.status_code == 201, accepted.text
+
+    # The host ends the trip before its scheduled end date.
+    ended = client.post(f"{trip_url}/end", headers=auth_header)
+    assert ended.status_code == 200, ended.text
+    assert ended.json()["trip_status"] == "ended"
+    assert ended.json()["status"] == "ended"
+
+    rejected = client.post(
+        f"{trip_url}/telemetry", json=ping, headers=auth_header_second
+    )
+    assert rejected.status_code == 409, rejected.text
