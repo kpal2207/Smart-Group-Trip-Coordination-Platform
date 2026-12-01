@@ -33,6 +33,7 @@ import { validateMeetingPointInput } from '../utils/tripOverview';
 import ConvoyTracker from '../components/ConvoyTracker';
 import TripGlanceCard from '../components/TripGlanceCard';
 import TripRsvpPanel from '../components/TripRsvpPanel';
+import SmartStopsPanel from '../components/SmartStopsPanel';
 import {
   buildRouteRenderState,
   buildSimulatedTimeoutRouteResponse,
@@ -80,7 +81,7 @@ const TripDetails = () => {
   }, [tripId]);
 
   useEffect(() => {
-    if (activeTab !== 'convoy') return undefined;
+    if (activeTab !== 'convoy' && activeTab !== 'overview') return undefined;
     setRouteClock(Date.now());
     const timer = setInterval(() => setRouteClock(Date.now()), 15_000);
     return () => clearInterval(timer);
@@ -174,6 +175,16 @@ const TripDetails = () => {
     meetingPointMutation.mutate(result.payload);
   };
 
+  const handleSelectStop = (stop) => {
+    setMeetingActionError('');
+    setMeetingActionNotice('');
+    meetingPointMutation.mutate({
+      meeting_point_name: stop.name,
+      meeting_point_lat: stop.latitude,
+      meeting_point_lng: stop.longitude,
+    });
+  };
+
   const handleEndTrip = () => {
     if (window.confirm('End this trip now? Live GPS pings and simulation will be permanently stopped.')) {
       endTripMutation.mutate();
@@ -228,6 +239,7 @@ const TripDetails = () => {
   );
 
   const originCoord = originResult.origin;
+  const ownStopSearchOrigin = originCoord?.sourceType === 'current_user' ? originCoord : null;
   const isDevSimulateTimeout = Boolean(import.meta.env.DEV && simulateRouteTimeout);
 
   const originBucketKey = originCoord
@@ -553,6 +565,16 @@ const TripDetails = () => {
                 </div>
               </form>
             )}
+
+            <SmartStopsPanel
+              key={trip.id}
+              tripId={trip.id}
+              origin={ownStopSearchOrigin || routeDestination}
+              originLabel={ownStopSearchOrigin ? 'your live location' : 'the meeting point'}
+              canSetMeetingPoint={isHost && !isTripEnded}
+              isSaving={meetingPointMutation.isPending}
+              onSelect={handleSelectStop}
+            />
 
             <div className="trip-description">
               <label>Description</label>
