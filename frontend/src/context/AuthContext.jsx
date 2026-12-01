@@ -3,149 +3,262 @@ import { useQueryClient } from '@tanstack/react-query';
 import { getMe } from '../api/auth';
 import { supabase } from '../utils/supabase';
 import { offlineTripCache } from '../utils/offlineTripCache';
+import { transitionPrivateIdentity } from '../utils/authIdentityTransition';
+import { restoreOfflineUserFromProfile } from '../utils/offlineAuthProfile';
 
 export const AuthContext = createContext();
+
+const ACTIVE_USER_STORAGE_KEY = 'convoysync:active-user-id';
+const ACTIVE_SUPABASE_USER_KEY = 'convoysync:active-supabase-user-id';
+const OFFLINE_AUTH_PROFILE_KEY = 'convoysync:offline-auth-profile';
+const OFFLINE_READ_ONLY_KEY = 'convoysync:offline-read-only';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const queryClient = useQueryClient();
   const userRef = useRef(null);
-  const ACTIVE_USER_STORAGE_KEY = 'convoysync:active-user-id';
-  const ACTIVE_SUPABASE_USER_KEY = 'convoysync:active-supabase-user-id';
-  const OFFLINE_AUTH_PROFILE_KEY = 'convoysync:offline-auth-profile';
+  const syncSequenceRef = useRef(0);
+  const syncAbortControllerRef = useRef(null);
 
-  // Remove the previous account's persistent and in-memory data before
-  // exposing another authenticated identity to the application.
-  const setAuthenticatedUser = async (nextUser) => {
+  const clearBackendCredentials = () => {
+    localStorage.removeItem('access_token');
+    supabase?.realtime?.setAuth?.(null);
+  };
+
+  const setAuthenticatedUser = async (nextUser, isCurrent = () => true) => {
     const previousUserId = userRef.current?.id ?? localStorage.getItem(ACTIVE_USER_STORAGE_KEY);
     const nextUserId = nextUser?.id ?? null;
-    if (previousUserId != null && String(previousUserId) !== String(nextUserId ?? '')) {
-      try {
-        await offlineTripCache.clearUser(previousUserId);
-      } catch (error) {
-        console.warn('Could not clear the previous account trip cache:', error);
-      }
-      queryClient.clear();
+
+    try {
+      await transitionPrivateIdentity({
+        previousUserId,
+        nextUserId,
+        queryClient,
+        cache: offlineTripCache,
+        forceReset: Boolean(userRef.current?.__offlineProfile) !== Boolean(nextUser?.__offlineProfile),
+        onIdentityCleared: () => {
+          // Remove this before awaiting IndexedDB so old in-flight reads cannot write.
+          localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
+          userRef.current = null;
+          setUser(null);
+        },
+      });
+    } catch (error) {
+      // Never expose a new account when previous-account cleanup failed.
+      clearBackendCredentials();
+      localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
+      localStorage.removeItem(OFFLINE_AUTH_PROFILE_KEY);
+      localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
+      userRef.current = null;
+      setUser(null);
+      throw error;
     }
+
+    if (!isCurrent()) return false;
 
     if (nextUserId == null) {
       localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
       localStorage.removeItem(OFFLINE_AUTH_PROFILE_KEY);
+      localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
     } else {
       localStorage.setItem(ACTIVE_USER_STORAGE_KEY, String(nextUserId));
     }
+
     userRef.current = nextUser;
     setUser(nextUser);
+    return true;
   };
 
-  // Helper to sync Supabase token with local FastAPI backend
   const syncBackendUser = async (token, supabaseUserId) => {
+    const sequence = ++syncSequenceRef.current;
+    syncAbortControllerRef.current?.abort();
+    syncAbortControllerRef.current = null;
+
     if (!token) {
-      await setAuthenticatedUser(null);
-      localStorage.removeItem('access_token');
-      supabase?.realtime?.setAuth?.(null);
-      localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
+      clearBackendCredentials();
+      try {
+        await setAuthenticatedUser(null, () => sequence === syncSequenceRef.current);
+      } finally {
+        localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
+      }
       return null;
     }
-    localStorage.setItem('access_token', token);
-    supabase?.realtime?.setAuth?.(token);
 
+    const normalizedSupabaseUserId = supabaseUserId == null ? null : String(supabaseUserId);
     const previousSupabaseUserId = localStorage.getItem(ACTIVE_SUPABASE_USER_KEY);
-    if (previousSupabaseUserId && supabaseUserId && previousSupabaseUserId !== String(supabaseUserId)) {
-      // A different Supabase identity must not inherit the previous account's cache.
-      await setAuthenticatedUser(null);
-    }
-    if (supabaseUserId) localStorage.setItem(ACTIVE_SUPABASE_USER_KEY, String(supabaseUserId));
+    const accountChanged = Boolean(
+      previousSupabaseUserId &&
+      normalizedSupabaseUserId &&
+      previousSupabaseUserId !== normalizedSupabaseUserId
+    );
 
-    try {
-      const res = await getMe();
-      await setAuthenticatedUser(res.data);
-      if (supabaseUserId && res.data?.id != null) {
-        // Store only the identity mapping needed to reopen this user's offline trip cache.
-        // Admin privileges and personal profile fields are intentionally not persisted.
-        localStorage.setItem(OFFLINE_AUTH_PROFILE_KEY, JSON.stringify({
-          supabaseUserId: String(supabaseUserId),
-          backendUserId: String(res.data.id),
-        }));
+    if (accountChanged) {
+      clearBackendCredentials();
+      try {
+        const cleared = await setAuthenticatedUser(null, () => sequence === syncSequenceRef.current);
+        if (!cleared || sequence !== syncSequenceRef.current) return null;
+      } catch (error) {
+        console.error('Account switch blocked because private cache cleanup failed:', error);
+        return null;
       }
-      return res.data;
-    } catch (err) {
-      console.error('Failed to sync backend user profile:', err);
-      if ((!err?.response || err.response.status >= 500) && supabaseUserId) {
+    }
+    if (sequence !== syncSequenceRef.current) return null;
+
+    if (normalizedSupabaseUserId) {
+      localStorage.setItem(ACTIVE_SUPABASE_USER_KEY, normalizedSupabaseUserId);
+    }
+
+    // The offline guard is removed only while validating the current Supabase token.
+    localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
+    localStorage.setItem('access_token', token);
+    const controller = new AbortController();
+    syncAbortControllerRef.current = controller;
+
+    let response;
+    try {
+      response = await getMe({ signal: controller.signal });
+    } catch (error) {
+      if (sequence !== syncSequenceRef.current || controller.signal.aborted) return null;
+
+      // A failed /auth/me must never leave a token that could authorize API calls.
+      clearBackendCredentials();
+      const transientFailure = !error?.response || error.response.status >= 500;
+
+      // Only restore a previously verified mapping for this exact Supabase user,
+      // and never reuse it during a Supabase account switch or on 401/403.
+      if (!accountChanged && transientFailure && normalizedSupabaseUserId) {
         try {
           const cachedProfile = JSON.parse(localStorage.getItem(OFFLINE_AUTH_PROFILE_KEY) || 'null');
-          if (cachedProfile?.supabaseUserId === String(supabaseUserId) && cachedProfile.backendUserId) {
-            // Offline identity is read-only and deliberately carries no is_admin flag.
-            const offlineUser = { id: cachedProfile.backendUserId, __offlineProfile: true };
-            await setAuthenticatedUser(offlineUser);
-            return offlineUser;
+          const offlineUser = restoreOfflineUserFromProfile(cachedProfile, normalizedSupabaseUserId);
+          if (offlineUser) {
+            localStorage.setItem(OFFLINE_READ_ONLY_KEY, 'true');
+            const installed = await setAuthenticatedUser(
+              offlineUser,
+              () => sequence === syncSequenceRef.current
+            );
+            return installed ? offlineUser : null;
           }
         } catch (cacheError) {
-          console.warn('Could not restore the offline account identity:', cacheError);
+          console.error('Offline identity restoration failed closed:', cacheError);
+          clearBackendCredentials();
+          localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
+          await setAuthenticatedUser(null, () => sequence === syncSequenceRef.current).catch(() => {});
+          return null;
         }
+      }
+
+      await setAuthenticatedUser(null, () => sequence === syncSequenceRef.current).catch((cleanupError) => {
+        console.error('Could not clear auth state after backend validation failed:', cleanupError);
+      });
+      return null;
+    } finally {
+      if (syncAbortControllerRef.current === controller) {
+        syncAbortControllerRef.current = null;
+      }
+    }
+
+    if (sequence !== syncSequenceRef.current || response?.data?.id == null) {
+      if (sequence === syncSequenceRef.current) {
+        clearBackendCredentials();
+        await setAuthenticatedUser(null, () => sequence === syncSequenceRef.current);
       }
       return null;
     }
+
+    try {
+      const installed = await setAuthenticatedUser(
+        response.data,
+        () => sequence === syncSequenceRef.current
+      );
+      if (!installed || sequence !== syncSequenceRef.current) return null;
+    } catch (error) {
+      console.error('Backend identity install failed; keeping the app unauthenticated:', error);
+      clearBackendCredentials();
+      return null;
+    }
+
+    if (normalizedSupabaseUserId) {
+      localStorage.setItem(OFFLINE_AUTH_PROFILE_KEY, JSON.stringify({
+        supabaseUserId: normalizedSupabaseUserId,
+        backendUserId: String(response.data.id),
+      }));
+    }
+    localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
+    supabase?.realtime?.setAuth?.(token);
+    // Re-fetch any query data that may have been hydrated from an offline snapshot.
+    await queryClient.invalidateQueries();
+    return response.data;
   };
 
   useEffect(() => {
     let subscription = null;
+    let mounted = true;
+
+    const restoreCurrentSession = async () => {
+      if (!supabase?.auth) return;
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (mounted && session?.access_token) {
+          await syncBackendUser(session.access_token, session.user?.id);
+        }
+      } catch (error) {
+        console.warn('Supabase session check failed:', error);
+      }
+    };
+
+    const handleOnline = () => {
+      // A recovered network must establish backend auth again before writes are allowed.
+      void restoreCurrentSession();
+    };
 
     const initializeAuth = async () => {
       try {
-        // 1. Try Supabase active session first
-        if (supabase && supabase.auth) {
-          try {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (session?.access_token) {
-              await syncBackendUser(session.access_token, session.user?.id);
-            }
-          } catch (e) {
-            console.warn('Supabase session check failed', e);
-          }
-
-          // Listen for OAuth redirects, email confirmation logins, and token refreshes
+        if (supabase?.auth) {
+          await restoreCurrentSession();
+          if (!mounted) return;
           const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
             if (session?.access_token) {
               await syncBackendUser(session.access_token, session.user?.id);
             } else if (event === 'SIGNED_OUT') {
+              syncSequenceRef.current += 1;
+              syncAbortControllerRef.current?.abort();
+              clearBackendCredentials();
               await setAuthenticatedUser(null);
-              localStorage.removeItem('access_token');
-              supabase?.realtime?.setAuth?.(null);
               localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
             }
           });
           subscription = data?.subscription;
+          window.addEventListener('online', handleOnline);
         } else {
           console.error('Supabase Auth is not configured.');
         }
-      } catch (err) {
-        console.error('Auth initialization error:', err);
+      } catch (error) {
+        console.error('Auth initialization error:', error);
       } finally {
-        setLoading(false);
+        if (mounted) setLoading(false);
       }
     };
 
-    initializeAuth();
-
+    void initializeAuth();
     return () => {
-      if (subscription) {
-        subscription.unsubscribe();
-      }
+      mounted = false;
+      window.removeEventListener('online', handleOnline);
+      subscription?.unsubscribe();
+      syncAbortControllerRef.current?.abort();
     };
   }, []);
 
-  // Standard Email + Password Login
   const login = async (email, password) => {
     if (!supabase?.auth) throw new Error('Supabase Auth is not configured.');
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw error;
-    if (data?.session?.access_token) await syncBackendUser(data.session.access_token, data.user?.id);
+    if (data?.session?.access_token) {
+      await syncBackendUser(data.session.access_token, data.user?.id);
+    }
     return data;
   };
 
-  // Sign up with Email + Password (Supabase sends verification email if enabled)
   const signup = async (name, email, password) => {
     if (!supabase?.auth) throw new Error('Supabase Auth is not configured.');
     const { data, error } = await supabase.auth.signUp({
@@ -157,30 +270,24 @@ export const AuthProvider = ({ children }) => {
       },
     });
     if (error) throw error;
-    if (data?.session?.access_token) await syncBackendUser(data.session.access_token, data.user?.id);
+    if (data?.session?.access_token) {
+      await syncBackendUser(data.session.access_token, data.user?.id);
+    }
     return data;
   };
 
-  // 1-Click Sign in with Google
   const loginWithGoogle = async () => {
-    if (!supabase || !supabase.auth) {
-      throw new Error('Supabase client not initialized');
-    }
+    if (!supabase?.auth) throw new Error('Supabase client not initialized');
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: {
-        redirectTo: `${window.location.origin}/login`,
-      },
+      options: { redirectTo: `${window.location.origin}/login` },
     });
     if (error) throw error;
     return data;
   };
 
-  // Send Password Reset Email
   const forgotPassword = async (email) => {
-    if (!supabase || !supabase.auth) {
-      throw new Error('Supabase client not initialized');
-    }
+    if (!supabase?.auth) throw new Error('Supabase client not initialized');
     const { data, error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/reset-password`,
     });
@@ -188,23 +295,20 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
-  // Update Password (used after user clicks reset link in email)
   const updatePassword = async (newPassword) => {
-    if (!supabase || !supabase.auth) {
-      throw new Error('Supabase client not initialized');
-    }
+    if (!supabase?.auth) throw new Error('Supabase client not initialized');
     const { data, error } = await supabase.auth.updateUser({ password: newPassword });
     if (error) throw error;
     return data;
   };
 
-  // Logout
   const logout = async () => {
+    syncSequenceRef.current += 1;
+    syncAbortControllerRef.current?.abort();
+    clearBackendCredentials();
     try {
       if (supabase?.auth) await supabase.auth.signOut();
     } finally {
-      localStorage.removeItem('access_token');
-      supabase?.realtime?.setAuth?.(null);
       await setAuthenticatedUser(null);
       localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
     }

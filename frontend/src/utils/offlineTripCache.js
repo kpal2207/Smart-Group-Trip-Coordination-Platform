@@ -3,10 +3,13 @@ const DB_VERSION = 1;
 const STORE_NAME = 'snapshots';
 const LIST_RECORD_ID = '__my_trips__';
 
-// Trip snapshots are deliberately limited to stable, read-only trip data.
-// Live GPS/convoy/SOS data must always come from the authenticated API/Realtime.
-const LIVE_DATA_KEY = /(^|[_-])(?:telemetry|pings?|gps|live_locations?|member_locations|convoy_locations|sos(?:[_-].*)?|current_position|last_known_location)([_-]|$)/i;
-const LIVE_COORDINATE_KEY = /^(?:latitude|longitude|lat|lng|currentlatitude|currentlongitude)$/i;
+// Exact allowlist from backend/app/schemas/trip.py::TripResponse.
+// Both GET /trips/ and GET /trips/{id} return this flat schema.
+const TRIP_RESPONSE_FIELDS = new Set([
+  'id', 'title', 'description', 'destination', 'start_date', 'end_date',
+  'host_id', 'trip_code', 'created_at', 'meeting_point_name',
+  'meeting_point_lat', 'meeting_point_lng', 'rsvp_deadline', 'trip_status', 'status',
+]);
 
 function requireIdentity(value, label) {
   if (value === undefined || value === null || String(value).trim() === '') {
@@ -25,16 +28,14 @@ export function makeOfflineTripCacheKey(userId, kind, recordId) {
 }
 
 export function sanitizeOfflineTripSnapshot(value) {
-  if (Array.isArray(value)) {
-    return value.map(sanitizeOfflineTripSnapshot);
-  }
-  if (!value || typeof value !== 'object') {
-    return value;
-  }
+  if (Array.isArray(value)) return value.map(sanitizeOfflineTripSnapshot).filter(Boolean);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const safe = {};
-  for (const [key, child] of Object.entries(value)) {
-    if (LIVE_DATA_KEY.test(key) || LIVE_COORDINATE_KEY.test(key)) continue;
-    safe[key] = sanitizeOfflineTripSnapshot(child);
+  for (const field of TRIP_RESPONSE_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(value, field)) continue;
+    const child = value[field];
+    // TripResponse properties are scalar or null; nested objects/arrays are never persisted.
+    if (child === null || ['string', 'number', 'boolean'].includes(typeof child)) safe[field] = child;
   }
   return safe;
 }

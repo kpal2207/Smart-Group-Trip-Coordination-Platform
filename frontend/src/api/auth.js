@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { isBackendApiReadOnly } from '../utils/backendApiAccess';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
@@ -10,13 +11,16 @@ const api = axios.create({
 
 // Automatically attach JWT token to requests
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('access_token');
+  if (isBackendApiReadOnly(typeof localStorage !== 'undefined' ? localStorage : null)) {
+    return Promise.reject(new axios.CanceledError('Offline session is read-only; backend requests are disabled.'));
+  }
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('access_token') : null;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 
-export const getMe = () => api.get('/auth/me');
+export const getMe = (config = {}) => api.get('/auth/me', config);
 
 export default api;

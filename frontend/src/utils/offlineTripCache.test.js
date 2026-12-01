@@ -60,25 +60,33 @@ test('logout cleanup removes only the selected user cache', async () => {
   assert.deepEqual(await cache.getMyTrips(18), [{ id: 2 }]);
 });
 
-test('snapshot sanitizer removes live telemetry and SOS keys but preserves static trip fields', () => {
+test('TripResponse allowlist preserves static meeting-point coordinates and excludes nested live data', () => {
   const sanitized = sanitizeOfflineTripSnapshot({
-    id: 42,
-    title: 'Weekend trip',
-    meeting_point_lat: 23.02,
-    meeting_point_lng: 72.57,
-    convoy_locations: [{ user_id: 3, latitude: 1, longitude: 2 }],
-    telemetry: [{ latitude: 1, longitude: 2 }],
+    id: 42, title: 'Weekend trip', description: 'A calm weekend', destination: 'Goa',
+    start_date: '2026-12-10', end_date: '2026-12-12', host_id: 7,
+    trip_code: 'ABC12345', created_at: '2026-12-01T10:00:00Z',
+    meeting_point_name: 'Panaji', meeting_point_lat: 15.4909, meeting_point_lng: 73.8278,
+    rsvp_deadline: null, trip_status: 'active', status: 'active',
+    live_position: { latitude: 1, longitude: 2 },
+    member_locations: [{ user_id: 3, lat: 1, lng: 2 }],
     sos_alerts: [{ id: 9, status: 'active' }],
-    members: [{ user_id: 3, name: 'Member' }],
+    arbitraryNested: { innocentName: true, gps: { lat: 1, lng: 2 } },
+    currentLocation: { x: 1, y: 2 }, latitude: 1, longitude: 2,
   });
-
   assert.deepEqual(sanitized, {
-    id: 42,
-    title: 'Weekend trip',
-    meeting_point_lat: 23.02,
-    meeting_point_lng: 72.57,
-    members: [{ user_id: 3, name: 'Member' }],
+    id: 42, title: 'Weekend trip', description: 'A calm weekend', destination: 'Goa',
+    start_date: '2026-12-10', end_date: '2026-12-12', host_id: 7,
+    trip_code: 'ABC12345', created_at: '2026-12-01T10:00:00Z',
+    meeting_point_name: 'Panaji', meeting_point_lat: 15.4909, meeting_point_lng: 73.8278,
+    rsvp_deadline: null, trip_status: 'active', status: 'active',
   });
+});
+
+test('array snapshots apply the allowlist independently to every trip record', () => {
+  assert.deepEqual(sanitizeOfflineTripSnapshot([
+    { id: 1, title: 'First', telemetryData: { points: [1, 2] } },
+    { id: 2, title: 'Second', sosPayload: { active: true } },
+  ]), [{ id: 1, title: 'First' }, { id: 2, title: 'Second' }]);
 });
 
 test('cache rejects snapshots without a user identity', async () => {

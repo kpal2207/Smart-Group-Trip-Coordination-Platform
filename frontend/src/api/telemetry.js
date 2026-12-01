@@ -10,5 +10,5 @@ export const submitTelemetry = (tripId, data) =>
   api.post(`/trips/${tripId}/telemetry`, data);
 
 // GET /trips/{trip_id}/convoy/locations — Get latest location of all trip members
-export const getConvoyLocations = (tripId) =>
-  api.get(`/trips/${tripId}/convoy/locations`);
+export const getConvoyLocations = (tripId, { signal } = {}) =>
+  api.get(`/trips/${tripId}/convoy/locations`, { signal });
