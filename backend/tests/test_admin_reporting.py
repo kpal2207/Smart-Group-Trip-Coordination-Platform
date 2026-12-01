@@ -273,6 +273,17 @@ def test_admin_reporting_known_aggregates(client, admin_auth_header, seeded_repo
         {"currency": "EUR", "expense_count": 1, "total_amount": 80.5},
         {"currency": "USD", "expense_count": 3, "total_amount": 195.25},
     ]
+    by_status = {entry["status"]: entry for entry in exp["by_status"]}
+    assert by_status["accepted"] == {
+        "status": "accepted",
+        "expense_count": 2,
+        "total_amount": None,
+        "by_currency": [
+            {"currency": "EUR", "expense_count": 1, "total_amount": 80.5},
+            {"currency": "USD", "expense_count": 1, "total_amount": 100.0},
+        ],
+    }
+    assert by_status["pending_review"]["total_amount"] == 50.0
 
     active_trips = client.get("/admin/reports/active-trips", headers=admin_auth_header).json()
     assert active_trips["active_trips_count"] == 2

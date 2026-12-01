@@ -150,13 +150,24 @@ def _get_expense_summary(db: Session) -> ExpenseVolumeSummary:
     status_rows = (
         db.query(
             Expense.status,
+            Expense.currency,
             func.count(Expense.id).label("expense_count"),
             func.coalesce(func.sum(Expense.amount), 0).label("total_amount"),
         )
-        .group_by(Expense.status)
-        .order_by(Expense.status.asc())
+        .group_by(Expense.status, Expense.currency)
+        .order_by(Expense.status.asc(), Expense.currency.asc())
         .all()
     )
+
+    volumes_by_status: dict[str, list[CurrencyVolumeSummary]] = defaultdict(list)
+    for row in status_rows:
+        volumes_by_status[row.status.value].append(
+            CurrencyVolumeSummary(
+                currency=row.currency,
+                expense_count=int(row.expense_count),
+                total_amount=_round_amount(row.total_amount),
+            )
+        )
 
     return ExpenseVolumeSummary(
         total_expenses_count=total_count,
@@ -170,11 +181,12 @@ def _get_expense_summary(db: Session) -> ExpenseVolumeSummary:
         ],
         by_status=[
             ExpenseStatusSummary(
-                status=row.status.value if hasattr(row.status, "value") else str(row.status),
-                expense_count=int(row.expense_count),
-                total_amount=_round_amount(row.total_amount),
+                status=expense_status,
+                expense_count=sum(volume.expense_count for volume in volumes),
+                total_amount=volumes[0].total_amount if len(volumes) == 1 else None,
+                by_currency=volumes,
             )
-            for row in status_rows
+            for expense_status, volumes in volumes_by_status.items()
         ],
     )
 

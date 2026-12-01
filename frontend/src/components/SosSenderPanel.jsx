@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   AlertTriangle,
   Volume2,
@@ -58,7 +58,8 @@ const SosSenderPanel = ({
   const [sirenEnabled, setSirenEnabled] = useState(true);
   const [sirenPlaying, setSirenPlaying] = useState(false);
   const [showOfflineDraft, setShowOfflineDraft] = useState(false);
-  const [offlineSmsCoords, setOfflineSmsCoords] = useState(null);
+  const [offlineSmsPosition, setOfflineSmsPosition] = useState(null);
+  const [draftClock, setDraftClock] = useState(Date.now);
   const [offlineConfirmedAt, setOfflineConfirmedAt] = useState(null);
   const [copiedSms, setCopiedSms] = useState(false);
   const [actionBusyId, setActionBusyId] = useState(null);
@@ -165,23 +166,19 @@ const SosSenderPanel = ({
     setSirenPlaying(false);
   };
 
-  const resolveBestSosCoordinates = async () => {
-    const existing = getFreshSosCoordinates(latestPayloadContextRef.current.realGpsLocation);
-    if (existing) return existing;
+  const resolveBestSosPosition = async () => {
+    const existing = latestPayloadContextRef.current.realGpsLocation;
+    if (getFreshSosCoordinates(existing)) return existing;
     if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
 
     return new Promise((resolve) => {
       try {
         navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            resolve(
-              getFreshSosCoordinates({
-                latitude: pos.coords.latitude,
-                longitude: pos.coords.longitude,
-                recordedAt: pos.timestamp,
-              })
-            );
-          },
+          (pos) => resolve({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            recordedAt: pos.timestamp,
+          }),
           () => resolve(null),
           { enableHighAccuracy: true, timeout: 2500, maximumAge: SOS_MAX_LOCATION_AGE_MS }
         );
@@ -195,10 +192,11 @@ const SosSenderPanel = ({
     const { tripId: activeTripId, sosMessage: note } = latestPayloadContextRef.current;
     setActionError('');
     setOfflineConfirmedAt(null);
-    setOfflineSmsCoords(null);
+    setOfflineSmsPosition(null);
 
-    const resolvedCoords = await resolveBestSosCoordinates();
-    setOfflineSmsCoords(resolvedCoords);
+    const position = await resolveBestSosPosition();
+    const resolvedCoords = getFreshSosCoordinates(position);
+    setOfflineSmsPosition(resolvedCoords ? position : null);
 
     const trimmedMsg = note.trim();
     const payload = {
@@ -338,23 +336,33 @@ const SosSenderPanel = ({
     }
   };
 
-  const effectiveDraftCoords = liveCoords || offlineSmsCoords;
-  const smsDraft = useMemo(
-    () =>
-      buildSosSmsDraft({
-        tripId,
-        tripTitle,
-        senderName: currentUser?.name,
-        latitude: effectiveDraftCoords?.latitude ?? null,
-        longitude: effectiveDraftCoords?.longitude ?? null,
-        message: sosMessage,
-      }),
-    [tripId, tripTitle, currentUser?.name, effectiveDraftCoords, sosMessage]
-  );
+  useEffect(() => {
+    if (!showOfflineDraft) return undefined;
+    const now = Date.now();
+    const expirations = [realGpsLocation, offlineSmsPosition]
+      .filter((position) => getFreshSosCoordinates(position, now))
+      .map((position) => position.recordedAt + SOS_MAX_LOCATION_AGE_MS + 1);
+    if (!expirations.length) return undefined;
+    const timer = setTimeout(() => setDraftClock(Date.now()), Math.min(...expirations) - now);
+    return () => clearTimeout(timer);
+  }, [showOfflineDraft, realGpsLocation, offlineSmsPosition, draftClock]);
+
+  const getSmsDraft = () => {
+    const now = Date.now();
+    const coords = getFreshSosCoordinates(realGpsLocation, now) || getFreshSosCoordinates(offlineSmsPosition, now);
+    return buildSosSmsDraft({
+      tripId,
+      tripTitle,
+      senderName: currentUser?.name,
+      ...coords,
+      message: sosMessage,
+    });
+  };
+  const smsDraft = showOfflineDraft ? getSmsDraft() : null;
 
   const handleCopySmsDraft = async () => {
     try {
-      await navigator.clipboard.writeText(smsDraft.body);
+      await navigator.clipboard.writeText(getSmsDraft().body);
       if (!isMountedRef.current) return;
       setCopiedSms(true);
       setTimeout(() => {
@@ -399,7 +407,7 @@ const SosSenderPanel = ({
             type="button"
             className="sos-offline-toggle-btn"
             onClick={() => {
-              if (!showOfflineDraft) setOfflineSmsCoords(null);
+              if (!showOfflineDraft) setOfflineSmsPosition(null);
               setShowOfflineDraft(!showOfflineDraft);
             }}
           >
@@ -514,6 +522,7 @@ const SosSenderPanel = ({
           <div className="sos-offline-draft-actions">
             <a
               href={smsDraft.smsUri}
+              onClick={(event) => { event.currentTarget.href = getSmsDraft().smsUri; }}
               className="convoy-btn convoy-btn-danger"
               style={{ textDecoration: 'none' }}
             >
