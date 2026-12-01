@@ -31,7 +31,11 @@ def clean_ended_trip_data(
     dry_run: bool = False,
     now: datetime | None = None,
 ) -> RetentionResult:
-    """Count or delete eligible rows in one transaction on a fresh session.
+    """Count or delete eligible rows in a transaction this function owns.
+
+    Pass a session with no active transaction. Even a prior SELECT can start
+    a transaction through SQLAlchemy autobegin. This function commits on
+    success and rolls back both operations on failure, including for dry runs.
 
     A trip must be explicitly marked ended. For SOS, the age is measured
     from resolved_at, which the resolve and cancel endpoints both set.
@@ -47,6 +51,9 @@ def clean_ended_trip_data(
         cutoff = clock.astimezone(timezone.utc) - timedelta(days=retention_days)
     except OverflowError as error:
         raise ValueError("RETENTION_DAYS is too large to calculate a cutoff.") from error
+
+    if db.in_transaction():
+        raise RuntimeError("Retention cleanup requires a session with no active transaction.")
 
     ended_trip_ids = select(Trip.id).where(Trip.trip_status == TripStatus.ended.value)
     targets = (

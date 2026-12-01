@@ -129,3 +129,10 @@ def test_cli_rejects_invalid_environment_retention(monkeypatch, capsys):
     with pytest.raises(SystemExit, match="2"):
         main(["--dry-run"])
     assert "RETENTION_DAYS must be a positive integer" in capsys.readouterr().err
+
+
+def test_cleanup_requires_its_own_transaction(db):
+    with db.begin():
+        with pytest.raises(RuntimeError, match="no active transaction"):
+            clean_ended_trip_data(db, 30, dry_run=True, now=NOW)
+        assert db.in_transaction()
