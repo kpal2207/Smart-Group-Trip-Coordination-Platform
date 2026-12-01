@@ -12,6 +12,7 @@
 
 export const EARTH_RADIUS_KM = 6371;
 export const DEFAULT_CONVOY_LAG_THRESHOLD_KM = 2.0;
+export const DEFAULT_CONVOY_REGROUP_THRESHOLD_KM = 1.8;
 
 export const POLLING_INTERVALS_MS = {
   FAST: 5000,       // > 40 km/h
@@ -386,5 +387,319 @@ export function formatDistance(distanceKm) {
     return `${Math.round(d * 1000)} m`;
   }
   return `${d.toFixed(1)} km`;
+}
+
+export const DEFAULT_STALE_AFTER_MS = 60_000;
+const UNAVAILABLE_AFTER_MS = 300_000;
+
+/** Choose a designated leader or the fastest vehicle from eligible candidates. */
+export function selectConvoyLeader(vehicles) {
+  const designatedLead = vehicles.find(
+    (m) =>
+      m.is_lead ||
+      m.user_id === 'sim-car-1' ||
+      (typeof m.user_id === 'string' && m.user_id.endsWith('sim-car-1')) ||
+      m.name?.includes('Lead')
+  );
+  return designatedLead || [...vehicles].sort((a, b) => (b.speed_kmh || 0) - (a.speed_kmh || 0))[0] || null;
+}
+
+/**
+ * Computes telemetry status based on recording age and privacy settings.
+ * - 'hidden' if member is in Ghost Mode
+ * - 'fresh' if last ping is <= 60 seconds old
+ * - 'stale' if last ping is between 60 seconds and 300 seconds (5 min) old
+ * - 'unavailable' if older than 300 seconds (5 min) or no ping recorded
+ *
+ * @param {Object} member
+ * @param {Date|number|string} [currentTime=new Date()]
+ * @returns {'fresh'|'stale'|'unavailable'|'hidden'}
+ */
+export function getMemberLocationStatus(member, currentTime = new Date()) {
+  if (!member) return 'unavailable';
+  if (member.is_ghost_mode || member.location_status === 'hidden') {
+    return 'hidden';
+  }
+  if (!member.recorded_at) {
+    return member.location_status || (member.latitude != null ? 'fresh' : 'unavailable');
+  }
+
+  const recordedMs = new Date(member.recorded_at).getTime();
+  if (Number.isNaN(recordedMs)) {
+    return member.location_status || 'unavailable';
+  }
+
+  const currentMs = new Date(currentTime).getTime();
+  const ageMs = currentMs - recordedMs;
+
+  if (ageMs <= DEFAULT_STALE_AFTER_MS) {
+    return 'fresh';
+  }
+  if (ageMs <= UNAVAILABLE_AFTER_MS) {
+    return 'stale';
+  }
+  return 'unavailable';
+}
+
+/**
+ * Sanitizes telemetry payload for real-time broadcast.
+ * Guarantees that when Ghost Mode is active, coordinates are masked to null
+ * BEFORE leaving the client over WebSockets / Realtime channels.
+ *
+ * @param {Object} user
+ * @param {Object} pingData
+ * @returns {Object} Broadcast-safe payload
+ */
+export function buildBroadcastTelemetryPayload(user, pingData) {
+  const isGhost = Boolean(pingData?.is_ghost_mode);
+  return {
+    user_id: user?.id,
+    name: user?.name,
+    ...pingData,
+    latitude: isGhost ? null : (pingData?.latitude ?? null),
+    longitude: isGhost ? null : (pingData?.longitude ?? null),
+    speed_kmh: pingData?.speed_kmh ?? 0,
+    heading: pingData?.heading ?? null,
+    is_ghost_mode: isGhost,
+    location_status: isGhost ? 'hidden' : 'fresh',
+    recorded_at: pingData?.recorded_at || new Date().toISOString(),
+  };
+}
+
+/**
+ * Filters convoy members down to active, valid vehicles for radar/map plotting,
+ * leader selection, centroid calculation, and lag alerts.
+ * Strictly limits valid vehicles to members with valid coordinates and
+ * a 'fresh' or 'stale' status (drops 'unavailable' and 'hidden' members).
+ *
+ * @param {Array<Object>} members
+ * @param {Date|number|string} [currentTime=new Date()]
+ * @returns {Array<Object>} Active vehicles with fresh or stale locations
+ */
+export function getValidConvoyVehicles(members, currentTime = new Date()) {
+  if (!Array.isArray(members)) return [];
+  return members.filter((m) => {
+    if (!m || m.latitude == null || m.longitude == null || m.is_ghost_mode) {
+      return false;
+    }
+    const status = getMemberLocationStatus(m, currentTime);
+    return status === 'fresh' || status === 'stale';
+  });
+}
+
+/**
+ * Evaluates the separation alert state for a single vehicle using hysteresis
+ * to prevent threshold flapping around the 2.0 km boundary.
+ *
+ * Rules:
+ * - Emits a new alert only when the vehicle newly crosses separation threshold (> 2.0 km).
+ * - Remains in alert state while separation persists, without emitting duplicate alerts.
+ * - Resets alert state only when the vehicle regroups below regroup threshold (< 1.8 km).
+ * - In the boundary region [1.8 km, 2.0 km], preserves previous alert state to prevent flapping.
+ *
+ * @param {Object|null|undefined} previousState - Previous state for this vehicle: { isAlertActive, distanceKm, ... }
+ * @param {number|null} distanceKm - Current distance to lead vehicle in kilometers
+ * @param {Object} [options]
+ * @param {number} [options.separationThresholdKm=2.0] - Distance above which an alert triggers
+ * @param {number} [options.regroupThresholdKm=1.8] - Distance below which an alert clears
+ * @param {number|string} [options.timestamp] - Current timestamp
+ * @returns {{
+ *   isAlertActive: boolean,
+ *   newAlertTriggered: boolean,
+ *   newRegroupTriggered: boolean,
+ *   distanceKm: number|null,
+ *   lastTriggeredAt: number|string|null,
+ *   lastRegroupedAt: number|string|null
+ * }}
+ */
+export function evaluateVehicleAlertState(previousState, distanceKm, options = {}) {
+  const separationThreshold =
+    typeof options.separationThresholdKm === 'number' && options.separationThresholdKm >= 0
+      ? options.separationThresholdKm
+      : DEFAULT_CONVOY_LAG_THRESHOLD_KM;
+
+  const regroupThreshold =
+    typeof options.regroupThresholdKm === 'number' && options.regroupThresholdKm >= 0
+      ? options.regroupThresholdKm
+      : DEFAULT_CONVOY_REGROUP_THRESHOLD_KM;
+
+  const timestamp = options.timestamp !== undefined ? options.timestamp : Date.now();
+  const wasActive = Boolean(previousState?.isAlertActive);
+  const lastTriggeredAt = previousState?.lastTriggeredAt || null;
+  const lastRegroupedAt = previousState?.lastRegroupedAt || null;
+
+  if (distanceKm === null || distanceKm === undefined || Number.isNaN(distanceKm)) {
+    return {
+      isAlertActive: wasActive,
+      newAlertTriggered: false,
+      newRegroupTriggered: false,
+      distanceKm: null,
+      lastTriggeredAt,
+      lastRegroupedAt,
+    };
+  }
+
+  const numericDist = Number(distanceKm);
+
+  // 1. Separation condition: distance exceeds separation threshold
+  if (numericDist > separationThreshold) {
+    if (!wasActive) {
+      // Transition from clear to alert -> emit new alert!
+      return {
+        isAlertActive: true,
+        newAlertTriggered: true,
+        newRegroupTriggered: false,
+        distanceKm: numericDist,
+        lastTriggeredAt: timestamp,
+        lastRegroupedAt,
+      };
+    }
+    // Already in alert -> remain active, but do NOT re-trigger alert (deduplicated)
+    return {
+      isAlertActive: true,
+      newAlertTriggered: false,
+      newRegroupTriggered: false,
+      distanceKm: numericDist,
+      lastTriggeredAt,
+      lastRegroupedAt,
+    };
+  }
+
+  // 2. Regroup condition: distance drops strictly below regroup threshold
+  if (numericDist < regroupThreshold) {
+    if (wasActive) {
+      // Transition from alert to regrouped -> reset alert state
+      return {
+        isAlertActive: false,
+        newAlertTriggered: false,
+        newRegroupTriggered: true,
+        distanceKm: numericDist,
+        lastTriggeredAt,
+        lastRegroupedAt: timestamp,
+      };
+    }
+    return {
+      isAlertActive: false,
+      newAlertTriggered: false,
+      newRegroupTriggered: false,
+      distanceKm: numericDist,
+      lastTriggeredAt,
+      lastRegroupedAt,
+    };
+  }
+
+  // 3. Hysteresis boundary zone [regroupThreshold, separationThreshold] (e.g. 1.8 km to 2.0 km)
+  // Preserves existing state to prevent flapping around the 2.0 km threshold
+  return {
+    isAlertActive: wasActive,
+    newAlertTriggered: false,
+    newRegroupTriggered: false,
+    distanceKm: numericDist,
+    lastTriggeredAt,
+    lastRegroupedAt,
+  };
+}
+
+/**
+ * Evaluates separation alerts independently across an entire fleet of vehicles.
+ *
+ * @param {Record<string, Object>} [previousRegistry={}] - Map of vehicleId -> VehicleAlertState
+ * @param {Array<Object>} [vehicles=[]] - Array of vehicle telemetry objects
+ * @param {Object|null} [leader=null] - Lead vehicle object for reference
+ * @param {Object} [options]
+ * @returns {{
+ *   registry: Record<string, Object>,
+ *   emittedAlerts: Array<Object>,
+ *   regroupedAlerts: Array<Object>,
+ *   activeAlertVehicles: Array<string|number>
+ * }}
+ */
+export function evaluateConvoyAlertRegistry(
+  previousRegistry = {},
+  vehicles = [],
+  leader = null,
+  options = {}
+) {
+  const currentRegistry = { ...(previousRegistry || {}) };
+  const emittedAlerts = [];
+  const regroupedAlerts = [];
+  const activeAlertVehicles = [];
+
+  if (!Array.isArray(vehicles) || vehicles.length === 0) {
+    return {
+      registry: currentRegistry,
+      emittedAlerts,
+      regroupedAlerts,
+      activeAlertVehicles,
+    };
+  }
+
+  // Determine leader ID if leader is provided
+  const leaderId = leader?.user_id || leader?.id;
+
+  vehicles.forEach((veh) => {
+    if (!veh) return;
+    const vehicleId = veh.user_id || veh.id;
+    if (!vehicleId) return;
+
+    // Leader vehicle does not alert on its own separation
+    if (leaderId && vehicleId === leaderId) {
+      return;
+    }
+
+    // Resolve distance to leader
+    let distKm = veh.distance_to_leader_km;
+    if (
+      distKm == null &&
+      leader &&
+      veh.latitude != null &&
+      veh.longitude != null &&
+      leader.latitude != null &&
+      leader.longitude != null
+    ) {
+      distKm = calculateHaversineDistance(
+        { latitude: leader.latitude, longitude: leader.longitude },
+        { latitude: veh.latitude, longitude: veh.longitude }
+      );
+      if (distKm != null) {
+        distKm = Number(distKm.toFixed(2));
+      }
+    }
+
+    const prevState = currentRegistry[vehicleId];
+    const newState = evaluateVehicleAlertState(prevState, distKm, options);
+    currentRegistry[vehicleId] = newState;
+
+    if (newState.isAlertActive) {
+      activeAlertVehicles.push(vehicleId);
+    }
+
+    if (newState.newAlertTriggered) {
+      emittedAlerts.push({
+        vehicleId,
+        vehicleName: veh.name || `Vehicle ${vehicleId}`,
+        distanceKm: newState.distanceKm,
+        thresholdKm: options.separationThresholdKm || DEFAULT_CONVOY_LAG_THRESHOLD_KM,
+        timestamp: newState.lastTriggeredAt,
+      });
+    }
+
+    if (newState.newRegroupTriggered) {
+      regroupedAlerts.push({
+        vehicleId,
+        vehicleName: veh.name || `Vehicle ${vehicleId}`,
+        distanceKm: newState.distanceKm,
+        regroupThresholdKm: options.regroupThresholdKm || DEFAULT_CONVOY_REGROUP_THRESHOLD_KM,
+        timestamp: newState.lastRegroupedAt,
+      });
+    }
+  });
+
+  return {
+    registry: currentRegistry,
+    emittedAlerts,
+    regroupedAlerts,
+    activeAlertVehicles,
+  };
 }
 

@@ -1,5 +1,8 @@
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
+from app.config import Settings
 from app.database import Base
 
 
@@ -16,3 +19,16 @@ def test_fastapi_startup_does_not_create_database_tables(monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["message"] == "Trip Management System API"
+
+
+@pytest.mark.parametrize("secret", [None, ""])
+def test_settings_require_a_nonempty_secret_key(monkeypatch, secret):
+    if secret is None:
+        monkeypatch.delenv("SECRET_KEY", raising=False)
+    else:
+        monkeypatch.setenv("SECRET_KEY", secret)
+
+    with pytest.raises(ValidationError) as exc:
+        Settings(_env_file=None)
+
+    assert any(error["loc"] == ("SECRET_KEY",) for error in exc.value.errors())

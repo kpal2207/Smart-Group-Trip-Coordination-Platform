@@ -34,6 +34,7 @@ from app.models.user import User  # noqa: F401
 from app.models.trip import Trip, TripMember  # noqa: F401
 import app.models  # noqa: F401 — registers all models including expenses for Base.metadata
 from app.services.auth import hash_password
+from app.services.trip_join_rate_limit import reset_trip_join_rate_limit
 
 # ---------------------------------------------------------------------------
 # Test database — SQLite in-memory (fast, no external deps)
@@ -58,9 +59,11 @@ def setup_database():
     Create all tables before each test and drop them after.
     This ensures every test starts with a clean database.
     """
+    reset_trip_join_rate_limit()
     Base.metadata.create_all(bind=engine)
     yield
     Base.metadata.drop_all(bind=engine)
+    reset_trip_join_rate_limit()
 
 
 @pytest.fixture

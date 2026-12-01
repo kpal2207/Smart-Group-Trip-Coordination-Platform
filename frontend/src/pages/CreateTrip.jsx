@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { createTrip } from '../api/trip';
 
 const CreateTrip = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const [formData, setFormData] = useState({
     title: '',
@@ -11,6 +13,7 @@ const CreateTrip = () => {
     destination: '',
     start_date: '',
     end_date: '',
+    rsvp_deadline: '',
   });
 
   const [errors, setErrors] = useState({});
@@ -75,10 +78,12 @@ const CreateTrip = () => {
         description: formData.description.trim() ? formData.description.trim() : null,
         start_date: formData.start_date,
         end_date: formData.end_date,
+        rsvp_deadline: formData.rsvp_deadline ? new Date(formData.rsvp_deadline).toISOString() : null,
       };
 
       const res = await createTrip(payload);
       setCreatedTrip(res.data);
+      queryClient.invalidateQueries({ queryKey: ['myTrips'] });
     } catch (err) {
       const detail = err.response?.data?.detail;
       if (typeof detail === 'string') {
@@ -251,6 +256,17 @@ const CreateTrip = () => {
               />
               {errors.end_date && <span className="error-text">{errors.end_date}</span>}
             </div>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="rsvp_deadline">RSVP Deadline (optional)</label>
+            <input
+              id="rsvp_deadline"
+              name="rsvp_deadline"
+              type="datetime-local"
+              value={formData.rsvp_deadline}
+              onChange={handleChange}
+            />
           </div>
 
           <div className="form-group">

@@ -1,0 +1,244 @@
+"""Tests for SOS alerts, authorization, and cross-trip isolation."""
+import pytest
+from datetime import datetime, timezone
+from app.models.user import User
+from app.services.auth import hash_password, create_access_token
+
+
+def _create_user(db, email, name):
+    user = User(
+        email=email,
+        name=name,
+        password_hash=hash_password("Password123!"),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def _auth_header(client, user):
+    res = client.post("/auth/login", json={"email": user.email, "password": "Password123!"})
+    token = res.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def test_setup(db, client):
+    # Host of trip 1
+    host = _create_user(db, "host@example.com", "Trip Host")
+    host_header = _auth_header(client, host)
+
+    # Member of trip 1
+    member = _create_user(db, "member@example.com", "Trip Member")
+    member_header = _auth_header(client, member)
+
+    # Another member of trip 1
+    other_member = _create_user(db, "other@example.com", "Other Member")
+    other_header = _auth_header(client, other_member)
+
+    # Outsider (not in trip 1)
+    outsider = _create_user(db, "outsider@example.com", "Outsider")
+    outsider_header = _auth_header(client, outsider)
+
+    # Host creates trip 1
+    res1 = client.post(
+        "/trips/",
+        json={
+            "title": "Highway Convoy 1",
+            "destination": "Goa",
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-10",
+        },
+        headers=host_header,
+    )
+    assert res1.status_code == 201
+    trip1 = res1.json()
+    trip1_code = trip1["trip_code"]
+    trip1_id = trip1["id"]
+
+    # Member & other_member join trip 1
+    client.post("/trips/join", json={"trip_code": trip1_code}, headers=member_header)
+    client.post("/trips/join", json={"trip_code": trip1_code}, headers=other_header)
+
+    # Outsider creates trip 2
+    res2 = client.post(
+        "/trips/",
+        json={
+            "title": "Mountain Convoy 2",
+            "destination": "Manali",
+            "start_date": "2026-12-05",
+            "end_date": "2026-12-15",
+        },
+        headers=outsider_header,
+    )
+    assert res2.status_code == 201
+    trip2_id = res2.json()["id"]
+
+    return {
+        "host": host,
+        "host_header": host_header,
+        "member": member,
+        "member_header": member_header,
+        "other_member": other_member,
+        "other_header": other_header,
+        "outsider": outsider,
+        "outsider_header": outsider_header,
+        "trip1_id": trip1_id,
+        "trip2_id": trip2_id,
+    }
+
+
+def test_create_sos_alert_success(client, test_setup):
+    t = test_setup
+    payload = {
+        "latitude": 15.2993,
+        "longitude": 74.1240,
+        "message": "Flat tire on NH66 near Karwar, need assistance!",
+    }
+    res = client.post(f"/trips/{t['trip1_id']}/sos", json=payload, headers=t["member_header"])
+    assert res.status_code == 201, res.text
+    data = res.json()
+    assert data["trip_id"] == t["trip1_id"]
+    assert data["user_id"] == t["member"].id
+    assert data["user_name"] == "Trip Member"
+    assert data["status"] == "active"
+    assert data["latitude"] == 15.2993
+    assert data["longitude"] == 74.1240
+    assert data["message"] == "Flat tire on NH66 near Karwar, need assistance!"
+    assert data["created_at"] is not None
+
+
+def test_create_sos_alert_optional_fields(client, test_setup):
+    t = test_setup
+    res = client.post(f"/trips/{t['trip1_id']}/sos", json={}, headers=t["member_header"])
+    assert res.status_code == 201, res.text
+    data = res.json()
+    assert data["status"] == "active"
+    assert data["latitude"] is None
+    assert data["longitude"] is None
+    assert data["message"] is None
+
+
+def test_create_sos_alert_forbidden_for_non_member(client, test_setup):
+    t = test_setup
+    res = client.post(
+        f"/trips/{t['trip1_id']}/sos",
+        json={"message": "Help!"},
+        headers=t["outsider_header"],
+    )
+    assert res.status_code == 403
+    assert "active member" in res.json()["detail"].lower()
+
+
+def test_get_active_sos_alerts(client, test_setup):
+    t = test_setup
+    # Member triggers an alert
+    r1 = client.post(
+        f"/trips/{t['trip1_id']}/sos",
+        json={"message": "Need jump start"},
+        headers=t["member_header"],
+    )
+    assert r1.status_code == 201
+
+    # Host triggers another alert
+    r2 = client.post(
+        f"/trips/{t['trip1_id']}/sos",
+        json={"message": "Engine overheating"},
+        headers=t["host_header"],
+    )
+    assert r2.status_code == 201
+
+    # Other member lists active alerts
+    res = client.get(f"/trips/{t['trip1_id']}/sos/active", headers=t["other_header"])
+    assert res.status_code == 200
+    alerts = res.json()
+    assert len(alerts) == 2
+    assert all(a["status"] == "active" for a in alerts)
+
+
+def test_get_active_sos_alerts_forbidden_for_non_member(client, test_setup):
+    t = test_setup
+    res = client.get(f"/trips/{t['trip1_id']}/sos/active", headers=t["outsider_header"])
+    assert res.status_code == 403
+
+
+def test_cancel_sos_alert_by_creator(client, test_setup):
+    t = test_setup
+    # Member creates alert
+    r1 = client.post(
+        f"/trips/{t['trip1_id']}/sos",
+        json={"message": "Tire issue resolved"},
+        headers=t["member_header"],
+    )
+    sos_id = r1.json()["id"]
+
+    # Member cancels own alert
+    cancel_res = client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/cancel",
+        headers=t["member_header"],
+    )
+    assert cancel_res.status_code == 200
+    assert cancel_res.json()["status"] == "cancelled"
+    assert cancel_res.json()["resolved_at"] is not None
+
+    # Verify active list no longer includes cancelled alert
+    active_res = client.get(f"/trips/{t['trip1_id']}/sos/active", headers=t["member_header"])
+    assert not any(a["id"] == sos_id for a in active_res.json())
+
+
+def test_cancel_sos_alert_by_host(client, test_setup):
+    t = test_setup
+    # Member creates alert
+    r1 = client.post(
+        f"/trips/{t['trip1_id']}/sos",
+        json={"message": "Minor issue"},
+        headers=t["member_header"],
+    )
+    sos_id = r1.json()["id"]
+
+    # Host cancels member's alert
+    cancel_res = client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/cancel",
+        headers=t["host_header"],
+    )
+    assert cancel_res.status_code == 200
+    assert cancel_res.json()["status"] == "cancelled"
+
+
+def test_cancel_sos_alert_forbidden_for_unauthorized_member(client, test_setup):
+    t = test_setup
+    # Member creates alert
+    r1 = client.post(
+        f"/trips/{t['trip1_id']}/sos",
+        json={"message": "Stuck"},
+        headers=t["member_header"],
+    )
+    sos_id = r1.json()["id"]
+
+    # Other member (neither creator nor host) attempts to cancel
+    cancel_res = client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/cancel",
+        headers=t["other_header"],
+    )
+    assert cancel_res.status_code == 403
+    assert "creator or the trip host" in cancel_res.json()["detail"]
+
+
+def test_sos_cross_trip_isolation(client, test_setup):
+    t = test_setup
+    # Alert created in trip 1
+    r1 = client.post(
+        f"/trips/{t['trip1_id']}/sos",
+        json={"message": "Alert in Trip 1"},
+        headers=t["member_header"],
+    )
+    sos_id = r1.json()["id"]
+
+    # Outsider tries to cancel trip 1 alert via trip 2 endpoint
+    res = client.post(
+        f"/trips/{t['trip2_id']}/sos/{sos_id}/cancel",
+        headers=t["outsider_header"],
+    )
+    assert res.status_code == 404
+    assert "not found in this trip" in res.json()["detail"].lower()

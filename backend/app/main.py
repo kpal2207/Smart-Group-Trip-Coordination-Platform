@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import app.models  # Register all SQLAlchemy models.
 from app.config import settings
-from app.routers import auth, expense, telemetry, trip
+from app.routers import auth, expense, telemetry, trip, sos
 
 
 app = FastAPI(
@@ -26,6 +26,7 @@ app.include_router(auth.router)
 app.include_router(trip.router)
 app.include_router(expense.router)
 app.include_router(telemetry.router)
+app.include_router(sos.router)
 
 
 @app.get("/", tags=["Health"])
