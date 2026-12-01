@@ -86,19 +86,49 @@ A collaborative trip management platform built for university group projects. Cr
 
 - Docker and Docker Compose
 
-### Start the Full Application
+### Start the Full Application (Development)
 
 ```bash
 # Copy Docker environment settings (first time)
-cp .env.docker.example .env
-# Generate a value with openssl rand -hex 32 and set SECRET_KEY in .env.
+cp .env.docker.example .env.docker
+# Generate a value with openssl rand -hex 32 and set SECRET_KEY in .env.docker.
 
 docker compose up -d
 ```
 
-Compose starts PostgreSQL, the FastAPI backend, and the Vite frontend. The backend and frontend source directories are mounted for development hot reload.
+Compose starts the FastAPI backend and the Vite frontend using `.env.docker`. The backend and frontend source directories are mounted for development hot reload.
 
-Open the frontend at http://localhost:5173, the API at http://localhost:8000, or API docs at http://localhost:8000/docs. PostgreSQL is available on localhost port 5433 by default; change `DATABASE_PUBLISHED_PORT` in `.env` if needed.
+Open the frontend at http://localhost:5173, the API at http://localhost:8000, or API docs at http://localhost:8000/docs.
+
+### Staging & Production Configurations
+
+- **Staging** (`docker-compose.staging.yml`, `.env.staging`):
+  Runs Uvicorn without `--reload` (`ENVIRONMENT=staging`) and serves the built frontend via `vite preview`.
+  ```bash
+  cp .env.staging.example .env.staging
+  # Set SECRET_KEY and staging database/Supabase credentials in .env.staging
+  docker compose -f docker-compose.staging.yml up -d --build
+  ```
+
+- **Production** (`docker-compose.prod.yml`, `backend/Dockerfile.prod`, `.env.production`):
+  Builds the Vite frontend bundle and serves it as static assets directly from FastAPI/Uvicorn (`ENVIRONMENT=production`, `SERVE_STATIC_FRONTEND=true`, `--workers 2`, no `--reload`).
+  ```bash
+  cp .env.production.example .env.production
+  # Set SECRET_KEY and production database/Supabase credentials in .env.production
+  docker compose -f docker-compose.prod.yml up -d --build
+  ```
+  Health check endpoint: `GET /health` (returns `{"status": "ok", "environment": "..."}`).
+
+### Backup & Restore Verification
+
+Automate PostgreSQL backup (`pg_dump`) and restore verification (`pg_restore`) against a **disposable** PostgreSQL database (never modifying or overwriting the source database):
+
+```bash
+cd backend
+python scripts/verify_backup_restore.py [--trip-id 1] [--admin-db postgres]
+```
+
+Requires `pg_dump` and `pg_restore` on `PATH` and PostgreSQL connection settings in `backend/.env` (or environment variables `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_NAME`). The script dumps the source database, restores into a uniquely named temporary database, verifies row counts across `users`, `trips`, `trip_members`, `sos_alerts`, `expenses`, `expense_splits`, and `settlements` plus the target trip's related rows, and drops the disposable database on completion or failure.
 
 ### Common Docker Commands
 
@@ -174,6 +204,17 @@ All **46 tests** across 3 modules should pass:
 | `GET` | `/notifications` | Yes | Get all notifications for the current user |
 | `POST` | `/notifications/{notification_id}/read` | Yes | Mark a single notification as read |
 | `POST` | `/notifications/read-all` | Yes | Mark all notifications as read |
+
+### Admin Reporting (`/admin/reports`, requires `is_admin=true`)
+
+| Method | URL | Auth | Description |
+|--------|-----|------|-------------|
+| `GET` | `/admin/reports/overview` | Admin | Aggregate overview (trips, group sizes, SOS counts, expense volume) |
+| `GET` | `/admin/reports/active-trips` | Admin | Active trip counts and summaries (no member coordinates) |
+| `GET` | `/admin/reports/group-sizes` | Admin | Group size stats (avg/min/max) and per-trip member counts |
+| `GET` | `/admin/reports/sos` | Admin | Aggregate SOS counts by status (no coordinates) |
+| `GET` | `/admin/reports/expenses` | Admin | Aggregate expense volume by currency, status, and trip |
+| `GET` | `/admin/reports/trips` | Admin | Per-trip aggregate metrics (`?status=active\|ended`) |
 
 Full interactive API documentation available at http://localhost:8000/docs when the backend is running.
 

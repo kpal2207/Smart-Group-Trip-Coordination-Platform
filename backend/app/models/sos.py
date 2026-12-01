@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import enum
 from sqlalchemy import (
     Column, Integer, Text, Float,
-    ForeignKey, Enum as SAEnum
+    ForeignKey, Enum as SAEnum, Index
 )
 from sqlalchemy.orm import relationship
 
@@ -43,6 +43,11 @@ class SOSAlert(Base):
         nullable=False,
     )
     resolved_at = Column(UTCDateTime(timezone_aware=False), nullable=True)
+
+    __table_args__ = (
+        Index("ix_sos_alerts_trip_id_status", "trip_id", "status"),
+        Index("ix_sos_alerts_created_at", "created_at"),
+    )
 
     trip = relationship("Trip", foreign_keys=[trip_id])
     user = relationship("User", foreign_keys=[user_id])

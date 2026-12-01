@@ -1,11 +1,44 @@
 """FastAPI entry point for the Trip Management System."""
 
-from fastapi import FastAPI
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 import app.models  # Register all SQLAlchemy models.
 from app.config import settings
-from app.routers import auth, expense, telemetry, trip, sos
+from app.routers import admin, auth, expense, sos, telemetry, trip
+
+
+def configure_static_frontend(target_app: FastAPI, dist_path: Path) -> None:
+    """Serve built frontend static assets and SPA fallback from FastAPI."""
+    dist_resolved = dist_path.resolve()
+    index_file = dist_resolved / "index.html"
+    if not index_file.is_file():
+        return
+
+    assets_dir = dist_resolved / "assets"
+    if assets_dir.is_dir():
+        target_app.mount(
+            "/assets",
+            StaticFiles(directory=str(assets_dir)),
+            name="frontend-assets",
+        )
+
+    @target_app.get("/", include_in_schema=False)
+    def serve_frontend_root():
+        return FileResponse(index_file)
+
+    @target_app.get("/{full_path:path}", include_in_schema=False)
+    def serve_frontend_spa(full_path: str):
+        candidate = (dist_resolved / full_path).resolve()
+        if not candidate.is_relative_to(dist_resolved):
+            raise HTTPException(status_code=404, detail="Not found")
+        if candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(index_file)
 
 
 app = FastAPI(
@@ -16,7 +49,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.FRONTEND_URL],
+    allow_origins=settings.get_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -27,12 +60,29 @@ app.include_router(trip.router)
 app.include_router(expense.router)
 app.include_router(telemetry.router)
 app.include_router(sos.router)
+app.include_router(admin.router)
 
 
-@app.get("/", tags=["Health"])
-def root():
-    """Health-check / info endpoint."""
+@app.get("/health", tags=["Health"])
+def health():
+    """Environment-aware health-check endpoint."""
     return {
-        "message": "Trip Management System API",
-        "docs": "/docs",
+        "status": "ok",
+        "environment": settings.ENVIRONMENT,
     }
+
+
+_static_dist_path = (
+    settings.get_frontend_dist_path() if settings.SERVE_STATIC_FRONTEND else None
+)
+if _static_dist_path is not None and (_static_dist_path / "index.html").is_file():
+    configure_static_frontend(app, _static_dist_path)
+else:
+
+    @app.get("/", tags=["Health"])
+    def root():
+        """Health-check / info endpoint."""
+        return {
+            "message": "Trip Management System API",
+            "docs": "/docs",
+        }
