@@ -6,11 +6,11 @@ from math import asin, cos, radians, sin, sqrt
 import httpx
 from pydantic import ValidationError
 
+from app.config import settings
 from app.schemas.routing import RoutePoint
 from app.schemas.smart_stops import SmartStop, SmartStopsResponse
 
 
-OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 OVERPASS_TIMEOUT_SECONDS = 8.0
 SEARCH_RADIUS_M = 5000
 MAX_RESULTS_PER_CATEGORY = 8
@@ -86,7 +86,7 @@ async def find_smart_stops(origin: RoutePoint) -> SmartStopsResponse:
             },
         ) as client:
             response = await asyncio.wait_for(
-                client.post(OVERPASS_URL, data={"data": query}),
+                client.post(str(settings.OVERPASS_API_URL), data={"data": query}),
                 timeout=OVERPASS_TIMEOUT_SECONDS,
             )
         response.raise_for_status()

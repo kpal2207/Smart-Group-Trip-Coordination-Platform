@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from pydantic import AnyHttpUrl
 
 from app.services import smart_stops
 from tests.test_trip import _create_trip
@@ -19,7 +20,7 @@ def trip_url(client, auth_header):
 
 
 def mock_overpass(monkeypatch, payload, status=200):
-    response = httpx.Response(status, json=payload, request=httpx.Request("POST", smart_stops.OVERPASS_URL))
+    response = httpx.Response(status, json=payload, request=httpx.Request("POST", str(smart_stops.settings.OVERPASS_API_URL)))
     upstream = AsyncMock(return_value=response)
     monkeypatch.setattr(httpx.AsyncClient, "post", upstream)
     return upstream
@@ -99,3 +100,15 @@ def test_smart_stops_rejects_outsiders_and_invalid_coordinates(
     assert client.post(url, json=ORIGIN, headers=auth_header_second).status_code == 404
     assert client.post(url, json={**ORIGIN, "latitude": 91}, headers=auth_header).status_code == 422
     upstream.assert_not_awaited()
+
+
+def test_smart_stops_uses_configured_endpoint(client, auth_header, trip_url, monkeypatch):
+    endpoint = "https://overpass.example/api/interpreter"
+    monkeypatch.setattr(smart_stops.settings, "OVERPASS_API_URL", AnyHttpUrl(endpoint))
+    upstream = mock_overpass(monkeypatch, {"elements": []})
+
+    response = client.post(f"{trip_url}/smart-stops", json=ORIGIN, headers=auth_header)
+
+    assert response.status_code == 200
+    assert response.json()["source"] == "overpass"
+    assert upstream.call_args.args[0] == endpoint
