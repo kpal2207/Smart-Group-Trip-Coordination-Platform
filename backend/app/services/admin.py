@@ -5,7 +5,9 @@ member/SOS/telemetry latitude and longitude coordinates.
 """
 
 from collections import defaultdict
-from sqlalchemy import case, func
+from datetime import date, datetime, timezone
+
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session
 
 from app.models.expense import Expense
@@ -29,21 +31,49 @@ from app.schemas.admin import (
     TripReportItem,
     TripSOSCountItem,
 )
+from app.trip_lifecycle import trip_end_reason
 
 
 def _round_amount(value) -> float:
     return round(float(value or 0.0), 2)
 
 
-def _get_trip_status_counts(db: Session) -> tuple[int, int, int]:
+def _today_utc() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def _effective_active_condition(today: date):
+    return and_(
+        Trip.trip_status == TripStatus.active.value,
+        or_(Trip.end_date.is_(None), Trip.end_date >= today),
+    )
+
+
+def _effective_ended_condition(today: date):
+    return or_(
+        Trip.trip_status == TripStatus.ended.value,
+        Trip.end_date < today,
+    )
+
+
+def _effective_trip_status(trip_status: str, end_date: date | None, today: date) -> str:
+    return (
+        TripStatus.ended.value
+        if trip_end_reason(trip_status, end_date, today=today) is not None
+        else TripStatus.active.value
+    )
+
+
+def _get_trip_status_counts(db: Session, today: date) -> tuple[int, int, int]:
+    active_cond = _effective_active_condition(today)
     row = db.query(
         func.count(Trip.id).label("total"),
         func.coalesce(
-            func.sum(case((Trip.trip_status == TripStatus.active.value, 1), else_=0)),
+            func.sum(case((active_cond, 1), else_=0)),
             0,
         ).label("active"),
         func.coalesce(
-            func.sum(case((Trip.trip_status == TripStatus.ended.value, 1), else_=0)),
+            func.sum(case((_effective_ended_condition(today), 1), else_=0)),
             0,
         ).label("ended"),
     ).one()
@@ -150,8 +180,9 @@ def _get_expense_summary(db: Session) -> ExpenseVolumeSummary:
 
 
 def get_overview_report(db: Session) -> AdminOverviewReportResponse:
+    today = _today_utc()
     total_users = int(db.query(func.count(User.id)).scalar() or 0)
-    active_trips, ended_trips, total_trips = _get_trip_status_counts(db)
+    active_trips, ended_trips, total_trips = _get_trip_status_counts(db, today=today)
 
     return AdminOverviewReportResponse(
         total_users_count=total_users,
@@ -165,7 +196,8 @@ def get_overview_report(db: Session) -> AdminOverviewReportResponse:
 
 
 def get_active_trips_report(db: Session, limit: int = 100, offset: int = 0) -> ActiveTripsReportResponse:
-    active_trips, ended_trips, total_trips = _get_trip_status_counts(db)
+    today = _today_utc()
+    active_trips, ended_trips, total_trips = _get_trip_status_counts(db, today=today)
 
     rows = (
         db.query(
@@ -178,7 +210,7 @@ def get_active_trips_report(db: Session, limit: int = 100, offset: int = 0) -> A
             func.count(TripMember.id).label("member_count"),
         )
         .outerjoin(TripMember, TripMember.trip_id == Trip.id)
-        .filter(Trip.trip_status == TripStatus.active.value)
+        .filter(_effective_active_condition(today))
         .group_by(Trip.id)
         .order_by(Trip.id.asc())
         .limit(limit)
@@ -197,7 +229,7 @@ def get_active_trips_report(db: Session, limit: int = 100, offset: int = 0) -> A
                 destination=row.destination,
                 start_date=row.start_date,
                 end_date=row.end_date,
-                trip_status=row.trip_status,
+                trip_status=_effective_trip_status(row.trip_status, row.end_date, today),
                 member_count=int(row.member_count),
             )
             for row in rows
@@ -206,6 +238,7 @@ def get_active_trips_report(db: Session, limit: int = 100, offset: int = 0) -> A
 
 
 def get_group_sizes_report(db: Session, limit: int = 100, offset: int = 0) -> GroupSizeReportResponse:
+    today = _today_utc()
     summary = _get_group_size_summary(db)
 
     rows = (
@@ -213,6 +246,7 @@ def get_group_sizes_report(db: Session, limit: int = 100, offset: int = 0) -> Gr
             Trip.id,
             Trip.title,
             Trip.trip_status,
+            Trip.end_date,
             func.count(TripMember.id).label("member_count"),
             func.coalesce(
                 func.sum(case((TripMember.rsvp_status == RSVPStatus.going, 1), else_=0)),
@@ -233,7 +267,7 @@ def get_group_sizes_report(db: Session, limit: int = 100, offset: int = 0) -> Gr
             TripGroupSizeItem(
                 trip_id=row.id,
                 title=row.title,
-                trip_status=row.trip_status,
+                trip_status=_effective_trip_status(row.trip_status, row.end_date, today),
                 member_count=int(row.member_count),
                 going_count=int(row.going_count),
             )
@@ -243,6 +277,7 @@ def get_group_sizes_report(db: Session, limit: int = 100, offset: int = 0) -> Gr
 
 
 def get_sos_report(db: Session, limit: int = 100, offset: int = 0) -> SOSReportResponse:
+    today = _today_utc()
     summary = _get_sos_summary(db)
 
     rows = (
@@ -250,6 +285,7 @@ def get_sos_report(db: Session, limit: int = 100, offset: int = 0) -> SOSReportR
             Trip.id,
             Trip.title,
             Trip.trip_status,
+            Trip.end_date,
             func.count(SOSAlert.id).label("total"),
             func.coalesce(
                 func.sum(case((SOSAlert.status == SOSStatus.active, 1), else_=0)),
@@ -278,7 +314,7 @@ def get_sos_report(db: Session, limit: int = 100, offset: int = 0) -> SOSReportR
             TripSOSCountItem(
                 trip_id=row.id,
                 title=row.title,
-                trip_status=row.trip_status,
+                trip_status=_effective_trip_status(row.trip_status, row.end_date, today),
                 total=int(row.total),
                 active=int(row.active),
                 resolved=int(row.resolved),
@@ -290,6 +326,7 @@ def get_sos_report(db: Session, limit: int = 100, offset: int = 0) -> SOSReportR
 
 
 def get_expenses_report(db: Session, limit: int = 100, offset: int = 0) -> ExpenseVolumeReportResponse:
+    today = _today_utc()
     summary = _get_expense_summary(db)
 
     trip_rows = (
@@ -297,6 +334,7 @@ def get_expenses_report(db: Session, limit: int = 100, offset: int = 0) -> Expen
             Trip.id,
             Trip.title,
             Trip.trip_status,
+            Trip.end_date,
         )
         .order_by(Trip.id.asc())
         .limit(limit)
@@ -338,7 +376,7 @@ def get_expenses_report(db: Session, limit: int = 100, offset: int = 0) -> Expen
             TripExpenseVolumeItem(
                 trip_id=row.id,
                 title=row.title,
-                trip_status=row.trip_status,
+                trip_status=_effective_trip_status(row.trip_status, row.end_date, today),
                 expense_count=count_by_trip[row.id],
                 by_currency=currency_by_trip[row.id],
             )
@@ -354,6 +392,7 @@ def get_trip_reports(
     offset: int = 0,
 ) -> list[TripReportItem]:
     """Return aggregated per-trip metrics using bounded SQL queries."""
+    today = _today_utc()
     member_subq = (
         db.query(
             TripMember.trip_id.label("trip_id"),
@@ -397,8 +436,10 @@ def get_trip_reports(
         .outerjoin(sos_subq, sos_subq.c.trip_id == Trip.id)
     )
 
-    if status_filter is not None:
-        query = query.filter(Trip.trip_status == status_filter)
+    if status_filter == TripStatus.active.value:
+        query = query.filter(_effective_active_condition(today))
+    elif status_filter == TripStatus.ended.value:
+        query = query.filter(_effective_ended_condition(today))
 
     trip_rows = query.order_by(Trip.id.asc()).limit(limit).offset(offset).all()
     trip_ids = [row.id for row in trip_rows]
@@ -435,7 +476,7 @@ def get_trip_reports(
             trip_id=row.id,
             title=row.title,
             destination=row.destination,
-            trip_status=row.trip_status,
+            trip_status=_effective_trip_status(row.trip_status, row.end_date, today),
             start_date=row.start_date,
             end_date=row.end_date,
             member_count=int(row.member_count),

@@ -1,5 +1,5 @@
 # Start the production stack with:
-#   docker compose -f docker-compose.prod.yml up -d --build
+#   docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
 # Serves both the FastAPI API and the built frontend static assets via Uvicorn.
 
 services:

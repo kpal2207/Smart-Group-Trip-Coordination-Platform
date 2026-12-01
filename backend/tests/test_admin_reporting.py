@@ -1,6 +1,6 @@
 """Tests for admin reporting backend, authorization, query timing, and coordinate privacy."""
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import time
 
@@ -11,7 +11,7 @@ from app.models.expense import Expense, ExpenseStatus
 from app.models.sos import SOSAlert, SOSStatus
 from app.models.trip import MemberRole, RSVPStatus, Trip, TripMember, TripStatus
 from app.models.user import User
-from app.services.auth import hash_password
+from app.services.auth import create_access_token, hash_password
 
 
 ADMIN_ENDPOINTS = [
@@ -89,12 +89,14 @@ def seeded_reporting_data(db, test_user, second_user, admin_user):
     db.commit()
     db.refresh(third_user)
 
+    today = datetime.now(timezone.utc).date()
+
     # Trip 1: active, 3 members, 2 SOS (1 active, 1 resolved), 2 expenses (USD 150.00)
     trip1 = Trip(
         title="Mountain Expedition",
         destination="Manali",
-        start_date=date(2026, 5, 1),
-        end_date=date(2026, 5, 7),
+        start_date=today + timedelta(days=1),
+        end_date=today + timedelta(days=7),
         host_id=test_user.id,
         trip_code="MNT12345",
         trip_status=TripStatus.active.value,
@@ -106,8 +108,8 @@ def seeded_reporting_data(db, test_user, second_user, admin_user):
     trip2 = Trip(
         title="Coastal Drive",
         destination="Goa",
-        start_date=date(2026, 6, 10),
-        end_date=date(2026, 6, 14),
+        start_date=today + timedelta(days=10),
+        end_date=today + timedelta(days=14),
         host_id=second_user.id,
         trip_code="CST12345",
         trip_status=TripStatus.active.value,
@@ -116,8 +118,8 @@ def seeded_reporting_data(db, test_user, second_user, admin_user):
     trip3 = Trip(
         title="City Tour",
         destination="Jaipur",
-        start_date=date(2026, 3, 1),
-        end_date=date(2026, 3, 3),
+        start_date=today - timedelta(days=10),
+        end_date=today - timedelta(days=7),
         host_id=test_user.id,
         trip_code="CTY12345",
         trip_status=TripStatus.ended.value,
@@ -351,3 +353,84 @@ def test_admin_reporting_query_count_and_timing(
     assert elapsed < 1.0
     # Auth lookup (x2) + bounded aggregate queries (<= 10 total across both calls)
     assert query_count <= 12
+
+
+def test_user_metadata_email_cannot_grant_admin_access(client, admin_user, test_user):
+    # Case 1: UUID sub + mutable user_metadata.email pointing to admin account, no top-level email
+    spoofed_token = create_access_token(
+        data={
+            "sub": "11111111-2222-3333-4444-555555555555",
+            "user_metadata": {"email": admin_user.email},
+        }
+    )
+    for endpoint in ADMIN_ENDPOINTS:
+        resp = client.get(endpoint, headers={"Authorization": f"Bearer {spoofed_token}"})
+        assert resp.status_code == 403
+
+    # Case 2: Non-admin top-level email + mutable user_metadata.email pointing to admin account
+    mismatched_token = create_access_token(
+        data={
+            "sub": "11111111-2222-3333-4444-555555555555",
+            "email": test_user.email,
+            "user_metadata": {"email": admin_user.email},
+        }
+    )
+    resp = client.get(
+        "/admin/reports/overview",
+        headers={"Authorization": f"Bearer {mismatched_token}"},
+    )
+    assert resp.status_code == 403
+
+    # Case 3: Legitimate Supabase-style admin token with verified top-level email succeeds
+    legit_admin_token = create_access_token(
+        data={
+            "sub": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "email": admin_user.email,
+        }
+    )
+    ok_resp = client.get(
+        "/admin/reports/overview",
+        headers={"Authorization": f"Bearer {legit_admin_token}"},
+    )
+    assert ok_resp.status_code == 200
+
+
+def test_admin_reports_respect_scheduled_end_date_lifecycle_rule(
+    client, db, admin_auth_header, seeded_reporting_data
+):
+    today = datetime.now(timezone.utc).date()
+    host = db.query(User).filter(User.email == "test@example.com").first()
+
+    # Stored trip_status is still 'active', but end_date is in the past
+    past_due_trip = Trip(
+        title="Overdue Active Status Trip",
+        destination="Udaipur",
+        start_date=today - timedelta(days=5),
+        end_date=today - timedelta(days=1),
+        host_id=host.id,
+        trip_code="DUE12345",
+        trip_status=TripStatus.active.value,
+    )
+    db.add(past_due_trip)
+    db.commit()
+    db.refresh(past_due_trip)
+
+    overview = client.get("/admin/reports/overview", headers=admin_auth_header).json()
+    assert overview["active_trips_count"] == 2
+    assert overview["ended_trips_count"] == 2
+    assert overview["total_trips_count"] == 4
+
+    active_report = client.get("/admin/reports/active-trips", headers=admin_auth_header).json()
+    active_ids = {t["trip_id"] for t in active_report["trips"]}
+    assert past_due_trip.id not in active_ids
+    assert active_report["active_trips_count"] == 2
+    assert active_report["ended_trips_count"] == 2
+
+    active_filtered = client.get("/admin/reports/trips?status=active", headers=admin_auth_header).json()
+    assert all(t["trip_id"] != past_due_trip.id for t in active_filtered)
+
+    ended_filtered = client.get("/admin/reports/trips?status=ended", headers=admin_auth_header).json()
+    ended_by_id = {t["trip_id"]: t for t in ended_filtered}
+    assert past_due_trip.id in ended_by_id
+    assert ended_by_id[past_due_trip.id]["trip_status"] == "ended"
+

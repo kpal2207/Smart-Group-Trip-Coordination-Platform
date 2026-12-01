@@ -1,16 +1,22 @@
 """Automate PostgreSQL backup and restore verification using a disposable database.
 
 Usage:
-    python scripts/verify_backup_restore.py [--trip-id 1] [--admin-db postgres]
+    python scripts/verify_backup_restore.py [--trip-id 1]
 
-Reads source connection settings from environment variables (or backend/.env):
-    DATABASE_USER, DATABASE_PASSWORD, DATABASE_HOST, DATABASE_PORT, DATABASE_NAME
+Configuration:
+  - Source PostgreSQL settings are read from backend/.env (or DATABASE_* env vars)
+    and used strictly read-only to export a consistent snapshot and run pg_dump.
+  - Restore-target PostgreSQL settings are read strictly from
+    backend/.env.backup-restore (copied from backend/.env.backup-restore.example).
+    Target credentials are never defaulted from source credentials.
 
 Safety guarantees:
   - Never modifies or overwrites the source database.
-  - Restores into a uniquely named disposable PostgreSQL database.
-  - Verifies overall table row counts and a specific trip's restored rows.
-  - Always drops the disposable database and removes temporary dump files.
+  - Uses pg_export_snapshot() + pg_dump --snapshot so expected row counts and
+    the dump reflect the exact same MVCC snapshot.
+  - Restores only into a uniquely named disposable database on the separate
+    restore-target server, verifies row counts and a restored trip, and always
+    drops the disposable database on completion or failure.
 """
 
 from __future__ import annotations
@@ -26,7 +32,7 @@ import sys
 import tempfile
 import uuid
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 import psycopg2
 from psycopg2 import sql
 
@@ -41,91 +47,266 @@ RELEVANT_TABLES = (
     "settlements",
 )
 
+PROTECTED_DB_NAMES = frozenset({"postgres", "template0", "template1"})
+
+# Explicit, narrow mapping of Supabase-managed extensions (and their dedicated
+# schemas) that do not exist on vanilla PostgreSQL targets. Application schemas
+# such as `public` are never excluded.
+SUPABASE_MANAGED_EXTENSIONS: dict[str, str] = {
+    "supabase_vault": "vault",
+}
+
 
 @dataclass(frozen=True)
-class PgConfig:
+class SourcePgConfig:
     host: str
     port: int
     user: str
     password: str
     database: str
+
+
+@dataclass(frozen=True)
+class TargetPgConfig:
+    host: str
+    port: int
+    user: str
+    password: str
     admin_database: str = "postgres"
+    db_prefix: str = "tripmanager_restore_verify"
 
 
-def load_pg_config(admin_db: str = "postgres") -> PgConfig:
-    """Load PostgreSQL connection configuration from environment / backend/.env."""
-    backend_env = Path(__file__).resolve().parent.parent / ".env"
-    if backend_env.is_file():
-        load_dotenv(backend_env, override=False)
+def _default_backend_dir() -> Path:
+    return Path(__file__).resolve().parent.parent
 
-    dialect = os.getenv("DATABASE_DIALECT", "postgresql")
+
+def load_source_config(env_file: Path | None = None) -> SourcePgConfig:
+    """Load source PostgreSQL connection settings from backend/.env or environment."""
+    target_file = env_file or (_default_backend_dir() / ".env")
+    file_values = dotenv_values(target_file) if target_file.is_file() else {}
+
+    def _get(key: str, default: str = "") -> str:
+        val = os.getenv(key)
+        if val is not None and val != "":
+            return val
+        file_val = file_values.get(key)
+        return file_val if file_val is not None else default
+
+    dialect = _get("DATABASE_DIALECT", "postgresql")
     if not dialect.startswith("postgresql"):
         raise RuntimeError(
             f"Backup/restore verification requires PostgreSQL, got DATABASE_DIALECT={dialect!r}"
         )
 
-    host = os.getenv("DATABASE_HOST", "").strip()
-    user = os.getenv("DATABASE_USER", "").strip()
-    password = os.getenv("DATABASE_PASSWORD", "")
-    database = os.getenv("DATABASE_NAME", "postgres").strip() or "postgres"
-    port_raw = os.getenv("DATABASE_PORT", "5432").strip()
+    host = _get("DATABASE_HOST").strip()
+    user = _get("DATABASE_USER").strip()
+    password = _get("DATABASE_PASSWORD")
+    database = _get("DATABASE_NAME", "postgres").strip() or "postgres"
+    port_raw = _get("DATABASE_PORT", "5432").strip()
 
     if not host or not user:
         raise RuntimeError(
-            "DATABASE_HOST and DATABASE_USER must be set for PostgreSQL backup verification."
+            "Source DATABASE_HOST and DATABASE_USER must be set in backend/.env or environment."
         )
 
     try:
         port = int(port_raw)
     except ValueError as exc:
-        raise RuntimeError(f"Invalid DATABASE_PORT: {port_raw!r}") from exc
+        raise RuntimeError(f"Invalid source DATABASE_PORT: {port_raw!r}") from exc
 
-    return PgConfig(
+    return SourcePgConfig(
         host=host,
         port=port,
         user=user,
         password=password,
         database=database,
-        admin_database=admin_db,
     )
 
 
-def make_disposable_db_name(source_db: str) -> str:
-    """Generate a unique disposable database name that cannot collide with source_db."""
+def load_target_config(target_env_file: Path | None = None) -> TargetPgConfig:
+    """Load restore-target PostgreSQL settings strictly from backend/.env.backup-restore."""
+    cfg_path = target_env_file or (_default_backend_dir() / ".env.backup-restore")
+    if not cfg_path.is_file():
+        raise RuntimeError(
+            f"Restore-target config file not found: {cfg_path}. "
+            "Copy backend/.env.backup-restore.example to backend/.env.backup-restore "
+            "and configure a disposable local PostgreSQL target."
+        )
+
+    values = dotenv_values(cfg_path)
+    host = (values.get("BACKUP_TARGET_HOST") or "").strip()
+    user = (values.get("BACKUP_TARGET_USER") or "").strip()
+    password = values.get("BACKUP_TARGET_PASSWORD") or ""
+    admin_db = (values.get("BACKUP_TARGET_ADMIN_DB") or "postgres").strip() or "postgres"
+    db_prefix = (
+        values.get("BACKUP_TARGET_DB_PREFIX") or "tripmanager_restore_verify"
+    ).strip() or "tripmanager_restore_verify"
+    port_raw = (values.get("BACKUP_TARGET_PORT") or "5432").strip()
+
+    if not host or not user:
+        raise RuntimeError(
+            "BACKUP_TARGET_HOST and BACKUP_TARGET_USER must be set in backend/.env.backup-restore."
+        )
+
+    if not db_prefix.replace("_", "").isalnum():
+        raise RuntimeError(f"Invalid BACKUP_TARGET_DB_PREFIX: {db_prefix!r}")
+
+    try:
+        port = int(port_raw)
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid BACKUP_TARGET_PORT: {port_raw!r}") from exc
+
+    return TargetPgConfig(
+        host=host,
+        port=port,
+        user=user,
+        password=password,
+        admin_database=admin_db,
+        db_prefix=db_prefix,
+    )
+
+
+def make_disposable_db_name(
+    db_prefix: str,
+    protected_names: set[str] | frozenset[str] = PROTECTED_DB_NAMES,
+) -> str:
+    """Generate a unique disposable database name that cannot collide with protected DBs."""
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
     suffix = uuid.uuid4().hex[:8]
-    candidate = f"tripmanager_restore_verify_{stamp}_{suffix}"
-    if candidate == source_db:
-        raise RuntimeError("Disposable database name must differ from source database.")
+    candidate = f"{db_prefix}_{stamp}_{suffix}"
+    if candidate in protected_names:
+        raise RuntimeError("Disposable database name collided with a protected database name.")
     return candidate
+
+
+def validate_target_safety(
+    source_cfg: SourcePgConfig,
+    target_cfg: TargetPgConfig,
+    disposable_db: str,
+) -> None:
+    """Ensure destructive target operations cannot target protected or source databases."""
+    if disposable_db in PROTECTED_DB_NAMES or disposable_db == target_cfg.admin_database:
+        raise RuntimeError(f"Refusing to operate on protected database {disposable_db!r}.")
+    if not disposable_db.startswith(f"{target_cfg.db_prefix}_"):
+        raise RuntimeError(
+            f"Refusing destructive operation on non-disposable database {disposable_db!r}."
+        )
+    if (
+        target_cfg.host == source_cfg.host
+        and target_cfg.port == source_cfg.port
+        and disposable_db == source_cfg.database
+    ):
+        raise RuntimeError("Disposable target database must not match the source database.")
 
 
 def _pg_env(password: str) -> dict[str, str]:
     env = os.environ.copy()
     if password:
         env["PGPASSWORD"] = password
+    else:
+        env.pop("PGPASSWORD", None)
     return env
 
 
-def _connect(cfg: PgConfig, dbname: str, autocommit: bool = False):
+def _connect(host: str, port: int, user: str, password: str, dbname: str, autocommit: bool = False):
     conn = psycopg2.connect(
-        host=cfg.host,
-        port=cfg.port,
-        user=cfg.user,
-        password=cfg.password,
+        host=host,
+        port=port,
+        user=user,
+        password=password,
         dbname=dbname,
     )
     conn.autocommit = autocommit
     return conn
 
 
-def _run_checked(cmd: list[str], env: dict[str, str]) -> None:
+def _run_checked(cmd: list[str], env: dict[str, str]) -> str:
     result = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         stderr = (result.stderr or "").strip()
         stdout = (result.stdout or "").strip()
         detail = stderr or stdout or f"exit code {result.returncode}"
-        raise RuntimeError(f"Command failed ({' '.join(cmd)}): {detail}")
+        raise RuntimeError(f"Command failed ({cmd[0]}): {detail}")
+    return result.stdout
+
+
+def fetch_available_extensions(conn) -> set[str]:
+    """Return the set of extension names available on the target PostgreSQL server."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT name FROM pg_available_extensions")
+        return {str(row[0]) for row in cur.fetchall()}
+
+
+def _is_excluded_supabase_toc_line(
+    line: str,
+    excluded_extensions: dict[str, str],
+) -> bool:
+    """Return True only if a pg_restore --list TOC line belongs to an excluded
+    Supabase-managed extension or its dedicated schema."""
+    stripped = line.strip()
+    if not stripped or stripped.startswith(";") or ";" not in stripped:
+        return False
+
+    _, rest = stripped.split(";", 1)
+    tokens = rest.strip().split()
+    if len(tokens) < 5:
+        return False
+
+    # tokens[0] = class_oid, tokens[1] = obj_oid
+    obj = tokens[2:]
+    ext_names = set(excluded_extensions.keys())
+    ext_schemas = {schema for schema in excluded_extensions.values() if schema}
+
+    # EXTENSION - <ext_name>
+    if len(obj) >= 3 and obj[0] == "EXTENSION" and obj[1] == "-" and obj[2] in ext_names:
+        return True
+    # COMMENT - EXTENSION <ext_name>
+    if len(obj) >= 4 and obj[0] == "COMMENT" and obj[1] == "-" and obj[2] == "EXTENSION" and obj[3] in ext_names:
+        return True
+    # SCHEMA - <schema>
+    if len(obj) >= 3 and obj[0] == "SCHEMA" and obj[1] == "-" and obj[2] in ext_schemas:
+        return True
+    # ACL/COMMENT - SCHEMA <schema>
+    if len(obj) >= 4 and obj[0] in {"ACL", "COMMENT"} and obj[1] == "-" and obj[2] == "SCHEMA" and obj[3] in ext_schemas:
+        return True
+    # Two-word object types: TABLE DATA <schema> ..., DEFAULT ACL <schema> ..., etc.
+    if (
+        len(obj) >= 3
+        and obj[0] in {"TABLE", "DEFAULT", "FK", "MATERIALIZED", "FOREIGN", "EVENT", "SECURITY"}
+        and obj[2] in ext_schemas
+    ):
+        return True
+    # Single-word object types: <TYPE> <schema> <name> ...
+    if len(obj) >= 2 and obj[1] in ext_schemas:
+        return True
+
+    return False
+
+
+def filter_toc_for_target(
+    toc_text: str,
+    available_extensions: set[str],
+) -> tuple[str, list[str]]:
+    """Filter out only Supabase-managed extensions (and their dedicated schemas)
+    that are unavailable on the restore target. Returns (filtered_toc, excluded_lines)."""
+    unavailable_supabase = {
+        ext: schema
+        for ext, schema in SUPABASE_MANAGED_EXTENSIONS.items()
+        if ext not in available_extensions
+    }
+    if not unavailable_supabase:
+        return toc_text, []
+
+    kept_lines: list[str] = []
+    excluded_lines: list[str] = []
+    for line in toc_text.splitlines():
+        if _is_excluded_supabase_toc_line(line, unavailable_supabase):
+            excluded_lines.append(line.strip())
+            kept_lines.append(f"; EXCLUDED (unavailable Supabase extension): {line}")
+        else:
+            kept_lines.append(line)
+
+    return "\n".join(kept_lines) + "\n", excluded_lines
 
 
 def fetch_table_counts(conn) -> dict[str, int]:
@@ -171,10 +352,31 @@ def fetch_trip_snapshot(conn, trip_id: int | None = None) -> dict[str, object]:
     }
 
 
-def create_disposable_db(cfg: PgConfig, disposable_db: str) -> None:
-    if disposable_db == cfg.database:
-        raise RuntimeError("Refusing to create disposable DB with same name as source DB.")
-    conn = _connect(cfg, cfg.admin_database, autocommit=True)
+def export_source_snapshot(conn) -> str:
+    """Start a REPEATABLE READ READ ONLY transaction and export its MVCC snapshot ID."""
+    with conn.cursor() as cur:
+        cur.execute("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        cur.execute("SELECT pg_export_snapshot()")
+        row = cur.fetchone()
+        if not row or not row[0]:
+            raise RuntimeError("Failed to export PostgreSQL snapshot from source database.")
+        return str(row[0])
+
+
+def create_disposable_db(
+    source_cfg: SourcePgConfig,
+    target_cfg: TargetPgConfig,
+    disposable_db: str,
+) -> None:
+    validate_target_safety(source_cfg, target_cfg, disposable_db)
+    conn = _connect(
+        target_cfg.host,
+        target_cfg.port,
+        target_cfg.user,
+        target_cfg.password,
+        target_cfg.admin_database,
+        autocommit=True,
+    )
     try:
         with conn.cursor() as cur:
             cur.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(disposable_db)))
@@ -182,10 +384,20 @@ def create_disposable_db(cfg: PgConfig, disposable_db: str) -> None:
         conn.close()
 
 
-def drop_disposable_db(cfg: PgConfig, disposable_db: str) -> None:
-    if disposable_db == cfg.database:
-        raise RuntimeError("Refusing to drop source database.")
-    conn = _connect(cfg, cfg.admin_database, autocommit=True)
+def drop_disposable_db(
+    source_cfg: SourcePgConfig,
+    target_cfg: TargetPgConfig,
+    disposable_db: str,
+) -> None:
+    validate_target_safety(source_cfg, target_cfg, disposable_db)
+    conn = _connect(
+        target_cfg.host,
+        target_cfg.port,
+        target_cfg.user,
+        target_cfg.password,
+        target_cfg.admin_database,
+        autocommit=True,
+    )
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -203,70 +415,117 @@ def drop_disposable_db(cfg: PgConfig, disposable_db: str) -> None:
         conn.close()
 
 
-def verify_backup_and_restore(cfg: PgConfig, trip_id: int | None = None) -> dict[str, object]:
-    """Run pg_dump on source DB, restore into a disposable DB, verify counts, and clean up."""
+def verify_backup_and_restore(
+    source_cfg: SourcePgConfig,
+    target_cfg: TargetPgConfig,
+    trip_id: int | None = None,
+) -> dict[str, object]:
+    """Dump source DB with an exported snapshot, restore into disposable target DB, and verify."""
     for binary in ("pg_dump", "pg_restore"):
         if shutil.which(binary) is None:
             raise RuntimeError(
                 f"Required PostgreSQL client tool '{binary}' was not found on PATH."
             )
 
-    disposable_db = make_disposable_db_name(cfg.database)
-    env = _pg_env(cfg.password)
+    protected = PROTECTED_DB_NAMES | {source_cfg.database, target_cfg.admin_database}
+    disposable_db = make_disposable_db_name(target_cfg.db_prefix, protected_names=protected)
+    validate_target_safety(source_cfg, target_cfg, disposable_db)
 
-    # 1. Inspect source database (read-only)
-    src_conn = _connect(cfg, cfg.database)
-    try:
-        source_counts = fetch_table_counts(src_conn)
-        source_trip = fetch_trip_snapshot(src_conn, trip_id=trip_id)
-    finally:
-        src_conn.close()
+    source_env = _pg_env(source_cfg.password)
+    target_env = _pg_env(target_cfg.password)
 
-    verified_trip_id = int(source_trip["trip_id"])
     created_db = False
     primary_error: Exception | None = None
 
     try:
         with tempfile.TemporaryDirectory(prefix="tripmanager_backup_") as tmpdir:
-            dump_path = Path(tmpdir) / f"{cfg.database}.dump"
+            dump_path = Path(tmpdir) / f"{source_cfg.database}.dump"
 
-            # 2. Dump source database
-            _run_checked(
-                [
-                    "pg_dump",
-                    "--host", cfg.host,
-                    "--port", str(cfg.port),
-                    "--username", cfg.user,
-                    "--format=custom",
-                    "--no-owner",
-                    "--no-privileges",
-                    "--file", str(dump_path),
-                    cfg.database,
-                ],
-                env=env,
+            # 1. Open read-only REPEATABLE READ transaction, export snapshot, read expected counts,
+            #    and keep transaction open until pg_dump completes with --snapshot.
+            src_conn = _connect(
+                source_cfg.host,
+                source_cfg.port,
+                source_cfg.user,
+                source_cfg.password,
+                source_cfg.database,
+                autocommit=False,
             )
+            try:
+                snapshot_id = export_source_snapshot(src_conn)
+                source_counts = fetch_table_counts(src_conn)
+                source_trip = fetch_trip_snapshot(src_conn, trip_id=trip_id)
 
-            # 3. Create disposable target database and restore
-            create_disposable_db(cfg, disposable_db)
+                _run_checked(
+                    [
+                        "pg_dump",
+                        "--host", source_cfg.host,
+                        "--port", str(source_cfg.port),
+                        "--username", source_cfg.user,
+                        "--format=custom",
+                        "--no-owner",
+                        "--no-privileges",
+                        "--snapshot", snapshot_id,
+                        "--file", str(dump_path),
+                        source_cfg.database,
+                    ],
+                    env=source_env,
+                )
+            finally:
+                try:
+                    src_conn.rollback()
+                except Exception:
+                    pass
+                src_conn.close()
+
+            verified_trip_id = int(source_trip["trip_id"])
+
+            # 2. Create disposable database on the separate restore target and inspect available extensions
+            create_disposable_db(source_cfg, target_cfg, disposable_db)
             created_db = True
 
-            _run_checked(
-                [
-                    "pg_restore",
-                    "--host", cfg.host,
-                    "--port", str(cfg.port),
-                    "--username", cfg.user,
-                    "--dbname", disposable_db,
-                    "--exit-on-error",
-                    "--no-owner",
-                    "--no-privileges",
-                    str(dump_path),
-                ],
-                env=env,
+            target_probe_conn = _connect(
+                target_cfg.host,
+                target_cfg.port,
+                target_cfg.user,
+                target_cfg.password,
+                disposable_db,
+                autocommit=True,
             )
+            try:
+                available_extensions = fetch_available_extensions(target_probe_conn)
+            finally:
+                target_probe_conn.close()
 
-            # 4. Verify row counts and restored trip in disposable database
-            dst_conn = _connect(cfg, disposable_db)
+            toc_output = _run_checked(["pg_restore", "--list", str(dump_path)], env=target_env)
+            filtered_toc, excluded_items = filter_toc_for_target(toc_output, available_extensions)
+            restore_cmd = [
+                "pg_restore",
+                "--host", target_cfg.host,
+                "--port", str(target_cfg.port),
+                "--username", target_cfg.user,
+                "--dbname", disposable_db,
+                "--exit-on-error",
+                "--no-owner",
+                "--no-privileges",
+            ]
+            if excluded_items:
+                toc_list_path = Path(tmpdir) / "restore.toc"
+                toc_list_path.write_text(filtered_toc, encoding="utf-8")
+                restore_cmd.extend(["--use-list", str(toc_list_path)])
+            restore_cmd.append(str(dump_path))
+
+            _run_checked(restore_cmd, env=target_env)
+
+            # 3. Verify row counts and restored trip in disposable target database
+            dst_conn = _connect(
+                target_cfg.host,
+                target_cfg.port,
+                target_cfg.user,
+                target_cfg.password,
+                disposable_db,
+                autocommit=False,
+            )
             try:
                 restored_counts = fetch_table_counts(dst_conn)
                 restored_trip = fetch_trip_snapshot(dst_conn, trip_id=verified_trip_id)
@@ -289,8 +548,12 @@ def verify_backup_and_restore(cfg: PgConfig, trip_id: int | None = None) -> dict
                 )
 
             return {
-                "source_database": cfg.database,
+                "source_database": source_cfg.database,
+                "source_host": source_cfg.host,
+                "target_host": target_cfg.host,
                 "disposable_database": disposable_db,
+                "snapshot_id": snapshot_id,
+                "excluded_supabase_items": excluded_items,
                 "table_counts": restored_counts,
                 "verified_trip": restored_trip,
             }
@@ -300,7 +563,7 @@ def verify_backup_and_restore(cfg: PgConfig, trip_id: int | None = None) -> dict
     finally:
         if created_db:
             try:
-                drop_disposable_db(cfg, disposable_db)
+                drop_disposable_db(source_cfg, target_cfg, disposable_db)
             except Exception as cleanup_exc:
                 if primary_error is None:
                     raise RuntimeError(
@@ -314,7 +577,7 @@ def verify_backup_and_restore(cfg: PgConfig, trip_id: int | None = None) -> dict
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Verify PostgreSQL backup & restore using a disposable database."
+        description="Verify PostgreSQL backup & restore using a consistent snapshot and separate disposable target."
     )
     parser.add_argument(
         "--trip-id",
@@ -323,22 +586,34 @@ def main(argv: list[str] | None = None) -> int:
         help="Specific trip ID to verify after restore (defaults to first trip).",
     )
     parser.add_argument(
-        "--admin-db",
-        default="postgres",
-        help="Maintenance database used to create/drop the disposable DB (default: postgres).",
+        "--target-env",
+        type=Path,
+        default=None,
+        help="Optional path to restore-target env file (defaults to backend/.env.backup-restore).",
     )
     args = parser.parse_args(argv)
 
     try:
-        cfg = load_pg_config(admin_db=args.admin_db)
-        summary = verify_backup_and_restore(cfg, trip_id=args.trip_id)
+        source_cfg = load_source_config()
+        target_cfg = load_target_config(args.target_env)
+        summary = verify_backup_and_restore(source_cfg, target_cfg, trip_id=args.trip_id)
     except Exception as exc:
         print(f"BACKUP/RESTORE VERIFICATION FAILED: {exc}", file=sys.stderr)
         return 1
 
     print("BACKUP/RESTORE VERIFICATION PASSED")
-    print(f"Source database: {summary['source_database']}")
+    print(f"Source database: {summary['source_database']} ({summary['source_host']})")
+    print(f"Target host: {summary['target_host']}")
     print(f"Disposable database (cleaned up): {summary['disposable_database']}")
+    print(f"Snapshot ID: {summary['snapshot_id']}")
+    excluded = summary.get("excluded_supabase_items") or []
+    if excluded:
+        print(
+            "NOTE: Excluded unavailable Supabase-managed items from vanilla PostgreSQL restore "
+            "(this is an application schema/data verification, not a full Supabase-environment restore):"
+        )
+        for item in excluded:
+            print(f"  - {item}")
     print(f"Verified trip: {summary['verified_trip']}")
     print(f"Verified table row counts: {summary['table_counts']}")
     return 0

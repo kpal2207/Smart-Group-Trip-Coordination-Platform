@@ -115,20 +115,24 @@ Open the frontend at http://localhost:5173, the API at http://localhost:8000, or
   ```bash
   cp .env.production.example .env.production
   # Set SECRET_KEY and production database/Supabase credentials in .env.production
-  docker compose -f docker-compose.prod.yml up -d --build
+  docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
   ```
   Health check endpoint: `GET /health` (returns `{"status": "ok", "environment": "..."}`).
 
 ### Backup & Restore Verification
 
-Automate PostgreSQL backup (`pg_dump`) and restore verification (`pg_restore`) against a **disposable** PostgreSQL database (never modifying or overwriting the source database):
+Automate PostgreSQL backup (`pg_dump`) and restore verification (`pg_restore`) using a consistent source snapshot (`pg_export_snapshot()` + `pg_dump --snapshot`) and a **separate disposable** PostgreSQL restore target (never modifying or overwriting the source database):
 
 ```bash
+cp backend/.env.backup-restore.example backend/.env.backup-restore
+# Edit backend/.env.backup-restore with your disposable local PostgreSQL target credentials
 cd backend
-python scripts/verify_backup_restore.py [--trip-id 1] [--admin-db postgres]
+python scripts/verify_backup_restore.py [--trip-id 1]
 ```
 
-Requires `pg_dump` and `pg_restore` on `PATH` and PostgreSQL connection settings in `backend/.env` (or environment variables `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_NAME`). The script dumps the source database, restores into a uniquely named temporary database, verifies row counts across `users`, `trips`, `trip_members`, `sos_alerts`, `expenses`, `expense_splits`, and `settlements` plus the target trip's related rows, and drops the disposable database on completion or failure.
+Requires `pg_dump` and `pg_restore` on `PATH`, source connection settings in `backend/.env` (or `DATABASE_*` env vars), and target connection settings in `backend/.env.backup-restore`. The script exports a read-only `REPEATABLE READ` snapshot on the source database, reads expected counts and runs `pg_dump --snapshot` under that same snapshot, restores into a uniquely named disposable database on the separate target server, verifies row counts across `users`, `trips`, `trip_members`, `sos_alerts`, `expenses`, `expense_splits`, and `settlements` plus the target trip's related rows, and drops the disposable database on completion or failure.
+
+> **Vanilla PostgreSQL target note:** When restoring from Supabase into a vanilla PostgreSQL container, the verifier checks `pg_available_extensions` on the target and narrowly excludes the Supabase-managed `supabase_vault` extension (and its `vault` schema objects) from the `pg_restore --use-list` TOC if `supabase_vault` is unavailable. All `public` application tables, data, and `--exit-on-error` enforcement remain active; this verifies application schema/data restoration rather than a full Supabase-environment restore.
 
 ### Common Docker Commands
 
