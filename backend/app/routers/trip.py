@@ -21,7 +21,8 @@ from app.dependencies.trip_access import (
 from app.models.expense import Notification
 from app.models.trip import MemberRole, Trip, TripMember
 from app.models.user import User
-from app.schemas.routing import RouteRequest, RouteResponse
+from app.schemas.routing import RoutePoint, RouteRequest, RouteResponse
+from app.schemas.smart_stops import SmartStopsResponse
 from app.schemas.trip import (
 
     HostTransferRequest,
@@ -38,6 +39,7 @@ from app.schemas.trip import (
     TripRSVPSummaryResponse,
 )
 from app.services.routing import get_driving_route
+from app.services.smart_stops import find_smart_stops
 from app.services.trip import (
     create_trip,
     get_trip_rsvp_summary,
@@ -162,6 +164,12 @@ def get_trip(
 async def get_trip_route(payload: RouteRequest) -> RouteResponse:
     """Compute a route between two coordinates supplied by a trip member."""
     return await get_driving_route(payload)
+
+
+@router.post("/{trip_id}/smart-stops", response_model=SmartStopsResponse, dependencies=[Depends(get_trip)])
+async def get_trip_smart_stops(origin: RoutePoint) -> SmartStopsResponse:
+    """Find nearby stops for an authenticated trip member."""
+    return await find_smart_stops(origin)
 
 
 # ---------------------------------------------------------------------------

@@ -48,3 +48,7 @@ export const updateTripMeetingPoint = (tripId, payload) =>
 
 // POST /trips/{trip_id}/end — Host-only early trip end
 export const endTrip = (tripId) => api.post(`/trips/${tripId}/end`);
+
+// Give Overpass time to respond before the backend returns its fallback.
+export const getTripSmartStops = (tripId, origin) =>
+  api.post(`/trips/${tripId}/smart-stops`, origin, { timeout: 12_000 });

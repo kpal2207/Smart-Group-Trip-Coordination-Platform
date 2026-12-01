@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     FRONTEND_URL: str = "http://localhost:5173"
+    OVERPASS_API_URL: AnyHttpUrl = AnyHttpUrl("https://overpass-api.de/api/interpreter")
     OSRM_BASE_URL: AnyHttpUrl = AnyHttpUrl("https://router.project-osrm.org")
 
     model_config = SettingsConfigDict(

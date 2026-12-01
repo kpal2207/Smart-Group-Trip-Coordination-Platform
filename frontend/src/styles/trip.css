@@ -1085,3 +1085,26 @@
     padding-left: 47px;
   }
 }
+
+.smart-stops {
+  margin-bottom: 20px;
+}
+
+.smart-stops-header,
+.smart-stops-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.smart-stops-list {
+  list-style: none;
+  padding: 0;
+}
+
+.smart-stops-list li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-color);
+}
