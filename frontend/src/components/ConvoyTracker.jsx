@@ -400,7 +400,7 @@ const ConvoyTracker = ({
           };
           hasRealGpsFixRef.current = true;
           realGpsLocationRef.current = pingData;
-          setRealGpsLocation(pingData);
+          setRealGpsLocation({ ...pingData, recordedAt: pos.timestamp });
           setMyLocation(pingData);
           if (gpsThrottleRef.current.shouldSubmit(speedKmh)) emitTelemetryPing(pingData);
         },

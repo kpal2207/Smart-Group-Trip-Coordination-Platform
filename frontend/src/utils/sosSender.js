@@ -8,6 +8,7 @@
 
 export const SOS_HOLD_DURATION_MS = 2000;
 export const SOS_CANCEL_WINDOW_MS = 5000;
+export const SOS_MAX_LOCATION_AGE_MS = 15000;
 export const SOS_CHANNEL_PREFIX = 'sos-alerts:';
 
 export const SOS_REALTIME_EVENTS = {
@@ -74,6 +75,13 @@ export function extractSosCoordinates(location) {
     latitude: Number(latitude.toFixed(6)),
     longitude: Number(longitude.toFixed(6)),
   };
+}
+
+export function getFreshSosCoordinates(location, now = Date.now()) {
+  if (!Number.isFinite(location?.recordedAt)) return null;
+  const age = now - location.recordedAt;
+  if (age < 0 || age > SOS_MAX_LOCATION_AGE_MS) return null;
+  return extractSosCoordinates(location);
 }
 
 /**

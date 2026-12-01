@@ -21,6 +21,7 @@ import { supabase } from '../utils/supabase';
 import {
   SOS_HOLD_DURATION_MS,
   SOS_CANCEL_WINDOW_MS,
+  SOS_MAX_LOCATION_AGE_MS,
   SOS_REALTIME_EVENTS,
   getSosChannelTopic,
   buildSosChannelConfig,
@@ -28,7 +29,7 @@ import {
   formatSosDispatchFeedback,
   syncRealtimeAuthFromSupabase,
   handlePrivateSosBroadcast,
-  extractSosCoordinates,
+  getFreshSosCoordinates,
   buildSosSmsDraft,
   dispatchServerConfirmedSos,
   publishSosRealtimeEvent,
@@ -78,11 +79,11 @@ const SosSenderPanel = ({
     };
   }, []);
 
-  const liveCoords = useMemo(() => extractSosCoordinates(realGpsLocation), [realGpsLocation]);
+  const liveCoords = getFreshSosCoordinates(realGpsLocation);
   latestPayloadContextRef.current = {
     tripId,
     sosMessage,
-    liveCoords,
+    realGpsLocation,
     sirenEnabled,
   };
 
@@ -165,7 +166,7 @@ const SosSenderPanel = ({
   };
 
   const resolveBestSosCoordinates = async () => {
-    const existing = latestPayloadContextRef.current.liveCoords;
+    const existing = getFreshSosCoordinates(latestPayloadContextRef.current.realGpsLocation);
     if (existing) return existing;
     if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
 
@@ -174,14 +175,15 @@ const SosSenderPanel = ({
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             resolve(
-              extractSosCoordinates({
+              getFreshSosCoordinates({
                 latitude: pos.coords.latitude,
                 longitude: pos.coords.longitude,
+                recordedAt: pos.timestamp,
               })
             );
           },
           () => resolve(null),
-          { enableHighAccuracy: true, timeout: 2500, maximumAge: 15000 }
+          { enableHighAccuracy: true, timeout: 2500, maximumAge: SOS_MAX_LOCATION_AGE_MS }
         );
       } catch {
         resolve(null);
@@ -193,11 +195,10 @@ const SosSenderPanel = ({
     const { tripId: activeTripId, sosMessage: note } = latestPayloadContextRef.current;
     setActionError('');
     setOfflineConfirmedAt(null);
+    setOfflineSmsCoords(null);
 
     const resolvedCoords = await resolveBestSosCoordinates();
-    if (resolvedCoords) {
-      setOfflineSmsCoords(resolvedCoords);
-    }
+    setOfflineSmsCoords(resolvedCoords);
 
     const trimmedMsg = note.trim();
     const payload = {
@@ -397,7 +398,10 @@ const SosSenderPanel = ({
           <button
             type="button"
             className="sos-offline-toggle-btn"
-            onClick={() => setShowOfflineDraft((prev) => !prev)}
+            onClick={() => {
+              if (!showOfflineDraft) setOfflineSmsCoords(null);
+              setShowOfflineDraft(!showOfflineDraft);
+            }}
           >
             <MessageSquare size={15} />
             <span>{showOfflineDraft ? 'Hide Offline SMS' : 'Offline SMS Draft'}</span>
@@ -502,7 +506,7 @@ const SosSenderPanel = ({
             <strong>Offline SMS Draft</strong>
             <span>
               {smsDraft.hasCoordinates
-                ? `GPS attached: ${smsDraft.formattedCoordinates}`
+                ? `Captured GPS fix: ${smsDraft.formattedCoordinates}`
                 : 'No live GPS fix yet — note coordinates manually if needed'}
             </span>
           </div>

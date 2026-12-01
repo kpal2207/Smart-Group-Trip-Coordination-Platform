@@ -95,7 +95,7 @@ class TripResponse(BaseModel):
     @computed_field
     @property
     def status(self) -> str:
-        reason = trip_end_reason(self.trip_status, self.end_date, today=date.today())
+        reason = trip_end_reason(self.trip_status, self.end_date, today=datetime.now(timezone.utc).date())
         return "ended" if reason else "active"
 
 
