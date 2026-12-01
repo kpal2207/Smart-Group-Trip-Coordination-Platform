@@ -13,7 +13,8 @@ class CurrencyVolumeSummary(BaseModel):
 class ExpenseStatusSummary(BaseModel):
     status: str
     expense_count: int
-    total_amount: float
+    total_amount: float | None
+    by_currency: list[CurrencyVolumeSummary]
 
 
 class GroupSizeStats(BaseModel):

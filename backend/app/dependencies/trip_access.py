@@ -8,8 +8,11 @@ from app.models.trip import Trip, TripMember
 TRIP_MEMBERSHIP_NOT_FOUND = "Trip not found or you are not a member."
 
 
-def require_trip(db: Session, trip_id: int) -> Trip:
-    trip = db.query(Trip).filter(Trip.id == trip_id).first()
+def require_trip(db: Session, trip_id: int, *, for_update: bool = False) -> Trip:
+    query = db.query(Trip).filter(Trip.id == trip_id)
+    if for_update:
+        query = query.with_for_update()
+    trip = query.first()
     if trip is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found.")
     return trip

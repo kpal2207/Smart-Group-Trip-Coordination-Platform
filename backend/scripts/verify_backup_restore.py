@@ -308,62 +308,6 @@ def require_postgres17_server(conn, endpoint: str) -> str:
     return version
 
 
-def validate_postgres17_client_tools() -> tuple[dict[str, str], dict[str, str]]:
-    """Resolve and verify that both PostgreSQL client tools use major version 17."""
-    tools: dict[str, str] = {}
-    versions: dict[str, str] = {}
-    for binary in ("pg_dump", "pg_restore"):
-        path = shutil.which(binary)
-        if path is None:
-            raise RuntimeError(
-                f"Required PostgreSQL client tool '{binary}' was not found on PATH."
-            )
-
-        result = subprocess.run(
-            [path, "--version"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout or f"exit code {result.returncode}").strip()
-            raise RuntimeError(f"Could not determine {binary} version: {detail}")
-
-        version = (result.stdout or result.stderr or "").strip()
-        match = re.search(r"\(PostgreSQL\)\s+(\d+)(?:\.\d+)*", version)
-        if match is None:
-            raise RuntimeError(f"Could not parse {binary} version output: {version!r}")
-        if int(match.group(1)) != POSTGRES_MAJOR_VERSION:
-            raise RuntimeError(
-                f"{binary} must be PostgreSQL {POSTGRES_MAJOR_VERSION}, got {version!r}."
-            )
-
-        tools[binary] = path
-        versions[binary] = version
-
-    return tools, versions
-
-
-def require_postgres17_server(conn, endpoint: str) -> str:
-    """Check that a connected source or target server is PostgreSQL 17."""
-    with conn.cursor() as cur:
-        cur.execute("SHOW server_version")
-        row = cur.fetchone()
-    if not row or not row[0]:
-        raise RuntimeError(f"Could not determine {endpoint} PostgreSQL server version.")
-
-    version = str(row[0])
-    match = re.match(r"(\d+)(?:\.|$)", version)
-    if match is None:
-        raise RuntimeError(f"Could not parse {endpoint} PostgreSQL version: {version!r}")
-    if int(match.group(1)) != POSTGRES_MAJOR_VERSION:
-        raise RuntimeError(
-            f"{endpoint.capitalize()} PostgreSQL server must be major version "
-            f"{POSTGRES_MAJOR_VERSION}, got {version!r}."
-        )
-    return version
-
-
 def _connect(host: str, port: int, user: str, password: str, dbname: str, autocommit: bool = False):
     conn = psycopg2.connect(
         host=host,

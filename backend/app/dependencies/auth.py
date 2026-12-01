@@ -59,22 +59,16 @@ def get_current_user(
         raise credentials_exception
 
     email = _extract_verified_email(payload)
-    if not email:
-        # Preserve ordinary user auth fallback for legacy tokens with UUID sub
-        metadata = payload.get("user_metadata", {})
-        if isinstance(metadata, dict):
-            meta_email = metadata.get("email")
-            if isinstance(meta_email, str) and "@" in meta_email:
-                email = meta_email
-
-    if not email or "@" not in email:
+    if email is None:
         raise credentials_exception
 
     # Look up user in DB
     user = db.query(User).filter(User.email == email).first()
     if user is None:
         # Auto-provision user from Supabase authenticated token (e.g. Google Login)
-        metadata = payload.get("user_metadata", {})
+        metadata = payload.get("user_metadata")
+        if not isinstance(metadata, dict):
+            metadata = {}
         name = metadata.get("name") or metadata.get("full_name") or email.split("@")[0]
         user = User(
             name=name,

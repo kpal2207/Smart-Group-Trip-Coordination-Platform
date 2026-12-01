@@ -415,7 +415,8 @@ const TripDetails = () => {
   const isHost = Boolean(user && Number(trip.host_id) === Number(user.id));
   const members = membersQuery.data || [];
   const transferableMembers = members.filter((m) => Number(m.user_id) !== Number(trip.host_id));
-  const isTripEnded = trip?.status === 'ended' || (trip?.end_date && new Date(trip.end_date + 'T23:59:59') < new Date());
+  const isTripEnded = trip?.status === 'ended' || trip?.trip_status === 'ended' ||
+    Boolean(trip?.end_date && trip.end_date < new Date().toISOString().slice(0, 10));
 
   return (
     <div className="trip-page-container">
