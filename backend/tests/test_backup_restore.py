@@ -1,9 +1,11 @@
 """Tests for automated PostgreSQL backup & restore verification script."""
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from scripts import run_backup_restore_docker as docker_runner
 from scripts import verify_backup_restore as vbr
 
 
@@ -22,14 +24,55 @@ SAMPLE_TOC_WITH_VAULT = """\
 301; 1259 16500 TABLE DATA public trips postgres
 """
 
+SAMPLE_TOC_WITH_SUPABASE_RLS = """\
+20; 2615 20000 SCHEMA - auth postgres
+21; 1255 20001 FUNCTION auth jwt() postgres
+22; 2615 20002 SCHEMA - realtime postgres
+23; 1259 20003 TABLE realtime messages postgres
+24; 0 0 POLICY realtime messages sos_members_select_private_channel postgres
+25; 0 0 POLICY public sos_alerts sos_alerts_members_select postgres
+26; 0 0 ROW SECURITY public sos_alerts postgres
+27; 0 0 PUBLICATION - supabase_realtime postgres
+28; 0 0 POLICY public trips application_policy postgres
+30; 1259 20004 TABLE public trips postgres
+31; 1259 20004 TABLE DATA public trips postgres
+"""
+
+SAMPLE_TOC_WITH_SCHEMA_DEPENDENCIES = """\
+40; 2615 20010 SCHEMA - realtime postgres
+41; 1259 20011 TABLE realtime messages postgres
+42; 2606 20012 CHECK CONSTRAINT realtime messages_payload_exclusive postgres
+43; 1259 20013 INDEX realtime messages_payload_idx postgres
+44; 2620 20014 TRIGGER realtime messages messages_payload_trigger postgres
+45; 0 0 SEQUENCE OWNED BY auth refresh_tokens postgres
+46; 0 0 SEQUENCE SET auth refresh_tokens_id_seq postgres
+47; 0 0 ACL - TABLE auth refresh_tokens postgres
+48; 0 0 COMMENT - TABLE realtime messages postgres
+49; 0 0 ACL - SCHEMA auth postgres
+50; 0 0 COMMENT - SCHEMA realtime postgres
+51; 2606 20015 CHECK CONSTRAINT public trips trip_cost_positive postgres
+52; 1259 20016 INDEX public trips_trip_code_idx postgres
+53; 2620 20017 TRIGGER public trips trip_update_trigger postgres
+54; 0 0 SEQUENCE OWNED BY public trips postgres
+55; 0 0 SEQUENCE SET public trips_id_seq postgres
+56; 0 0 ACL - TABLE public trips postgres
+57; 0 0 COMMENT - TABLE public trips postgres
+58; 0 0 ACL - SCHEMA public postgres
+59; 0 0 COMMENT - SCHEMA public postgres
+"""
+
 
 class _FakeCursor:
-    def __init__(self, responses):
+    def __init__(self, responses, server_version="17.12"):
         self._responses = responses
         self._current = None
+        self._server_version = server_version
 
     def execute(self, query, params=None):
         q = str(query)
+        if q == "SHOW server_version":
+            self._current = (self._server_version,)
+            return
         if q.startswith("BEGIN TRANSACTION"):
             self._current = None
             return
@@ -55,14 +98,15 @@ class _FakeCursor:
 
 
 class _FakeConnection:
-    def __init__(self, responses):
+    def __init__(self, responses, server_version="17.12"):
         self._responses = list(responses)
+        self.server_version = server_version
         self.autocommit = False
         self.closed = False
         self.rolled_back = False
 
     def cursor(self):
-        return _FakeCursor(self._responses)
+        return _FakeCursor(self._responses, self.server_version)
 
     def rollback(self):
         self.rolled_back = True
@@ -177,13 +221,139 @@ def test_filter_toc_keeps_supabase_vault_when_target_supports_it():
     assert filtered == SAMPLE_TOC_WITH_VAULT
 
 
+def test_filter_toc_excludes_only_supabase_schema_and_known_sos_rls_dependencies():
+    filtered, excluded = vbr.filter_toc_for_target(
+        SAMPLE_TOC_WITH_SUPABASE_RLS,
+        available_extensions={"pgcrypto", "plpgsql"},
+    )
+
+    active_lines = [line for line in filtered.splitlines() if line.strip() and not line.startswith(";")]
+    assert len(excluded) == 8
+    assert any("FUNCTION auth jwt()" in item for item in excluded)
+    assert any("TABLE realtime messages" in item for item in excluded)
+    assert any("POLICY public sos_alerts sos_alerts_members_select" in item for item in excluded)
+    assert any("ROW SECURITY public sos_alerts" in item for item in excluded)
+    assert any("PUBLICATION - supabase_realtime" in item for item in excluded)
+    assert any("POLICY public trips application_policy" in item for item in active_lines)
+    assert any("TABLE public trips" in item for item in active_lines)
+    assert any("TABLE DATA public trips" in item for item in active_lines)
+
+
+def test_filter_toc_excludes_sequence_entries_only_for_excluded_schema():
+    auth_owned_by = "; 0 0 SEQUENCE OWNED BY auth refresh_tokens postgres"
+    auth_sequence_set = "; 0 0 SEQUENCE SET auth refresh_tokens_id_seq postgres"
+    public_owned_by = "31; 0 0 SEQUENCE OWNED BY public trips postgres"
+    public_sequence_set = "32; 0 0 SEQUENCE SET public trips_id_seq postgres"
+    actual_format_auth_sequence_set = "33; 0 0 SEQUENCE SET auth refresh_tokens_id_seq postgres"
+    toc = "\n".join(
+        (
+            auth_owned_by,
+            auth_sequence_set,
+            public_owned_by,
+            public_sequence_set,
+            actual_format_auth_sequence_set,
+        )
+    )
+
+    filtered, excluded = vbr.filter_toc_for_target(
+        f"{toc}\n",
+        available_extensions={"pgcrypto", "plpgsql", "supabase_vault"},
+    )
+
+    assert excluded == [auth_owned_by, auth_sequence_set, actual_format_auth_sequence_set]
+    filtered_lines = filtered.splitlines()
+    assert public_owned_by in filtered_lines
+    assert public_sequence_set in filtered_lines
+    assert not any(
+        entry in filtered_lines
+        for entry in (auth_owned_by, auth_sequence_set, actual_format_auth_sequence_set)
+    )
+
+
+def test_filter_toc_excludes_realtime_index_attach_partition_entry():
+    # pg_restore emits INDEX ATTACH for partitioned indexes. Filter it with
+    # the managed realtime schema so it cannot reference an omitted schema.
+    toc = """\\
+40; 2615 20010 SCHEMA - realtime postgres
+41; 1259 20011 TABLE realtime messages postgres
+42; 0 0 INDEX ATTACH realtime messages messages_pkey messages_2026_11_28_pkey postgres
+43; 1259 20012 TABLE public trips postgres
+"""
+    filtered, excluded = vbr.filter_toc_for_target(
+        toc, available_extensions={"pgcrypto", "plpgsql", "supabase_vault"}
+    )
+    assert len(excluded) == 3
+    assert any("INDEX ATTACH realtime messages" in item for item in excluded)
+    active = [line for line in filtered.splitlines() if line.strip() and not line.startswith(";")]
+    assert any("TABLE public trips" in line for line in active)
+    assert not any("INDEX ATTACH realtime" in line for line in active)
+
+
+def test_filter_toc_excludes_schema_dependencies_but_keeps_public_entries():
+    filtered, excluded = vbr.filter_toc_for_target(
+        SAMPLE_TOC_WITH_SCHEMA_DEPENDENCIES,
+        available_extensions={"pgcrypto", "plpgsql", "supabase_vault"},
+    )
+    filtered_lines = set(filtered.splitlines())
+
+    assert len(excluded) == 11
+    for descriptor in (
+        "SCHEMA - realtime",
+        "TABLE realtime messages",
+        "CHECK CONSTRAINT realtime messages_payload_exclusive",
+        "INDEX realtime messages_payload_idx",
+        "TRIGGER realtime messages",
+        "SEQUENCE OWNED BY auth refresh_tokens",
+        "SEQUENCE SET auth refresh_tokens_id_seq",
+        "ACL - TABLE auth refresh_tokens",
+        "COMMENT - TABLE realtime messages",
+        "ACL - SCHEMA auth",
+        "COMMENT - SCHEMA realtime",
+    ):
+        assert any(descriptor in line for line in excluded)
+
+    for line in SAMPLE_TOC_WITH_SCHEMA_DEPENDENCIES.splitlines():
+        if " public " in line:
+            assert line in filtered_lines
+
+
 def test_fails_explicitly_when_pg_tools_missing(monkeypatch):
     monkeypatch.setattr(vbr.shutil, "which", lambda name: None)
     with pytest.raises(RuntimeError, match="pg_dump"):
         vbr.verify_backup_and_restore(_sample_source_config(), _sample_target_config())
 
 
-def test_verify_backup_restore_uses_consistent_snapshot_filters_vault_and_cleans_up(monkeypatch):
+def test_postgres17_client_requirement_rejects_other_major(monkeypatch):
+    monkeypatch.setattr(vbr.shutil, "which", lambda name: f"C:\\PostgreSQL\\{name}.exe")
+    commands_run = []
+
+    def fake_subprocess_run(cmd, capture_output=True, text=True, check=False):
+        commands_run.append(cmd)
+        return SimpleNamespace(
+            returncode=0,
+            stdout="pg_dump (PostgreSQL) 19.0\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr(vbr.subprocess, "run", fake_subprocess_run)
+
+    with pytest.raises(RuntimeError, match="pg_dump must be PostgreSQL 17"):
+        vbr.validate_postgres17_client_tools()
+
+    assert len(commands_run) == 1
+
+
+def test_postgres17_server_requirement_rejects_other_major():
+    with pytest.raises(RuntimeError, match="Source PostgreSQL server must be major version 17"):
+        vbr.require_postgres17_server(
+            _FakeConnection([], server_version="16.12"),
+            "source",
+        )
+
+
+def test_verify_backup_restore_uses_consistent_snapshot_filters_vault_and_cleans_up(
+    monkeypatch, capsys
+):
     src_cfg = _sample_source_config()
     tgt_cfg = _sample_target_config()
     monkeypatch.setattr(vbr.shutil, "which", lambda name: f"/usr/bin/{name}")
@@ -197,6 +367,15 @@ def test_verify_backup_restore_uses_consistent_snapshot_filters_vault_and_cleans
     dst_verify_responses = table_count_rows + trip_snapshot_rows
     dst_connect_index = {"count": 0}
     dropped_called = {"value": False}
+    supabase_membership = (
+        "310; 6106 21030 PUBLICATION TABLE public supabase_realtime notifications postgres"
+    )
+    app_membership = (
+        "311; 6106 21031 PUBLICATION TABLE public app_publication notifications postgres"
+    )
+    toc_with_publications = "\n".join(
+        (SAMPLE_TOC_WITH_VAULT, supabase_membership, app_membership)
+    )
 
     def fake_connect(host, port, user, password, dbname, autocommit=False):
         if host == src_cfg.host:
@@ -212,13 +391,25 @@ def test_verify_backup_restore_uses_consistent_snapshot_filters_vault_and_cleans
 
     def fake_subprocess_run(cmd, env=None, capture_output=True, text=True, check=False):
         commands_run.append((cmd, env or {}))
-        if cmd[0] == "pg_dump":
+        if cmd[-1] == "--version":
+            binary = cmd[0].rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+            return SimpleNamespace(returncode=0, stdout=f"{binary} (PostgreSQL) 17.12\n", stderr="")
+        if Path(cmd[0]).name == "pg_dump":
             assert src_conn_holder["conn"].closed is False
             assert "--snapshot" in cmd
             assert "00000003-0000001A-1" in cmd
             return SimpleNamespace(returncode=0, stdout="", stderr="")
-        if cmd[:2] == ["pg_restore", "--list"]:
-            return SimpleNamespace(returncode=0, stdout=SAMPLE_TOC_WITH_VAULT, stderr="")
+        if Path(cmd[0]).name == "pg_restore" and "--list" in cmd:
+            return SimpleNamespace(returncode=0, stdout=toc_with_publications, stderr="")
+        if Path(cmd[0]).name == "pg_restore" and "--dbname" in cmd:
+            assert "--exit-on-error" in cmd
+            toc_list_path = Path(cmd[cmd.index("--use-list") + 1])
+            filtered_toc = toc_list_path.read_text(encoding="utf-8")
+            assert (
+                f"; EXCLUDED (Supabase-managed, outside verification scope): "
+                f"{supabase_membership}"
+            ) in filtered_toc
+            assert app_membership in filtered_toc
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(vbr, "_connect", fake_connect)
@@ -231,17 +422,33 @@ def test_verify_backup_restore_uses_consistent_snapshot_filters_vault_and_cleans
     assert src_conn_holder["conn"].closed is True
     assert src_conn_holder["conn"].rolled_back is True
     assert summary["snapshot_id"] == "00000003-0000001A-1"
-    assert len(summary["excluded_supabase_items"]) == 6
+    assert len(summary["excluded_supabase_items"]) == 7
+    assert summary["source_server_version"] == "17.12"
+    assert summary["target_server_version"] == "17.12"
+    assert all("17.12" in version for version in summary["client_versions"].values())
     assert summary["verified_trip"]["trip_code"] == "ABC12345"
     assert dropped_called["value"] is True
+    publication_diagnostics = capsys.readouterr().out
+    assert f"Publication TOC EXCLUDED: {supabase_membership}" in publication_diagnostics
+    assert f"Publication TOC RETAINED: {app_membership}" in publication_diagnostics
 
-    dump_cmd, dump_env = commands_run[0]
-    list_cmd, _ = commands_run[1]
-    restore_cmd, restore_env = commands_run[2]
-    assert dump_cmd[0] == "pg_dump"
+    dump_cmd, dump_env = next(
+        item for item in commands_run
+        if Path(item[0][0]).name == "pg_dump" and "--snapshot" in item[0]
+    )
+    list_cmd, _ = next(
+        item for item in commands_run
+        if Path(item[0][0]).name == "pg_restore" and "--list" in item[0]
+    )
+    restore_cmd, restore_env = next(
+        item for item in commands_run
+        if Path(item[0][0]).name == "pg_restore" and "--dbname" in item[0]
+    )
+    assert Path(dump_cmd[0]).name == "pg_dump"
     assert dump_env.get("PGPASSWORD") == src_cfg.password
-    assert list_cmd[:2] == ["pg_restore", "--list"]
-    assert restore_cmd[0] == "pg_restore"
+    assert Path(list_cmd[0]).name == "pg_restore"
+    assert "--list" in list_cmd
+    assert Path(restore_cmd[0]).name == "pg_restore"
     assert "--exit-on-error" in restore_cmd
     assert "--use-list" in restore_cmd
     assert restore_env.get("PGPASSWORD") == tgt_cfg.password
@@ -261,9 +468,12 @@ def test_unrelated_restore_failure_still_fails_and_cleans_up(monkeypatch):
         return _FakeConnection([[("pgcrypto",)]])
 
     def fake_subprocess_run(cmd, env=None, capture_output=True, text=True, check=False):
-        if cmd[:2] == ["pg_restore", "--list"]:
+        if cmd[-1] == "--version":
+            binary = cmd[0].rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+            return SimpleNamespace(returncode=0, stdout=f"{binary} (PostgreSQL) 17.12\n", stderr="")
+        if Path(cmd[0]).name == "pg_restore" and "--list" in cmd:
             return SimpleNamespace(returncode=0, stdout=SAMPLE_TOC_WITH_VAULT, stderr="")
-        if cmd[0] == "pg_restore":
+        if Path(cmd[0]).name == "pg_restore":
             return SimpleNamespace(
                 returncode=1,
                 stdout="",
@@ -301,7 +511,10 @@ def test_verify_backup_restore_cleans_up_on_row_mismatch(monkeypatch):
         return _FakeConnection(dst_verify)
 
     def fake_subprocess_run(cmd, env=None, capture_output=True, text=True, check=False):
-        if cmd[:2] == ["pg_restore", "--list"]:
+        if cmd[-1] == "--version":
+            binary = cmd[0].rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+            return SimpleNamespace(returncode=0, stdout=f"{binary} (PostgreSQL) 17.12\n", stderr="")
+        if Path(cmd[0]).name == "pg_restore" and "--list" in cmd:
             return SimpleNamespace(returncode=0, stdout=SAMPLE_TOC_WITH_VAULT, stderr="")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
@@ -314,3 +527,106 @@ def test_verify_backup_restore_cleans_up_on_row_mismatch(monkeypatch):
         vbr.verify_backup_and_restore(src_cfg, tgt_cfg, trip_id=1)
 
     assert dropped_called["value"] is True
+
+
+def _write_docker_target_config(path):
+    path.write_text(
+        "BACKUP_TARGET_HOST=127.0.0.1\n"
+        "BACKUP_TARGET_PORT=5433\n"
+        "BACKUP_TARGET_USER=postgres\n"
+        "BACKUP_TARGET_PASSWORD=postgres\n"
+        "BACKUP_TARGET_ADMIN_DB=postgres\n"
+        "BACKUP_TARGET_DB_PREFIX=tripmanager_restore_verify\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.parametrize("verifier_returncode", [0, 1])
+def test_docker_runner_cleans_container_and_volume_after_verifier_exit(
+    monkeypatch, tmp_path, verifier_returncode
+):
+    target_env_file = _write_docker_target_config(tmp_path / ".env.backup-restore")
+    commands_run = []
+
+    def fake_subprocess_run(command, capture_output=True, text=True, check=False):
+        commands_run.append(command)
+        if command[0] == "docker" and "ps" in command:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if command[0] == "docker":
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return SimpleNamespace(returncode=verifier_returncode, stdout="", stderr="restore failed")
+
+    monkeypatch.setattr(docker_runner.subprocess, "run", fake_subprocess_run)
+
+    if verifier_returncode:
+        with pytest.raises(RuntimeError, match="Command failed"):
+            docker_runner.run_disposable_target(trip_id=17, target_env_file=target_env_file)
+    else:
+        docker_runner.run_disposable_target(trip_id=17, target_env_file=target_env_file)
+
+    assert [command[command.index("compose") + 1] for command in commands_run[:1]] == [
+        "--project-name",
+    ]
+    assert commands_run[3][-3:] == ["up", "--detach", "--wait"]
+    assert "--trip-id" in commands_run[4]
+    assert commands_run[-1][-3:] == ["down", "--volumes", "--remove-orphans"]
+
+
+def test_docker_runner_refuses_existing_project_without_removing_it(monkeypatch, tmp_path):
+    target_env_file = _write_docker_target_config(tmp_path / ".env.backup-restore")
+    commands_run = []
+
+    def fake_subprocess_run(command, capture_output=True, text=True, check=False):
+        commands_run.append(command)
+        return SimpleNamespace(returncode=0, stdout="existing-container\n", stderr="")
+
+    monkeypatch.setattr(docker_runner.subprocess, "run", fake_subprocess_run)
+
+    with pytest.raises(RuntimeError, match="Refusing to reuse or remove existing Docker resources"):
+        docker_runner.run_disposable_target(target_env_file=target_env_file)
+
+    assert len(commands_run) == 1
+
+
+def test_filter_toc_excludes_pg17_supabase_publication_entries_only():
+    supabase_publication = "1; 6106 21001 PUBLICATION - supabase_realtime postgres"
+    supabase_comment = "2; 6106 21001 COMMENT - PUBLICATION supabase_realtime postgres"
+    supabase_acl = "3; 0 0 ACL - PUBLICATION supabase_realtime postgres"
+    supabase_table = "4; 6106 21002 PUBLICATION TABLE public supabase_realtime notifications postgres"
+    app_publication_table = "5; 6106 21003 PUBLICATION TABLE public app_publication notifications postgres"
+    realtime_table_member = "6; 6106 21004 PUBLICATION TABLE realtime app_publication messages postgres"
+    supabase_schema_member = "7; 6106 21005 PUBLICATION TABLES IN SCHEMA realtime supabase_realtime realtime postgres"
+    app_schema_member = "8; 6106 21006 PUBLICATION TABLES IN SCHEMA public app_publication public postgres"
+    app_acl = "9; 0 0 ACL - PUBLICATION app_publication postgres"
+    app_table = "10; 1259 21007 TABLE public notifications postgres"
+    toc = "\n".join(
+        (
+            supabase_publication,
+            supabase_comment,
+            supabase_acl,
+            supabase_table,
+            app_publication_table,
+            realtime_table_member,
+            supabase_schema_member,
+            app_schema_member,
+            app_acl,
+            app_table,
+        )
+    )
+
+    filtered, excluded = vbr.filter_toc_for_target(toc, available_extensions={"pgcrypto", "plpgsql"})
+    active = [line for line in filtered.splitlines() if line and not line.startswith(";")]
+
+    assert excluded == [
+        supabase_publication,
+        supabase_comment,
+        supabase_acl,
+        supabase_table,
+        realtime_table_member,
+        supabase_schema_member,
+    ]
+    assert app_publication_table in active
+    assert app_schema_member in active
+    assert app_acl in active
+    assert app_table in active

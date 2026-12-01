@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -48,13 +49,56 @@ RELEVANT_TABLES = (
 )
 
 PROTECTED_DB_NAMES = frozenset({"postgres", "template0", "template1"})
+POSTGRES_MAJOR_VERSION = 17
 
-# Explicit, narrow mapping of Supabase-managed extensions (and their dedicated
-# schemas) that do not exist on vanilla PostgreSQL targets. Application schemas
-# such as `public` are never excluded.
+_MULTIWORD_TOC_DESCRIPTIONS = (
+    ("MATERIALIZED", "VIEW", "DATA"),
+    ("FOREIGN", "DATA", "WRAPPER"),
+    ("TEXT", "SEARCH", "CONFIGURATION"),
+    ("TEXT", "SEARCH", "DICTIONARY"),
+    ("TEXT", "SEARCH", "PARSER"),
+    ("TEXT", "SEARCH", "TEMPLATE"),
+    ("SEQUENCE", "OWNED", "BY"),
+    ("LARGE", "OBJECT", "DATA"),
+    ("CHECK", "CONSTRAINT"),
+    ("FK", "CONSTRAINT"),
+    ("ROW", "SECURITY"),
+    ("SEQUENCE", "SET"),
+    ("TABLE", "DATA"),
+    ("DEFAULT", "ACL"),
+    ("MATERIALIZED", "VIEW"),
+    ("FOREIGN", "TABLE"),
+    ("OPERATOR", "CLASS"),
+    ("OPERATOR", "FAMILY"),
+    ("PUBLICATION", "TABLES", "IN", "SCHEMA"),
+    ("PUBLICATION", "TABLES"),
+    ("PUBLICATION", "TABLE"),
+    ("PUBLICATION", "NAMESPACE"),
+    ("BLOB", "COMMENTS"),
+    ("BLOB", "METADATA"),
+    ("LARGE", "OBJECT"),
+    ("DATABASE", "PROPERTIES"),
+    ("TABLE", "ATTACH"),
+    ("INDEX", "ATTACH"),
+    ("USER", "MAPPING"),
+    ("EVENT", "TRIGGER"),
+    ("PROCEDURAL", "LANGUAGE"),
+    ("ACCESS", "METHOD"),
+    ("SECURITY", "LABEL"),
+)
+
+# `auth` and `realtime` are Supabase-managed schemas and are outside the
+# application-data verification scope. `vault` is excluded only when its
+# Supabase extension is unavailable on the target.
+SUPABASE_MANAGED_SCHEMAS = frozenset({"auth", "realtime"})
 SUPABASE_MANAGED_EXTENSIONS: dict[str, str] = {
     "supabase_vault": "vault",
 }
+SUPABASE_MANAGED_POLICIES = frozenset(
+    {("public", "sos_alerts", "sos_alerts_members_select")}
+)
+SUPABASE_MANAGED_ROW_SECURITY = frozenset({("public", "sos_alerts")})
+SUPABASE_MANAGED_PUBLICATIONS = frozenset({"supabase_realtime"})
 
 
 @dataclass(frozen=True)
@@ -208,6 +252,118 @@ def _pg_env(password: str) -> dict[str, str]:
     return env
 
 
+def validate_postgres17_client_tools() -> tuple[dict[str, str], dict[str, str]]:
+    """Resolve and verify that both PostgreSQL client tools use major version 17."""
+    tools: dict[str, str] = {}
+    versions: dict[str, str] = {}
+    for binary in ("pg_dump", "pg_restore"):
+        path = shutil.which(binary)
+        if path is None:
+            raise RuntimeError(
+                f"Required PostgreSQL client tool '{binary}' was not found on PATH."
+            )
+
+        result = subprocess.run(
+            [path, "--version"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or f"exit code {result.returncode}").strip()
+            raise RuntimeError(f"Could not determine {binary} version: {detail}")
+
+        version = (result.stdout or result.stderr or "").strip()
+        match = re.search(r"\(PostgreSQL\)\s+(\d+)(?:\.\d+)*", version)
+        if match is None:
+            raise RuntimeError(f"Could not parse {binary} version output: {version!r}")
+        if int(match.group(1)) != POSTGRES_MAJOR_VERSION:
+            raise RuntimeError(
+                f"{binary} must be PostgreSQL {POSTGRES_MAJOR_VERSION}, got {version!r}."
+            )
+
+        tools[binary] = path
+        versions[binary] = version
+
+    return tools, versions
+
+
+def require_postgres17_server(conn, endpoint: str) -> str:
+    """Check that a connected source or target server is PostgreSQL 17."""
+    with conn.cursor() as cur:
+        cur.execute("SHOW server_version")
+        row = cur.fetchone()
+    if not row or not row[0]:
+        raise RuntimeError(f"Could not determine {endpoint} PostgreSQL server version.")
+
+    version = str(row[0])
+    match = re.match(r"(\d+)(?:\.|$)", version)
+    if match is None:
+        raise RuntimeError(f"Could not parse {endpoint} PostgreSQL version: {version!r}")
+    if int(match.group(1)) != POSTGRES_MAJOR_VERSION:
+        raise RuntimeError(
+            f"{endpoint.capitalize()} PostgreSQL server must be major version "
+            f"{POSTGRES_MAJOR_VERSION}, got {version!r}."
+        )
+    return version
+
+
+def validate_postgres17_client_tools() -> tuple[dict[str, str], dict[str, str]]:
+    """Resolve and verify that both PostgreSQL client tools use major version 17."""
+    tools: dict[str, str] = {}
+    versions: dict[str, str] = {}
+    for binary in ("pg_dump", "pg_restore"):
+        path = shutil.which(binary)
+        if path is None:
+            raise RuntimeError(
+                f"Required PostgreSQL client tool '{binary}' was not found on PATH."
+            )
+
+        result = subprocess.run(
+            [path, "--version"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout or f"exit code {result.returncode}").strip()
+            raise RuntimeError(f"Could not determine {binary} version: {detail}")
+
+        version = (result.stdout or result.stderr or "").strip()
+        match = re.search(r"\(PostgreSQL\)\s+(\d+)(?:\.\d+)*", version)
+        if match is None:
+            raise RuntimeError(f"Could not parse {binary} version output: {version!r}")
+        if int(match.group(1)) != POSTGRES_MAJOR_VERSION:
+            raise RuntimeError(
+                f"{binary} must be PostgreSQL {POSTGRES_MAJOR_VERSION}, got {version!r}."
+            )
+
+        tools[binary] = path
+        versions[binary] = version
+
+    return tools, versions
+
+
+def require_postgres17_server(conn, endpoint: str) -> str:
+    """Check that a connected source or target server is PostgreSQL 17."""
+    with conn.cursor() as cur:
+        cur.execute("SHOW server_version")
+        row = cur.fetchone()
+    if not row or not row[0]:
+        raise RuntimeError(f"Could not determine {endpoint} PostgreSQL server version.")
+
+    version = str(row[0])
+    match = re.match(r"(\d+)(?:\.|$)", version)
+    if match is None:
+        raise RuntimeError(f"Could not parse {endpoint} PostgreSQL version: {version!r}")
+    if int(match.group(1)) != POSTGRES_MAJOR_VERSION:
+        raise RuntimeError(
+            f"{endpoint.capitalize()} PostgreSQL server must be major version "
+            f"{POSTGRES_MAJOR_VERSION}, got {version!r}."
+        )
+    return version
+
+
 def _connect(host: str, port: int, user: str, password: str, dbname: str, autocommit: bool = False):
     conn = psycopg2.connect(
         host=host,
@@ -220,13 +376,20 @@ def _connect(host: str, port: int, user: str, password: str, dbname: str, autoco
     return conn
 
 
-def _run_checked(cmd: list[str], env: dict[str, str]) -> str:
+def _run_checked(
+    cmd: list[str],
+    env: dict[str, str],
+    *,
+    echo_stdout: bool = True,
+) -> str:
     result = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         stderr = (result.stderr or "").strip()
         stdout = (result.stdout or "").strip()
         detail = stderr or stdout or f"exit code {result.returncode}"
-        raise RuntimeError(f"Command failed ({cmd[0]}): {detail}")
+        raise RuntimeError(f"Command failed ({Path(cmd[0]).stem}): {detail}")
+    if result.stdout and echo_stdout:
+        print(result.stdout, end="")
     return result.stdout
 
 
@@ -237,72 +400,146 @@ def fetch_available_extensions(conn) -> set[str]:
         return {str(row[0]) for row in cur.fetchall()}
 
 
+def _toc_object_fields(line: str) -> list[str] | None:
+    """Parse catalog IDs and object fields from a pg_restore --list line."""
+    if ";" not in line:
+        return None
+    _, rest = line.strip().split(";", 1)
+    tokens = rest.split()
+    if len(tokens) < 5 or not tokens[0].isdigit() or not tokens[1].isdigit():
+        return None
+    return tokens[2:]
+
+
+def _toc_description(fields: list[str]) -> tuple[str, ...]:
+    for description in _MULTIWORD_TOC_DESCRIPTIONS:
+        if tuple(fields[: len(description)]) == description:
+            return description
+    return tuple(fields[:1])
+
+
+def _toc_entry_schema(fields: list[str]) -> str | None:
+    """Read the TOC namespace field, including schema references in ACL/comment tags."""
+    if not fields:
+        return None
+
+    description = _toc_description(fields)
+    namespace_index = len(description)
+    if namespace_index >= len(fields):
+        return None
+
+    namespace = fields[namespace_index]
+    if namespace != "-":
+        return namespace
+
+    if description == ("SCHEMA",):
+        return fields[namespace_index + 1] if namespace_index + 1 < len(fields) else None
+    if description in {("ACL",), ("COMMENT",), ("SECURITY", "LABEL")}:
+        referenced_object = fields[namespace_index + 1 :]
+        if referenced_object and referenced_object[0] == "EXTENSION":
+            return None
+        return _toc_entry_schema(referenced_object)
+    return None
+
+
+def _publication_name_for_toc_entry(fields: list[str]) -> str | None:
+    """Return a publication referenced by its definition, membership, or metadata entry."""
+    description = _toc_description(fields)
+    namespace_index = len(description)
+    if namespace_index >= len(fields):
+        return None
+
+    namespace = fields[namespace_index]
+    if description == ("PUBLICATION",):
+        if namespace == "-":
+            return fields[namespace_index + 1] if namespace_index + 1 < len(fields) else None
+        return namespace
+
+    if description in {("COMMENT",), ("ACL",), ("SECURITY", "LABEL")} and namespace == "-":
+        return _publication_name_for_toc_entry(fields[namespace_index + 1 :])
+
+    if description == ("PUBLICATION", "TABLE"):
+        return fields[namespace_index + 1] if namespace_index + 1 < len(fields) else None
+
+    if description == ("PUBLICATION", "TABLES", "IN", "SCHEMA"):
+        return fields[namespace_index + 1] if namespace_index + 1 < len(fields) else None
+
+    return None
+
+
+def _is_publication_toc_entry(fields: list[str]) -> bool:
+    description = _toc_description(fields)
+    return description[0] == "PUBLICATION" or _publication_name_for_toc_entry(fields) is not None
+
+
 def _is_excluded_supabase_toc_line(
     line: str,
     excluded_extensions: dict[str, str],
+    excluded_schemas: frozenset[str],
 ) -> bool:
-    """Return True only if a pg_restore --list TOC line belongs to an excluded
-    Supabase-managed extension or its dedicated schema."""
+    """Return True only for Supabase-managed TOC entries outside verification scope."""
     stripped = line.strip()
-    if not stripped or stripped.startswith(";") or ";" not in stripped:
+    if not stripped:
         return False
 
-    _, rest = stripped.split(";", 1)
-    tokens = rest.strip().split()
-    if len(tokens) < 5:
+    obj = _toc_object_fields(stripped)
+    if obj is None:
         return False
 
-    # tokens[0] = class_oid, tokens[1] = obj_oid
-    obj = tokens[2:]
     ext_names = set(excluded_extensions.keys())
-    ext_schemas = {schema for schema in excluded_extensions.values() if schema}
+    ext_schemas = set(excluded_schemas)
 
-    # EXTENSION - <ext_name>
-    if len(obj) >= 3 and obj[0] == "EXTENSION" and obj[1] == "-" and obj[2] in ext_names:
+    if len(obj) >= 3 and obj[:2] == ["EXTENSION", "-"] and obj[2] in ext_names:
         return True
-    # COMMENT - EXTENSION <ext_name>
-    if len(obj) >= 4 and obj[0] == "COMMENT" and obj[1] == "-" and obj[2] == "EXTENSION" and obj[3] in ext_names:
-        return True
-    # SCHEMA - <schema>
-    if len(obj) >= 3 and obj[0] == "SCHEMA" and obj[1] == "-" and obj[2] in ext_schemas:
-        return True
-    # ACL/COMMENT - SCHEMA <schema>
-    if len(obj) >= 4 and obj[0] in {"ACL", "COMMENT"} and obj[1] == "-" and obj[2] == "SCHEMA" and obj[3] in ext_schemas:
-        return True
-    # Two-word object types: TABLE DATA <schema> ..., DEFAULT ACL <schema> ..., etc.
+
     if (
-        len(obj) >= 3
-        and obj[0] in {"TABLE", "DEFAULT", "FK", "MATERIALIZED", "FOREIGN", "EVENT", "SECURITY"}
-        and obj[2] in ext_schemas
+        len(obj) >= 4
+        and obj[:3] == ["COMMENT", "-", "EXTENSION"]
+        and obj[3] in ext_names
     ):
         return True
-    # Single-word object types: <TYPE> <schema> <name> ...
-    if len(obj) >= 2 and obj[1] in ext_schemas:
+
+    if _toc_entry_schema(obj) in ext_schemas:
         return True
 
-    return False
+    if (
+        len(obj) >= 4
+        and obj[0] == "POLICY"
+        and (obj[1], obj[2], obj[3]) in SUPABASE_MANAGED_POLICIES
+    ):
+        return True
 
+    if (
+        len(obj) >= 3
+        and obj[0] == "ROW"
+        and obj[1] == "SECURITY"
+        and len(obj) >= 4
+        and (obj[2], obj[3]) in SUPABASE_MANAGED_ROW_SECURITY
+    ):
+        return True
+
+    return _publication_name_for_toc_entry(obj) in SUPABASE_MANAGED_PUBLICATIONS
 
 def filter_toc_for_target(
     toc_text: str,
     available_extensions: set[str],
 ) -> tuple[str, list[str]]:
-    """Filter out only Supabase-managed extensions (and their dedicated schemas)
-    that are unavailable on the restore target. Returns (filtered_toc, excluded_lines)."""
+    """Exclude Supabase-managed objects outside application-data verification scope."""
     unavailable_supabase = {
         ext: schema
         for ext, schema in SUPABASE_MANAGED_EXTENSIONS.items()
         if ext not in available_extensions
     }
-    if not unavailable_supabase:
-        return toc_text, []
+    excluded_schemas = SUPABASE_MANAGED_SCHEMAS | frozenset(
+        schema for schema in unavailable_supabase.values() if schema
+    )
 
     kept_lines: list[str] = []
     excluded_lines: list[str] = []
     for line in toc_text.splitlines():
-        if _is_excluded_supabase_toc_line(line, unavailable_supabase):
+        if _is_excluded_supabase_toc_line(line, unavailable_supabase, excluded_schemas):
             excluded_lines.append(line.strip())
-            kept_lines.append(f"; EXCLUDED (unavailable Supabase extension): {line}")
+            kept_lines.append(f"; EXCLUDED (Supabase-managed, outside verification scope): {line}")
         else:
             kept_lines.append(line)
 
@@ -421,11 +658,7 @@ def verify_backup_and_restore(
     trip_id: int | None = None,
 ) -> dict[str, object]:
     """Dump source DB with an exported snapshot, restore into disposable target DB, and verify."""
-    for binary in ("pg_dump", "pg_restore"):
-        if shutil.which(binary) is None:
-            raise RuntimeError(
-                f"Required PostgreSQL client tool '{binary}' was not found on PATH."
-            )
+    client_tools, client_versions = validate_postgres17_client_tools()
 
     protected = PROTECTED_DB_NAMES | {source_cfg.database, target_cfg.admin_database}
     disposable_db = make_disposable_db_name(target_cfg.db_prefix, protected_names=protected)
@@ -453,12 +686,13 @@ def verify_backup_and_restore(
             )
             try:
                 snapshot_id = export_source_snapshot(src_conn)
+                source_server_version = require_postgres17_server(src_conn, "source")
                 source_counts = fetch_table_counts(src_conn)
                 source_trip = fetch_trip_snapshot(src_conn, trip_id=trip_id)
 
                 _run_checked(
                     [
-                        "pg_dump",
+                        client_tools["pg_dump"],
                         "--host", source_cfg.host,
                         "--port", str(source_cfg.port),
                         "--username", source_cfg.user,
@@ -493,14 +727,27 @@ def verify_backup_and_restore(
                 autocommit=True,
             )
             try:
+                target_server_version = require_postgres17_server(
+                    target_probe_conn, "target"
+                )
                 available_extensions = fetch_available_extensions(target_probe_conn)
             finally:
                 target_probe_conn.close()
 
-            toc_output = _run_checked(["pg_restore", "--list", str(dump_path)], env=target_env)
+            toc_output = _run_checked(
+                [client_tools["pg_restore"], "--list", str(dump_path)],
+                env=target_env,
+                echo_stdout=False,
+            )
             filtered_toc, excluded_items = filter_toc_for_target(toc_output, available_extensions)
+            excluded_item_set = set(excluded_items)
+            for line in toc_output.splitlines():
+                fields = _toc_object_fields(line)
+                if fields and _is_publication_toc_entry(fields):
+                    disposition = "EXCLUDED" if line.strip() in excluded_item_set else "RETAINED"
+                    print(f"Publication TOC {disposition}: {line.strip()}")
             restore_cmd = [
-                "pg_restore",
+                client_tools["pg_restore"],
                 "--host", target_cfg.host,
                 "--port", str(target_cfg.port),
                 "--username", target_cfg.user,
@@ -553,6 +800,9 @@ def verify_backup_and_restore(
                 "target_host": target_cfg.host,
                 "disposable_database": disposable_db,
                 "snapshot_id": snapshot_id,
+                "source_server_version": source_server_version,
+                "target_server_version": target_server_version,
+                "client_versions": client_versions,
                 "excluded_supabase_items": excluded_items,
                 "table_counts": restored_counts,
                 "verified_trip": restored_trip,
@@ -603,13 +853,16 @@ def main(argv: list[str] | None = None) -> int:
 
     print("BACKUP/RESTORE VERIFICATION PASSED")
     print(f"Source database: {summary['source_database']} ({summary['source_host']})")
+    print(f"Source PostgreSQL server: {summary['source_server_version']}")
     print(f"Target host: {summary['target_host']}")
+    print(f"Target PostgreSQL server: {summary['target_server_version']}")
+    print(f"PostgreSQL client tools: {summary['client_versions']}")
     print(f"Disposable database (cleaned up): {summary['disposable_database']}")
     print(f"Snapshot ID: {summary['snapshot_id']}")
     excluded = summary.get("excluded_supabase_items") or []
     if excluded:
         print(
-            "NOTE: Excluded unavailable Supabase-managed items from vanilla PostgreSQL restore "
+            "NOTE: Excluded Supabase-managed items outside application-data verification scope "
             "(this is an application schema/data verification, not a full Supabase-environment restore):"
         )
         for item in excluded:

@@ -123,16 +123,26 @@ Open the frontend at http://localhost:5173, the API at http://localhost:8000, or
 
 Automate PostgreSQL backup (`pg_dump`) and restore verification (`pg_restore`) using a consistent source snapshot (`pg_export_snapshot()` + `pg_dump --snapshot`) and a **separate disposable** PostgreSQL restore target (never modifying or overwriting the source database):
 
-```bash
-cp backend/.env.backup-restore.example backend/.env.backup-restore
-# Edit backend/.env.backup-restore with your disposable local PostgreSQL target credentials
-cd backend
-python scripts/verify_backup_restore.py [--trip-id 1]
+Requirements: Docker Engine/Desktop with Docker Compose V2.17 or newer (`up --wait` support), Python with `backend/requirements.txt` installed, and PostgreSQL 17 `pg_dump`/`pg_restore` client tools on `PATH`. The source, disposable target, and both client tools must use PostgreSQL 17; the verifier checks these major versions before restoring. The disposable target is the plain `postgres:17` image; no local Supabase stack is needed.
+
+From the repository root in PowerShell:
+
+```powershell
+if (-not (Test-Path backend\.env.backup-restore)) {
+    Copy-Item backend\.env.backup-restore.example backend\.env.backup-restore
+}
+# Keep the target values at 127.0.0.1:5433, user/password postgres,
+# admin database postgres; these select only the disposable local container.
+docker compose version
+docker version --format '{{.Server.Version}}'
+python backend\scripts\run_backup_restore_docker.py --trip-id 1
 ```
 
-Requires `pg_dump` and `pg_restore` on `PATH`, source connection settings in `backend/.env` (or `DATABASE_*` env vars), and target connection settings in `backend/.env.backup-restore`. The script exports a read-only `REPEATABLE READ` snapshot on the source database, reads expected counts and runs `pg_dump --snapshot` under that same snapshot, restores into a uniquely named disposable database on the separate target server, verifies row counts across `users`, `trips`, `trip_members`, `sos_alerts`, `expenses`, `expense_splits`, and `settlements` plus the target trip's related rows, and drops the disposable database on completion or failure.
+The runner reads source settings from `backend/.env` (or `DATABASE_*` environment variables) and the separate disposable-target settings from `backend/.env.backup-restore`. It starts the Compose project `tripmanager-backup-restore`, binds PostgreSQL only to `127.0.0.1:5433`, waits for the database health check, runs the verifier, then removes the disposable database, container, and volume on success or failure. It refuses to reuse or remove existing Docker resources for that project. The target config must retain the local connection values shown above; the verifier independently refuses to restore into the source database.
 
-> **Vanilla PostgreSQL target note:** When restoring from Supabase into a vanilla PostgreSQL container, the verifier checks `pg_available_extensions` on the target and narrowly excludes the Supabase-managed `supabase_vault` extension (and its `vault` schema objects) from the `pg_restore --use-list` TOC if `supabase_vault` is unavailable. All `public` application tables, data, and `--exit-on-error` enforcement remain active; this verifies application schema/data restoration rather than a full Supabase-environment restore.
+**Supabase scope:** No Supabase roles, schemas, functions, or compatibility stubs are created on the target. For a vanilla target, the restore TOC excludes the Supabase-managed `auth` and `realtime` schemas and their entries; the `supabase_realtime` publication entries; the `public.sos_alerts` row-security marker and only its `sos_alerts_members_select` policy (the policy depends on Supabase's `auth.jwt()` and `authenticated` role); and, only when unavailable on the target, the `supabase_vault` extension plus its dedicated `vault` schema entries. Owner and privilege restoration is disabled with `--no-owner` and `--no-privileges`. Other application-schema restore errors are not filtered and fail because `pg_restore --exit-on-error` remains enabled. The excluded policy and Supabase-managed objects are **not** functionally verified.
+
+The verifier confirms a successful application-schema/data restore, matching counts for `users`, `trips`, `trip_members`, `sos_alerts`, `expenses`, `expense_splits`, and `settlements`, and a selected trip's ID, code, title, and related member/SOS/expense counts against the same read-only `REPEATABLE READ` source snapshot used by `pg_dump --snapshot`. This is an application-data restore check, **not** a full Supabase disaster-recovery test.
 
 ### Common Docker Commands
 
