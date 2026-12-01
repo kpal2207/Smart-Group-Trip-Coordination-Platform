@@ -139,6 +139,10 @@ export async function loadTripDetailsSnapshot({
     });
     return response.data;
   } catch (error) {
+    const status = error?.response?.status;
+    if ((status === 403 || status === 404) && ownerIsCurrent(user, getActiveUserId, signal)) {
+      await cache.deleteTripDetails(user.id, tripId);
+    }
     if (!mayUseCacheAfterFailure(error, signal)) throw error;
     return readOffline();
   }

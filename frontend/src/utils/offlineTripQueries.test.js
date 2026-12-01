@@ -13,7 +13,21 @@ function memoryCache() {
   const records = new Map();
   return createOfflineTripCache({
     async get(key) { return records.get(key)?.data ?? null; },
-    async put(record) { records.set(record.key, record); },
+    async put(record, visibleTripIds) {
+      records.set(record.key, record);
+      if (visibleTripIds) {
+        for (const [key, snapshot] of records) {
+          if (snapshot.userId === record.userId && snapshot.kind === 'trip' && !visibleTripIds.has(snapshot.recordId)) {
+            records.delete(key);
+          }
+        }
+      }
+    },
+    async deleteTrip(key, listKey, tripId) {
+      records.delete(key);
+      const list = records.get(listKey);
+      if (list) list.data = list.data.filter((trip) => String(trip.id) !== tripId);
+    },
     async deleteByUser(userId) {
       for (const [key, value] of records) {
         if (value.userId === String(userId)) records.delete(key);
@@ -145,3 +159,22 @@ test('cold offline queries hydrate list and detail snapshots through TanStack Qu
     onlineManager.setOnline(wasOnline);
   }
 });
+
+
+for (const status of [403, 404]) {
+  test(`an authoritative ${status} removes the saved trip and its offline overview entry`, async () => {
+    const cache = memoryCache();
+    const scope = { user: { id: 17 }, tripId: trip.id, cache, getActiveUserId: () => '17' };
+    await cache.cacheMyTrips(17, [trip]);
+    await cache.cacheTripDetails(17, trip.id, trip);
+    await assert.rejects(
+      loadTripDetailsSnapshot({
+        ...scope,
+        fetchTrip: async () => { throw { response: { status } }; },
+      }),
+      (error) => error?.response?.status === status,
+    );
+    assert.deepEqual(await cache.getMyTrips(17), []);
+    await assert.rejects(loadTripDetailsSnapshot({ ...scope, isOnline: false }), OfflineSnapshotUnavailableError);
+  });
+}

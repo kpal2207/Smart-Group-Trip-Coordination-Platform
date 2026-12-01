@@ -11,7 +11,21 @@ function createMemoryAdapter() {
   return {
     records,
     async get(key) { return records.get(key)?.data ?? null; },
-    async put(record) { records.set(record.key, record); },
+    async put(record, visibleTripIds) {
+      records.set(record.key, record);
+      if (visibleTripIds) {
+        for (const [key, snapshot] of records) {
+          if (snapshot.userId === record.userId && snapshot.kind === 'trip' && !visibleTripIds.has(snapshot.recordId)) {
+            records.delete(key);
+          }
+        }
+      }
+    },
+    async deleteTrip(key, listKey, tripId) {
+      records.delete(key);
+      const list = records.get(listKey);
+      if (list) list.data = list.data.filter((trip) => String(trip.id) !== tripId);
+    },
     async deleteByUser(userId) {
       for (const [key, record] of records.entries()) {
         if (record.userId === String(userId)) records.delete(key);
@@ -92,4 +106,19 @@ test('array snapshots apply the allowlist independently to every trip record', (
 test('cache rejects snapshots without a user identity', async () => {
   const cache = createOfflineTripCache(createMemoryAdapter());
   await assert.rejects(cache.cacheMyTrips(null, []), /userId is required/);
+});
+
+
+test('refreshing the overview prunes only trips missing from that account', async () => {
+  const cache = createOfflineTripCache(createMemoryAdapter());
+  await cache.cacheTripDetails(17, 1, { id: 1 });
+  await cache.cacheTripDetails(17, 2, { id: 2 });
+  await cache.cacheTripDetails(18, 2, { id: 2 });
+
+  await cache.cacheMyTrips(17, [{ id: 1 }]);
+
+  assert.deepEqual(await cache.getMyTrips(17), [{ id: 1 }]);
+  assert.deepEqual(await cache.getTripDetails(17, 1), { id: 1 });
+  assert.equal(await cache.getTripDetails(17, 2), null);
+  assert.deepEqual(await cache.getTripDetails(18, 2), { id: 2 });
 });

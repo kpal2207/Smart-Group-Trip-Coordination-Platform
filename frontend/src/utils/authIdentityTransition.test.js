@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { transitionPrivateIdentity } from './authIdentityTransition.js';
+import { createIdentityTransitionQueue, transitionPrivateIdentity } from './authIdentityTransition.js';
 
 function setup(cleanup = async () => {}) {
   const calls = [];
@@ -86,4 +86,33 @@ test('same-user online/offline trust transition cancels queries but preserves sa
     forceReset: true,
   });
   assert.deepEqual(s.calls, ['cancel-queries', 'clear-query-cache']);
+});
+
+
+test('a second identity transition cannot overtake pending cache deletion', async () => {
+  const enqueue = createIdentityTransitionQueue();
+  const calls = [];
+  let releaseCleanup;
+  const cleanup = new Promise((resolve) => { releaseCleanup = resolve; });
+
+  const first = enqueue(async () => {
+    calls.push('cleanup-started');
+    await cleanup;
+    calls.push('cleanup-finished');
+  });
+  const second = enqueue(() => { calls.push('next-account-installed'); });
+
+  await Promise.resolve();
+  assert.deepEqual(calls, ['cleanup-started']);
+  releaseCleanup();
+  await Promise.all([first, second]);
+  assert.deepEqual(calls, ['cleanup-started', 'cleanup-finished', 'next-account-installed']);
+});
+
+test('a rejected cleanup does not prevent the next queued transition from retrying', async () => {
+  const enqueue = createIdentityTransitionQueue();
+  const first = enqueue(() => { throw new Error('IndexedDB unavailable'); });
+  const second = enqueue(() => 'retry ran');
+  await assert.rejects(first, /IndexedDB unavailable/);
+  assert.equal(await second, 'retry ran');
 });

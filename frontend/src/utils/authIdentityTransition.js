@@ -1,3 +1,12 @@
+export function createIdentityTransitionQueue() {
+  let pending = Promise.resolve();
+  return (transition) => {
+    const result = pending.then(transition);
+    pending = result.catch(() => {});
+    return result;
+  };
+}
+
 export async function transitionPrivateIdentity({
   previousUserId,
   nextUserId,

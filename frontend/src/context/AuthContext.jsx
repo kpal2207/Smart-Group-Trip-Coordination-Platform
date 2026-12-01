@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { getMe } from '../api/auth';
 import { supabase } from '../utils/supabase';
 import { offlineTripCache } from '../utils/offlineTripCache';
-import { transitionPrivateIdentity } from '../utils/authIdentityTransition';
+import { createIdentityTransitionQueue, transitionPrivateIdentity } from '../utils/authIdentityTransition';
 import { restoreOfflineUserAfterSessionFailure, restoreOfflineUserFromProfile } from '../utils/offlineAuthProfile';
 
 export const AuthContext = createContext();
@@ -13,12 +13,16 @@ const ACTIVE_USER_STORAGE_KEY = 'convoysync:active-user-id';
 const ACTIVE_SUPABASE_USER_KEY = 'convoysync:active-supabase-user-id';
 const OFFLINE_AUTH_PROFILE_KEY = 'convoysync:offline-auth-profile';
 const OFFLINE_READ_ONLY_KEY = 'convoysync:offline-read-only';
+const PENDING_CACHE_OWNER_KEY = 'convoysync:pending-cache-owner';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const queryClient = useQueryClient();
   const userRef = useRef(null);
+  const transitionQueueRef = useRef(null);
+  transitionQueueRef.current ??= createIdentityTransitionQueue();
+  const logoutInProgressRef = useRef(false);
   const syncSequenceRef = useRef(0);
   const syncAbortControllerRef = useRef(null);
 
@@ -27,51 +31,64 @@ export const AuthProvider = ({ children }) => {
     supabase?.realtime?.setAuth?.(null);
   };
 
-  const setAuthenticatedUser = async (nextUser, isCurrent = () => true) => {
-    const previousUserId = userRef.current?.id ?? localStorage.getItem(ACTIVE_USER_STORAGE_KEY);
-    const nextUserId = nextUser?.id ?? null;
+  const setAuthenticatedUser = (nextUser, isCurrent = () => true) =>
+    transitionQueueRef.current(async () => {
+      if (!isCurrent()) return false;
+      const previousUserId = userRef.current?.id ?? localStorage.getItem(ACTIVE_USER_STORAGE_KEY);
+      const nextUserId = nextUser?.id ?? null;
 
-    try {
-      await transitionPrivateIdentity({
-        previousUserId,
-        nextUserId,
-        queryClient,
-        cache: offlineTripCache,
-        forceReset: Boolean(userRef.current?.__offlineProfile) !== Boolean(nextUser?.__offlineProfile),
-        onIdentityCleared: () => {
-          // Remove this before awaiting IndexedDB so old in-flight reads cannot write.
-          localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
-          userRef.current = null;
-          setUser(null);
-        },
-      });
-    } catch (error) {
-      // Never expose a new account when previous-account cleanup failed.
-      clearBackendCredentials();
-      localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
-      localStorage.removeItem(OFFLINE_AUTH_PROFILE_KEY);
-      localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
-      userRef.current = null;
-      setUser(null);
-      throw error;
-    }
+      try {
+        const pendingOwner = localStorage.getItem(PENDING_CACHE_OWNER_KEY);
+        if (pendingOwner != null) {
+          await offlineTripCache.clearUser(pendingOwner);
+          localStorage.removeItem(PENDING_CACHE_OWNER_KEY);
+          if (!isCurrent() || nextUser?.__offlineProfile) return false;
+        }
 
-    if (!isCurrent()) return false;
+        const clearingOldAccount = previousUserId != null && String(previousUserId) !== String(nextUserId);
+        if (clearingOldAccount) localStorage.setItem(PENDING_CACHE_OWNER_KEY, String(previousUserId));
+        await transitionPrivateIdentity({
+          previousUserId,
+          nextUserId,
+          queryClient,
+          cache: offlineTripCache,
+          forceReset: Boolean(userRef.current?.__offlineProfile) !== Boolean(nextUser?.__offlineProfile),
+          onIdentityCleared: () => {
+            // Remove this before awaiting IndexedDB so old in-flight reads cannot write.
+            localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
+            userRef.current = null;
+            setUser(null);
+          },
+        });
+        if (clearingOldAccount) localStorage.removeItem(PENDING_CACHE_OWNER_KEY);
+      } catch (error) {
+        // Never expose a new account when previous-account cleanup failed.
+        clearBackendCredentials();
+        localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
+        localStorage.removeItem(OFFLINE_AUTH_PROFILE_KEY);
+        localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
+        userRef.current = null;
+        setUser(null);
+        throw error;
+      }
 
-    if (nextUserId == null) {
-      localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
-      localStorage.removeItem(OFFLINE_AUTH_PROFILE_KEY);
-      localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
-    } else {
-      localStorage.setItem(ACTIVE_USER_STORAGE_KEY, String(nextUserId));
-    }
+      if (!isCurrent()) return false;
 
-    userRef.current = nextUser;
-    setUser(nextUser);
-    return true;
-  };
+      if (nextUserId == null) {
+        localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
+        localStorage.removeItem(OFFLINE_AUTH_PROFILE_KEY);
+        localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
+      } else {
+        localStorage.setItem(ACTIVE_USER_STORAGE_KEY, String(nextUserId));
+      }
+
+      userRef.current = nextUser;
+      setUser(nextUser);
+      return true;
+    });
 
   const syncBackendUser = async (token, supabaseUserId) => {
+    if (token && logoutInProgressRef.current) return null;
     const sequence = ++syncSequenceRef.current;
     syncAbortControllerRef.current?.abort();
     syncAbortControllerRef.current = null;
@@ -81,7 +98,7 @@ export const AuthProvider = ({ children }) => {
       try {
         await setAuthenticatedUser(null, () => sequence === syncSequenceRef.current);
       } finally {
-        localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
+        if (sequence === syncSequenceRef.current) localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
       }
       return null;
     }
@@ -243,11 +260,7 @@ export const AuthProvider = ({ children }) => {
             if (session?.access_token) {
               await syncBackendUser(session.access_token, session.user?.id);
             } else if (event === 'SIGNED_OUT') {
-              syncSequenceRef.current += 1;
-              syncAbortControllerRef.current?.abort();
-              clearBackendCredentials();
-              await setAuthenticatedUser(null);
-              localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
+              await syncBackendUser(null);
             }
           });
           subscription = data?.subscription;
@@ -325,6 +338,8 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
+    if (logoutInProgressRef.current) return;
+    logoutInProgressRef.current = true;
     syncSequenceRef.current += 1;
     syncAbortControllerRef.current?.abort();
     clearBackendCredentials();
@@ -333,10 +348,14 @@ export const AuthProvider = ({ children }) => {
     try {
       await setAuthenticatedUser(null);
     } finally {
-      if (supabase?.auth) {
-        const { error } = await supabase.auth.signOut({ scope: 'local' });
-        // Supabase clears the local session for device-local sign-out even if revocation is offline.
-        if (error && !isAuthRetryableFetchError(error)) console.warn('Supabase sign-out failed:', error);
+      try {
+        if (supabase?.auth) {
+          const { error } = await supabase.auth.signOut({ scope: 'local' });
+          // Supabase clears the local session for device-local sign-out even if revocation is offline.
+          if (error && !isAuthRetryableFetchError(error)) console.warn('Supabase sign-out failed:', error);
+        }
+      } finally {
+        logoutInProgressRef.current = false;
       }
     }
   };
