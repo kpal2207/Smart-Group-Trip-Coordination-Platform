@@ -3,11 +3,14 @@
 .env.*
 !.env.example
 !.env.docker.example
+!.env.staging.example
+!.env.production.example
 *.env.local
 backend/.env
 backend/.env.*
 !backend/.env.example
 !backend/.env.docker.example
+!backend/.env.backup-restore.example
 
 # ===== Python =====
 __pycache__/

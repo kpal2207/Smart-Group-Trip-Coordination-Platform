@@ -28,7 +28,7 @@ import {
 } from '../api/trip';
 import { getConvoyLocations } from '../api/telemetry';
 import { offlineTripCache } from '../utils/offlineTripCache';
-import { ACTIVE_USER_STORAGE_KEY, loadTripDetailsSnapshot } from '../utils/offlineTripQueries';
+import { ACTIVE_USER_STORAGE_KEY, offlineSnapshotQueryOptions, loadTripDetailsSnapshot } from '../utils/offlineTripQueries';
 import { subscribeToTripRealtime } from '../utils/tripRealtime';
 import { AuthContext } from '../context/AuthContext';
 import { supabase } from '../utils/supabase';
@@ -109,6 +109,7 @@ const TripDetails = () => {
   }, [activeTab]);
 
   const { data: trip, isLoading, error } = useQuery({
+    ...offlineSnapshotQueryOptions,
     queryKey: ['trip', tripId, user?.id],
     enabled: Boolean(tripId && user?.id),
     queryFn: ({ signal }) => loadTripDetailsSnapshot({

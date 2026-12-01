@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { createOfflineTripCache } from './offlineTripCache.js';
 import {
+  offlineSnapshotQueryOptions,
   loadMyTripsSnapshot,
   loadTripDetailsSnapshot,
   OfflineSnapshotUnavailableError,
@@ -107,4 +109,39 @@ test('late response after account switch cannot repopulate previous user cache',
     isOnline: true,
   });
   assert.equal(await cache.getMyTrips(17), null);
+});
+
+
+test('cold offline queries hydrate list and detail snapshots through TanStack Query', async () => {
+  const cache = memoryCache();
+  await cache.cacheMyTrips(17, [trip]);
+  await cache.cacheTripDetails(17, trip.id, trip);
+  const user = { id: 17, __offlineProfile: true };
+  const scope = { user, cache, getActiveUserId: () => '17', isOnline: false };
+  const noNetwork = async () => assert.fail('offline queries must use only local data');
+  const client = new QueryClient();
+  const wasOnline = onlineManager.isOnline();
+  onlineManager.setOnline(false);
+  const list = new QueryObserver(client, {
+    ...offlineSnapshotQueryOptions,
+    queryKey: ['myTrips', user.id],
+    queryFn: ({ signal }) => loadMyTripsSnapshot({ ...scope, signal, fetchTrips: noNetwork }),
+  });
+  const details = new QueryObserver(client, {
+    ...offlineSnapshotQueryOptions,
+    queryKey: ['trip', trip.id, user.id],
+    queryFn: ({ signal }) => loadTripDetailsSnapshot({ ...scope, signal, tripId: trip.id, fetchTrip: noNetwork }),
+  });
+  const unsubscribeList = list.subscribe(() => {});
+  const unsubscribeDetails = details.subscribe(() => {});
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(list.getCurrentResult().data, { trips: [trip], offline: true });
+    assert.deepEqual(details.getCurrentResult().data, { ...trip, __offlineSnapshot: true });
+  } finally {
+    unsubscribeList();
+    unsubscribeDetails();
+    client.clear();
+    onlineManager.setOnline(wasOnline);
+  }
 });

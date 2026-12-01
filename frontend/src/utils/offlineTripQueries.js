@@ -1,3 +1,6 @@
+// Snapshot queries can read IndexedDB when TanStack Query is offline.
+export const offlineSnapshotQueryOptions = { networkMode: 'always' };
+
 export const ACTIVE_USER_STORAGE_KEY = 'convoysync:active-user-id';
 
 export class OfflineSnapshotUnavailableError extends Error {

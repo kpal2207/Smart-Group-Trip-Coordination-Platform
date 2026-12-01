@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from sqlalchemy import (
     Column, Integer, String, Text, Date, DateTime,
     ForeignKey, UniqueConstraint, Enum as SAEnum,
-    Numeric, CheckConstraint, TypeDecorator
+    Numeric, CheckConstraint, TypeDecorator, Index
 )
 import enum
 from sqlalchemy.orm import relationship
@@ -123,6 +123,8 @@ class Trip(Base):
             "trip_status IN ('active', 'ended')",
             name="ck_trips_status_valid",
         ),
+        Index("ix_trips_trip_status", "trip_status"),
+        Index("ix_trips_created_at", "created_at"),
     )
 
     # Relationships
@@ -151,6 +153,7 @@ class TripMember(Base):
     # Prevent duplicate memberships at the DB level
     __table_args__ = (
         UniqueConstraint("trip_id", "user_id", name="uq_trip_member"),
+        Index("ix_trip_members_trip_id_rsvp_status", "trip_id", "rsvp_status"),
     )
 
     # Relationships

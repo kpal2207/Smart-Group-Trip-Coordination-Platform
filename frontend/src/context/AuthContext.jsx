@@ -1,10 +1,11 @@
 import React, { createContext, useState, useEffect, useRef } from 'react';
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { getMe } from '../api/auth';
 import { supabase } from '../utils/supabase';
 import { offlineTripCache } from '../utils/offlineTripCache';
 import { transitionPrivateIdentity } from '../utils/authIdentityTransition';
-import { restoreOfflineUserFromProfile } from '../utils/offlineAuthProfile';
+import { restoreOfflineUserAfterSessionFailure, restoreOfflineUserFromProfile } from '../utils/offlineAuthProfile';
 
 export const AuthContext = createContext();
 
@@ -109,15 +110,12 @@ export const AuthProvider = ({ children }) => {
       localStorage.setItem(ACTIVE_SUPABASE_USER_KEY, normalizedSupabaseUserId);
     }
 
-    // The offline guard is removed only while validating the current Supabase token.
-    localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
-    localStorage.setItem('access_token', token);
     const controller = new AbortController();
     syncAbortControllerRef.current = controller;
 
     let response;
     try {
-      response = await getMe({ signal: controller.signal });
+      response = await getMe({ signal: controller.signal, validationToken: token });
     } catch (error) {
       if (sequence !== syncSequenceRef.current || controller.signal.aborted) return null;
 
@@ -184,6 +182,7 @@ export const AuthProvider = ({ children }) => {
         backendUserId: String(response.data.id),
       }));
     }
+    localStorage.setItem('access_token', token);
     localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
     supabase?.realtime?.setAuth?.(token);
     // Re-fetch any query data that may have been hydrated from an offline snapshot.
@@ -197,11 +196,34 @@ export const AuthProvider = ({ children }) => {
 
     const restoreCurrentSession = async () => {
       if (!supabase?.auth) return;
+      const sequence = syncSequenceRef.current;
+      const isCurrent = () => mounted && sequence === syncSequenceRef.current;
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (mounted && session?.access_token) {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (!isCurrent()) return;
+        if (session?.access_token) {
           await syncBackendUser(session.access_token, session.user?.id);
+          return;
         }
+
+        if (isAuthRetryableFetchError(error)) {
+          const offlineUser = restoreOfflineUserAfterSessionFailure({
+            profile: JSON.parse(localStorage.getItem(OFFLINE_AUTH_PROFILE_KEY) || 'null'),
+            activeSupabaseUserId: localStorage.getItem(ACTIVE_SUPABASE_USER_KEY),
+            activeBackendUserId: localStorage.getItem(ACTIVE_USER_STORAGE_KEY),
+            error,
+            isOnline: navigator.onLine,
+          });
+          if (offlineUser) {
+            clearBackendCredentials();
+            localStorage.setItem(OFFLINE_READ_ONLY_KEY, 'true');
+            await setAuthenticatedUser(offlineUser, isCurrent);
+          }
+          return;
+        }
+
+        // A missing or rejected session is authoritative. Do not reopen old snapshots.
+        await syncBackendUser(null);
       } catch (error) {
         console.warn('Supabase session check failed:', error);
       }
@@ -306,11 +328,16 @@ export const AuthProvider = ({ children }) => {
     syncSequenceRef.current += 1;
     syncAbortControllerRef.current?.abort();
     clearBackendCredentials();
+    localStorage.removeItem(OFFLINE_AUTH_PROFILE_KEY);
+    localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
     try {
-      if (supabase?.auth) await supabase.auth.signOut();
-    } finally {
       await setAuthenticatedUser(null);
-      localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
+    } finally {
+      if (supabase?.auth) {
+        const { error } = await supabase.auth.signOut({ scope: 'local' });
+        // Supabase clears the local session for device-local sign-out even if revocation is offline.
+        if (error && !isAuthRetryableFetchError(error)) console.warn('Supabase sign-out failed:', error);
+      }
     }
   };
 

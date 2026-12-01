@@ -6,7 +6,7 @@ import { getMyTrips } from '../api/trip';
 import TripCard from '../components/TripCard';
 import { AuthContext } from '../context/AuthContext';
 import { offlineTripCache } from '../utils/offlineTripCache';
-import { ACTIVE_USER_STORAGE_KEY, loadMyTripsSnapshot, OfflineSnapshotUnavailableError } from '../utils/offlineTripQueries';
+import { ACTIVE_USER_STORAGE_KEY, offlineSnapshotQueryOptions, loadMyTripsSnapshot, OfflineSnapshotUnavailableError } from '../utils/offlineTripQueries';
 
 const MyTrips = () => {
   const { user } = useContext(AuthContext);
@@ -34,6 +34,7 @@ const MyTrips = () => {
     refetch,
     isFetching,
   } = useQuery({
+    ...offlineSnapshotQueryOptions,
     queryKey: ['myTrips', user?.id],
     enabled: Boolean(user?.id),
     queryFn: ({ signal }) => loadMyTripsSnapshot({

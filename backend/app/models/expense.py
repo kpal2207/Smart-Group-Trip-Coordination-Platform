@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import enum
 from sqlalchemy import (
     Column, Integer, String, Text, Numeric, Boolean,
-    DateTime, ForeignKey, Enum as SAEnum
+    DateTime, ForeignKey, Enum as SAEnum, Index
 )
 from sqlalchemy.orm import relationship
 
@@ -71,6 +71,12 @@ class Expense(Base):
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_expenses_trip_id_status", "trip_id", "status"),
+        Index("ix_expenses_currency", "currency"),
+        Index("ix_expenses_created_at", "created_at"),
     )
 
     # Relationships
