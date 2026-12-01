@@ -22,6 +22,10 @@ import {
   SOS_HOLD_DURATION_MS,
   SOS_CANCEL_WINDOW_MS,
   SOS_REALTIME_EVENTS,
+  getSosChannelTopic,
+  buildSosChannelConfig,
+  syncRealtimeAuthFromSupabase,
+  handlePrivateSosBroadcast,
   extractSosCoordinates,
   buildSosSmsDraft,
   dispatchServerConfirmedSos,
@@ -81,38 +85,60 @@ const SosSenderPanel = ({
     }
   };
 
-  // Initial load + Supabase Realtime subscription for SOS lifecycle events (no 5s polling loop)
+  // Initial load + private Supabase Realtime subscription (no 5s polling loop, no payload secrets)
   useEffect(() => {
     if (!tripId) return undefined;
     refreshActiveAlerts();
 
     if (!supabase) return undefined;
-    const channel = supabase
-      .channel(`sos-alerts:${tripId}`, {
-        config: { broadcast: { self: false } },
-      })
-      .on('broadcast', { event: SOS_REALTIME_EVENTS.TRIGGERED }, () => refreshActiveAlerts())
-      .on('broadcast', { event: SOS_REALTIME_EVENTS.ACKNOWLEDGED }, () => refreshActiveAlerts())
-      .on('broadcast', { event: SOS_REALTIME_EVENTS.CANCELLED }, () => refreshActiveAlerts())
-      .on('broadcast', { event: SOS_REALTIME_EVENTS.RESOLVED }, () => refreshActiveAlerts())
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'sos_alerts', filter: `trip_id=eq.${tripId}` },
-        () => refreshActiveAlerts()
-      )
-      .subscribe((status) => {
-        const connected = status === 'SUBSCRIBED';
-        sosRealtimeConnectedRef.current = connected;
-        if (connected) {
-          refreshActiveAlerts();
-        }
-      });
+    let isCancelled = false;
+    let channel = null;
 
-    sosChannelRef.current = channel;
+    const handleBroadcastEvent = async ({ payload }) => {
+      try {
+        const result = await handlePrivateSosBroadcast({
+          tripId,
+          payload,
+          fetchActiveSosApi: getActiveSosAlerts,
+        });
+        if (!isCancelled && result.fetched) {
+          setActiveAlerts(result.alerts);
+        }
+      } catch (err) {
+        console.warn('Authorized SOS fetch after private broadcast failed:', err);
+      }
+    };
+
+    const connectPrivateChannel = async () => {
+      await syncRealtimeAuthFromSupabase(supabase);
+      if (isCancelled) return;
+
+      channel = supabase
+        .channel(getSosChannelTopic(tripId), buildSosChannelConfig())
+        .on('broadcast', { event: SOS_REALTIME_EVENTS.TRIGGERED }, handleBroadcastEvent)
+        .on('broadcast', { event: SOS_REALTIME_EVENTS.ACKNOWLEDGED }, handleBroadcastEvent)
+        .on('broadcast', { event: SOS_REALTIME_EVENTS.CANCELLED }, handleBroadcastEvent)
+        .on('broadcast', { event: SOS_REALTIME_EVENTS.RESOLVED }, handleBroadcastEvent)
+        .subscribe((status) => {
+          const connected = status === 'SUBSCRIBED';
+          sosRealtimeConnectedRef.current = connected;
+          if (connected) {
+            refreshActiveAlerts();
+          }
+        });
+
+      sosChannelRef.current = channel;
+    };
+
+    connectPrivateChannel();
+
     return () => {
+      isCancelled = true;
       sosRealtimeConnectedRef.current = false;
-      if (sosChannelRef.current === channel) sosChannelRef.current = null;
-      supabase.removeChannel(channel);
+      if (channel) {
+        if (sosChannelRef.current === channel) sosChannelRef.current = null;
+        supabase.removeChannel(channel);
+      }
     };
   }, [tripId]);
 
@@ -172,7 +198,7 @@ const SosSenderPanel = ({
     }
 
     try {
-      const { alert } = await dispatchServerConfirmedSos({
+      const { alert, broadcastConfirmed } = await dispatchServerConfirmedSos({
         tripId: activeTripId,
         payload,
         submitSosApi: createSosAlert,
@@ -185,7 +211,9 @@ const SosSenderPanel = ({
       setSosMessage('');
       setActiveAlerts((prev) => [alert, ...prev.filter((item) => item.id !== alert.id)]);
       controllerRef.current?.markSent(
-        `SOS #${alert.id} active — group members notified.`
+        broadcastConfirmed
+          ? `SOS #${alert.id} saved and broadcast delivered.`
+          : `SOS #${alert.id} saved. Live broadcast was skipped or unconfirmed.`
       );
     } catch (err) {
       stopSiren();
@@ -266,7 +294,7 @@ const SosSenderPanel = ({
         acknowledge: SOS_REALTIME_EVENTS.ACKNOWLEDGED,
         resolve: SOS_REALTIME_EVENTS.RESOLVED,
       };
-      publishSosRealtimeEvent(
+      await publishSosRealtimeEvent(
         sosChannelRef.current,
         eventMap[action],
         updated,

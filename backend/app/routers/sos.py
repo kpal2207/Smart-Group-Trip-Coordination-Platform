@@ -40,16 +40,21 @@ def _get_trip_and_sos_alert(
     trip_id: int,
     sos_id: int,
     user_id: int,
+    *,
+    lock_alert: bool = False,
 ) -> tuple[Trip, SOSAlert]:
     """Load trip (verifying membership) and SOS alert with cross-trip isolation."""
     trip, _ = require_trip_and_member(db, trip_id, user_id)
 
-    alert = (
+    query = (
         db.query(SOSAlert)
         .options(selectinload(SOSAlert.user))
         .filter(SOSAlert.id == sos_id)
-        .first()
     )
+    if lock_alert:
+        query = query.with_for_update()
+
+    alert = query.first()
     if alert is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -63,6 +68,46 @@ def _get_trip_and_sos_alert(
         )
 
     return trip, alert
+
+
+def _apply_active_sos_transition(
+    db: Session,
+    alert: SOSAlert,
+    *,
+    target_status: SOSStatus,
+    conflict_detail: str,
+    update_resolved_at: bool,
+) -> None:
+    """Atomically transition an active SOS alert or raise 409 Conflict if it lost a race."""
+    if alert.status != SOSStatus.active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=conflict_detail,
+        )
+
+    now = datetime.now(timezone.utc)
+    update_values = {
+        SOSAlert.status: target_status,
+        SOSAlert.updated_at: now,
+    }
+    if update_resolved_at:
+        update_values[SOSAlert.resolved_at] = now
+
+    updated_rows = (
+        db.query(SOSAlert)
+        .filter(
+            SOSAlert.id == alert.id,
+            SOSAlert.trip_id == alert.trip_id,
+            SOSAlert.status == SOSStatus.active,
+        )
+        .update(update_values, synchronize_session=False)
+    )
+    if updated_rows == 0:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=conflict_detail,
+        )
 
 
 def _notify_sos_creator(
@@ -188,16 +233,16 @@ def acknowledge_sos_alert(
     current_user: User = Depends(get_current_user),
 ) -> SOSResponse:
     """Allow the trip host to acknowledge an active SOS alert and notify the sender."""
-    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id)
+    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id, lock_alert=True)
     require_trip_host(trip, current_user.id, detail="Only the trip host can acknowledge an SOS alert.")
 
-    if alert.status != SOSStatus.active:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Only active SOS alerts can be acknowledged.",
-        )
-
-    alert.updated_at = datetime.now(timezone.utc)
+    _apply_active_sos_transition(
+        db,
+        alert,
+        target_status=SOSStatus.active,
+        conflict_detail="Only active SOS alerts can be acknowledged.",
+        update_resolved_at=False,
+    )
     _notify_sos_creator(
         db,
         alert,
@@ -208,6 +253,7 @@ def acknowledge_sos_alert(
     )
 
     db.commit()
+    db.expire(alert)
     db.refresh(alert)
     return _build_sos_response(alert)
 
@@ -229,19 +275,16 @@ def resolve_sos_alert(
     current_user: User = Depends(get_current_user),
 ) -> SOSResponse:
     """Allow the trip host to mark an active SOS alert as resolved."""
-    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id)
+    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id, lock_alert=True)
     require_trip_host(trip, current_user.id, detail="Only the trip host can resolve an SOS alert.")
 
-    if alert.status != SOSStatus.active:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Only active SOS alerts can be resolved.",
-        )
-
-    now = datetime.now(timezone.utc)
-    alert.status = SOSStatus.resolved
-    alert.resolved_at = now
-    alert.updated_at = now
+    _apply_active_sos_transition(
+        db,
+        alert,
+        target_status=SOSStatus.resolved,
+        conflict_detail="Only active SOS alerts can be resolved.",
+        update_resolved_at=True,
+    )
     _notify_sos_creator(
         db,
         alert,
@@ -252,6 +295,7 @@ def resolve_sos_alert(
     )
 
     db.commit()
+    db.expire(alert)
     db.refresh(alert)
     return _build_sos_response(alert)
 
@@ -263,6 +307,7 @@ def resolve_sos_alert(
     responses={
         403: {"description": "Caller is not authorized to cancel this SOS alert."},
         404: {"description": "Trip or SOS alert not found."},
+        409: {"description": "Only active SOS alerts can be cancelled."},
     },
 )
 def cancel_sos_alert(
@@ -271,8 +316,8 @@ def cancel_sos_alert(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> SOSResponse:
-    """Cancel an SOS alert. Only the alert creator or the trip host can cancel it."""
-    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id)
+    """Cancel an active SOS alert. Only the alert creator or the trip host can cancel it."""
+    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id, lock_alert=True)
 
     # Authorization: Only the creator or the trip host can cancel
     is_creator = alert.user_id == current_user.id
@@ -283,12 +328,16 @@ def cancel_sos_alert(
             detail="Only the creator or the trip host can cancel an SOS alert.",
         )
 
-    now = datetime.now(timezone.utc)
-    alert.status = SOSStatus.cancelled
-    alert.resolved_at = now
-    alert.updated_at = now
+    _apply_active_sos_transition(
+        db,
+        alert,
+        target_status=SOSStatus.cancelled,
+        conflict_detail="Only active SOS alerts can be cancelled.",
+        update_resolved_at=True,
+    )
 
     db.commit()
+    db.expire(alert)
     db.refresh(alert)
 
     return _build_sos_response(alert)

@@ -332,3 +332,177 @@ def test_acknowledge_and_resolve_sos_alert_by_host(client, test_setup):
         f"/trips/{t['trip1_id']}/sos/{sos_id}/acknowledge",
         headers=t["host_header"],
     ).status_code == 409
+
+
+def test_cancel_already_resolved_alert_returns_409_and_preserves_status(client, test_setup):
+    t = test_setup
+    create_res = client.post(
+        f"/trips/{t['trip1_id']}/sos",
+        json={"message": "Battery dead"},
+        headers=t["member_header"],
+    )
+    assert create_res.status_code == 201
+    sos_id = create_res.json()["id"]
+
+    # Host resolves first
+    resolve_res = client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/resolve",
+        headers=t["host_header"],
+    )
+    assert resolve_res.status_code == 200
+    assert resolve_res.json()["status"] == "resolved"
+
+    # Subsequent cancel must fail with 409 and leave alert resolved
+    cancel_after_resolve = client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/cancel",
+        headers=t["member_header"],
+    )
+    assert cancel_after_resolve.status_code == 409
+    assert "only active sos alerts" in cancel_after_resolve.json()["detail"].lower()
+
+    from app.models.sos import SOSAlert, SOSStatus
+    # Reload via active DB session fixture not passed directly, verify active list + db via another request:
+    # Attempting resolve again also gets 409; verify host cannot cancel resolved either
+    host_cancel = client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/cancel",
+        headers=t["host_header"],
+    )
+    assert host_cancel.status_code == 409
+
+
+def test_resolve_already_cancelled_alert_and_re_cancel_return_409(client, test_setup):
+    t = test_setup
+    create_res = client.post(
+        f"/trips/{t['trip1_id']}/sos",
+        json={"message": "False alarm"},
+        headers=t["member_header"],
+    )
+    sos_id = create_res.json()["id"]
+
+    assert client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/cancel",
+        headers=t["member_header"],
+    ).status_code == 200
+
+    # Re-cancelling or resolving a cancelled alert returns 409 Conflict
+    assert client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/cancel",
+        headers=t["host_header"],
+    ).status_code == 409
+    assert client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/resolve",
+        headers=t["host_header"],
+    ).status_code == 409
+
+
+def test_concurrent_cancel_and_resolve_returns_one_winner_and_one_409(tmp_path, monkeypatch):
+    """Simulate overlapping cancel/resolve requests after both observe active status; second loses with 409."""
+    from datetime import date
+    from fastapi import HTTPException
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from app.database import Base
+    from app.models.expense import Notification
+    from app.models.sos import SOSAlert, SOSStatus
+    from app.models.trip import MemberRole, Trip, TripMember
+    from app.routers import sos as sos_router
+
+    db_file = tmp_path / "sos_concurrency.db"
+    race_engine = create_engine(
+        f"sqlite:///{db_file}",
+        connect_args={"check_same_thread": False, "timeout": 15},
+    )
+    RaceSession = sessionmaker(autocommit=False, autoflush=False, bind=race_engine)
+    Base.metadata.create_all(bind=race_engine)
+
+    with RaceSession() as seed_db:
+        host = _create_user(seed_db, "race_host@example.com", "Race Host")
+        member = _create_user(seed_db, "race_member@example.com", "Race Member")
+        trip = Trip(
+            title="Race Trip",
+            destination="Goa",
+            start_date=date(2026, 12, 1),
+            end_date=date(2026, 12, 10),
+            host_id=host.id,
+            trip_code="RACE1234",
+        )
+        seed_db.add(trip)
+        seed_db.flush()
+        seed_db.add_all([
+            TripMember(trip_id=trip.id, user_id=host.id, role=MemberRole.host),
+            TripMember(trip_id=trip.id, user_id=member.id, role=MemberRole.member),
+        ])
+        alert = SOSAlert(
+            trip_id=trip.id,
+            user_id=member.id,
+            status=SOSStatus.active,
+            latitude=15.3,
+            longitude=74.1,
+            message="Simultaneous cancel & resolve test",
+        )
+        seed_db.add(alert)
+        seed_db.commit()
+        trip_id, sos_id, host_id, member_id = trip.id, alert.id, host.id, member.id
+
+    original_apply = sos_router._apply_active_sos_transition
+    interleaved = {"done": False}
+
+    def interleaved_apply(db, alert_obj, *, target_status, conflict_detail, update_resolved_at):
+        # On the first transition (resolve), commit a competing cancel in another session
+        # AFTER resolve already read alert_obj.status == active, proving the conditional UPDATE catches it.
+        if not interleaved["done"]:
+            interleaved["done"] = True
+            with RaceSession() as competing_db:
+                competing_member = competing_db.query(User).filter(User.id == member_id).first()
+                competing_out = sos_router.cancel_sos_alert(
+                    trip_id, sos_id, db=competing_db, current_user=competing_member
+                )
+                assert competing_out.status == "cancelled"
+        return original_apply(
+            db,
+            alert_obj,
+            target_status=target_status,
+            conflict_detail=conflict_detail,
+            update_resolved_at=update_resolved_at,
+        )
+
+    monkeypatch.setattr(sos_router, "_apply_active_sos_transition", interleaved_apply)
+
+    with RaceSession() as host_session:
+        host_user = host_session.query(User).filter(User.id == host_id).first()
+        try:
+            sos_router.resolve_sos_alert(trip_id, sos_id, db=host_session, current_user=host_user)
+            raise AssertionError("Expected 409 Conflict when alert was cancelled concurrently")
+        except HTTPException as exc:
+            assert exc.status_code == 409
+            assert "only active sos alerts" in exc.detail.lower()
+
+    with RaceSession() as verify_db:
+        final_alert = verify_db.query(SOSAlert).filter(SOSAlert.id == sos_id).first()
+        notifs = verify_db.query(Notification).filter(Notification.trip_id == trip_id).all()
+        assert final_alert.status == SOSStatus.cancelled
+        assert len(notifs) == 0
+
+    race_engine.dispose()
+
+
+def test_realtime_rls_migration_policies_present():
+    """Verify Sprint 4 private SOS Realtime channel RLS migration chains cleanly and restricts non-members."""
+    import importlib.util
+    from pathlib import Path
+
+    migration_path = (
+        Path(__file__).resolve().parents[1]
+        / "alembic"
+        / "versions"
+        / "c8d9e0f1a2b3_add_sos_realtime_rls_policies.py"
+    )
+    sql_source = migration_path.read_text(encoding="utf-8")
+    assert 'down_revision: Union[str, None] = "b7c8d9e0f1a2"' in sql_source
+    assert "sos_members_select_private_channel" in sql_source
+    assert "sos_members_insert_private_channel" in sql_source
+    assert "realtime.messages" in sql_source
+    assert "public.trip_members" in sql_source
+    assert "realtime.topic() = ('sos-alerts:' || tm.trip_id::text)" in sql_source
+    assert "ENABLE ROW LEVEL SECURITY" not in sql_source

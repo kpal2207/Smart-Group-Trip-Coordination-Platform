@@ -8,6 +8,7 @@
 
 export const SOS_HOLD_DURATION_MS = 2000;
 export const SOS_CANCEL_WINDOW_MS = 5000;
+export const SOS_CHANNEL_PREFIX = 'sos-alerts:';
 
 export const SOS_REALTIME_EVENTS = {
   TRIGGERED: 'sos_triggered',
@@ -15,6 +16,19 @@ export const SOS_REALTIME_EVENTS = {
   CANCELLED: 'sos_cancelled',
   RESOLVED: 'sos_resolved',
 };
+
+export function getSosChannelTopic(tripId) {
+  return `${SOS_CHANNEL_PREFIX}${tripId}`;
+}
+
+export function buildSosChannelConfig() {
+  return {
+    config: {
+      private: true,
+      broadcast: { self: false },
+    },
+  };
+}
 
 /**
  * Validates coordinates for SOS dispatch/SMS without inventing defaults or
@@ -80,28 +94,47 @@ export function buildSosSmsDraft({
 }
 
 /**
- * Publishes an SOS lifecycle event over Supabase Realtime only when the channel is connected.
+ * Syncs the authenticated Supabase JWT onto the Realtime websocket client so
+ * private channel RLS authorization (`realtime.messages`) receives user identity.
  */
-export function publishSosRealtimeEvent(channel, event, alert, isRealtimeConnected = false) {
-  if (!channel || !isRealtimeConnected || !alert) return false;
-  channel.send({
-    type: 'broadcast',
-    event,
-    payload: {
-      id: alert.id,
-      trip_id: alert.trip_id,
-      user_id: alert.user_id,
-      user_name: alert.user_name ?? null,
-      status: alert.status,
-      latitude: alert.latitude ?? null,
-      longitude: alert.longitude ?? null,
-      message: alert.message ?? null,
-      created_at: alert.created_at ?? null,
-      updated_at: alert.updated_at ?? null,
-      resolved_at: alert.resolved_at ?? null,
-    },
-  });
-  return true;
+export async function syncRealtimeAuthFromSupabase(supabaseClient, tokenOverride = null) {
+  if (!supabaseClient?.realtime?.setAuth) return false;
+  try {
+    let token = tokenOverride;
+    if (!token && supabaseClient.auth?.getSession) {
+      const { data } = await supabaseClient.auth.getSession();
+      token = data?.session?.access_token ?? null;
+    }
+    if (!token) return false;
+    await supabaseClient.realtime.setAuth(token);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Publishes a minimal SOS lifecycle signal (alert ID and event type only — never
+ * GPS coordinates or notes) over a private Supabase Realtime channel.
+ * Resolves true ONLY when Supabase confirms delivery (`'ok'`).
+ */
+export async function publishSosRealtimeEvent(channel, event, alert, isRealtimeConnected = false) {
+  if (!channel || !isRealtimeConnected || !alert || alert.id == null || !event) {
+    return false;
+  }
+  try {
+    const result = await channel.send({
+      type: 'broadcast',
+      event,
+      payload: {
+        alert_id: alert.id,
+        event,
+      },
+    });
+    return result === 'ok';
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -125,14 +158,31 @@ export async function dispatchServerConfirmedSos({
     throw new Error('Backend did not return a valid SOS alert record.');
   }
 
-  const broadcastSent = publishSosRealtimeEvent(
+  const broadcastConfirmed = await publishSosRealtimeEvent(
     channel,
     SOS_REALTIME_EVENTS.TRIGGERED,
     savedAlert,
     isRealtimeConnected
   );
 
-  return { alert: savedAlert, broadcastSent };
+  return { alert: savedAlert, broadcastConfirmed };
+}
+
+/**
+ * Handles a minimal private broadcast event (`{ alert_id, event }`) by fetching
+ * full alert details from the authorized backend SOS API.
+ */
+export async function handlePrivateSosBroadcast({
+  tripId,
+  payload,
+  fetchActiveSosApi,
+}) {
+  if (!payload || payload.alert_id == null || typeof fetchActiveSosApi !== 'function') {
+    return { fetched: false, alerts: null };
+  }
+  const response = await fetchActiveSosApi(tripId);
+  const alerts = Array.isArray(response?.data) ? response.data : [];
+  return { fetched: true, alerts };
 }
 
 /**

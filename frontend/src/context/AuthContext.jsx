@@ -13,9 +13,11 @@ export const AuthProvider = ({ children }) => {
     if (!token) {
       setUser(null);
       localStorage.removeItem('access_token');
+      supabase?.realtime?.setAuth?.(null);
       return null;
     }
     localStorage.setItem('access_token', token);
+    supabase?.realtime?.setAuth?.(token);
     try {
       const res = await getMe();
       setUser(res.data);
@@ -139,6 +141,7 @@ export const AuthProvider = ({ children }) => {
       if (supabase?.auth) await supabase.auth.signOut();
     } finally {
       localStorage.removeItem('access_token');
+      supabase?.realtime?.setAuth?.(null);
       setUser(null);
     }
   };
