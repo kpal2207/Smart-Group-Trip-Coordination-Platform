@@ -216,6 +216,45 @@ def get_active_sos_alerts(
     return [_build_sos_response(alert) for alert in alerts]
 
 
+def _host_transition_sos_alert(
+    db: Session,
+    trip_id: int,
+    sos_id: int,
+    current_user: User,
+    *,
+    host_detail: str,
+    target_status: SOSStatus,
+    conflict_detail: str,
+    update_resolved_at: bool,
+    notification_type: str,
+    notification_message: str,
+) -> SOSResponse:
+    """Execute a host-only atomic SOS state transition and notify the alert creator."""
+    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id, lock_alert=True)
+    require_trip_host(trip, current_user.id, detail=host_detail)
+
+    _apply_active_sos_transition(
+        db,
+        alert,
+        target_status=target_status,
+        conflict_detail=conflict_detail,
+        update_resolved_at=update_resolved_at,
+    )
+    _notify_sos_creator(
+        db,
+        alert,
+        trip_id,
+        current_user.id,
+        notification_type,
+        notification_message,
+    )
+
+    db.commit()
+    db.expire(alert)
+    db.refresh(alert)
+    return _build_sos_response(alert)
+
+
 @router.post(
     "/{trip_id}/sos/{sos_id}/acknowledge",
     response_model=SOSResponse,
@@ -233,29 +272,18 @@ def acknowledge_sos_alert(
     current_user: User = Depends(get_current_user),
 ) -> SOSResponse:
     """Allow the trip host to acknowledge an active SOS alert and notify the sender."""
-    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id, lock_alert=True)
-    require_trip_host(trip, current_user.id, detail="Only the trip host can acknowledge an SOS alert.")
-
-    _apply_active_sos_transition(
+    return _host_transition_sos_alert(
         db,
-        alert,
+        trip_id,
+        sos_id,
+        current_user,
+        host_detail="Only the trip host can acknowledge an SOS alert.",
         target_status=SOSStatus.active,
         conflict_detail="Only active SOS alerts can be acknowledged.",
         update_resolved_at=False,
+        notification_type="sos_acknowledged",
+        notification_message=f"{current_user.name} (Host) acknowledged your SOS alert.",
     )
-    _notify_sos_creator(
-        db,
-        alert,
-        trip_id,
-        current_user.id,
-        "sos_acknowledged",
-        f"{current_user.name} (Host) acknowledged your SOS alert.",
-    )
-
-    db.commit()
-    db.expire(alert)
-    db.refresh(alert)
-    return _build_sos_response(alert)
 
 
 @router.post(
@@ -275,29 +303,18 @@ def resolve_sos_alert(
     current_user: User = Depends(get_current_user),
 ) -> SOSResponse:
     """Allow the trip host to mark an active SOS alert as resolved."""
-    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id, lock_alert=True)
-    require_trip_host(trip, current_user.id, detail="Only the trip host can resolve an SOS alert.")
-
-    _apply_active_sos_transition(
+    return _host_transition_sos_alert(
         db,
-        alert,
+        trip_id,
+        sos_id,
+        current_user,
+        host_detail="Only the trip host can resolve an SOS alert.",
         target_status=SOSStatus.resolved,
         conflict_detail="Only active SOS alerts can be resolved.",
         update_resolved_at=True,
+        notification_type="sos_resolved",
+        notification_message=f"{current_user.name} (Host) resolved your SOS alert.",
     )
-    _notify_sos_creator(
-        db,
-        alert,
-        trip_id,
-        current_user.id,
-        "sos_resolved",
-        f"{current_user.name} (Host) resolved your SOS alert.",
-    )
-
-    db.commit()
-    db.expire(alert)
-    db.refresh(alert)
-    return _build_sos_response(alert)
 
 
 @router.post(

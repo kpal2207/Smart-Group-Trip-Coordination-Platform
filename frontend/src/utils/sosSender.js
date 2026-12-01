@@ -25,9 +25,31 @@ export function buildSosChannelConfig() {
   return {
     config: {
       private: true,
-      broadcast: { self: false },
+      broadcast: { ack: true, self: false },
     },
   };
+}
+
+/**
+ * Shared postgres_changes filter config for access-controlled SOS table updates.
+ */
+export function buildSosPostgresChangesConfig(tripId) {
+  return {
+    event: '*',
+    schema: 'public',
+    table: 'sos_alerts',
+    filter: `trip_id=eq.${tripId}`,
+  };
+}
+
+/**
+ * Formats sender confirmation copy strictly reflecting what is verified:
+ * API persistence vs server Realtime acknowledgement (without claiming member receipt).
+ */
+export function formatSosDispatchFeedback(alertId, broadcastAcknowledged) {
+  return broadcastAcknowledged
+    ? `SOS #${alertId} saved. Live broadcast acknowledged by server.`
+    : `SOS #${alertId} saved. Live broadcast failed or was skipped — active alerts will refresh on sync.`;
 }
 
 /**
@@ -168,6 +190,8 @@ export async function dispatchServerConfirmedSos({
   return { alert: savedAlert, broadcastConfirmed };
 }
 
+const VALID_SOS_EVENTS = new Set(Object.values(SOS_REALTIME_EVENTS));
+
 /**
  * Handles a minimal private broadcast event (`{ alert_id, event }`) by fetching
  * full alert details from the authorized backend SOS API.
@@ -177,7 +201,12 @@ export async function handlePrivateSosBroadcast({
   payload,
   fetchActiveSosApi,
 }) {
-  if (!payload || payload.alert_id == null || typeof fetchActiveSosApi !== 'function') {
+  if (
+    !payload ||
+    payload.alert_id == null ||
+    !VALID_SOS_EVENTS.has(payload.event) ||
+    typeof fetchActiveSosApi !== 'function'
+  ) {
     return { fetched: false, alerts: null };
   }
   const response = await fetchActiveSosApi(tripId);

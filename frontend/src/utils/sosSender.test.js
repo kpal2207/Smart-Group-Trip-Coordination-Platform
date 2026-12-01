@@ -7,6 +7,8 @@ import {
   SOS_REALTIME_EVENTS,
   getSosChannelTopic,
   buildSosChannelConfig,
+  buildSosPostgresChangesConfig,
+  formatSosDispatchFeedback,
   syncRealtimeAuthFromSupabase,
   handlePrivateSosBroadcast,
   extractSosCoordinates,
@@ -221,14 +223,31 @@ describe('Offline SOS SMS draft and coordinate extraction', () => {
 });
 
 describe('Server-confirmed SOS dispatch & siren helper', () => {
-  it('configures a private SOS Realtime channel topic', () => {
+  it('configures a private SOS Realtime channel with server broadcast ack and postgres_changes filter', () => {
     assert.equal(getSosChannelTopic(42), 'sos-alerts:42');
     assert.deepEqual(buildSosChannelConfig(), {
       config: {
         private: true,
-        broadcast: { self: false },
+        broadcast: { ack: true, self: false },
       },
     });
+    assert.deepEqual(buildSosPostgresChangesConfig(42), {
+      event: '*',
+      schema: 'public',
+      table: 'sos_alerts',
+      filter: 'trip_id=eq.42',
+    });
+  });
+
+  it('formats accurate dispatch confirmation reflecting API save vs server ack only', () => {
+    const ackMsg = formatSosDispatchFeedback(99, true);
+    assert.match(ackMsg, /SOS #99 saved/);
+    assert.match(ackMsg, /acknowledged by server/i);
+    assert.doesNotMatch(ackMsg, /members notified/i);
+
+    const skippedMsg = formatSosDispatchFeedback(99, false);
+    assert.match(skippedMsg, /SOS #99 saved/);
+    assert.match(skippedMsg, /failed or was skipped/i);
   });
 
   it('syncs Supabase Realtime auth token safely', async () => {
@@ -331,6 +350,15 @@ describe('Server-confirmed SOS dispatch & siren helper', () => {
       },
     });
     assert.equal(skipped.fetched, false);
+
+    const unknownEvent = await handlePrivateSosBroadcast({
+      tripId: 42,
+      payload: { alert_id: 99, event: 'unknown_event' },
+      fetchActiveSosApi: async () => {
+        throw new Error('should not be called');
+      },
+    });
+    assert.equal(unknownEvent.fetched, false);
   });
 
   it('never broadcasts if backend rejects or fails', async () => {

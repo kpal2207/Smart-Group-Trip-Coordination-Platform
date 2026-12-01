@@ -488,8 +488,9 @@ def test_concurrent_cancel_and_resolve_returns_one_winner_and_one_409(tmp_path, 
 
 
 def test_realtime_rls_migration_policies_present():
-    """Verify Sprint 4 private SOS Realtime channel RLS migration chains cleanly and restricts non-members."""
+    """Verify Sprint 4 SOS Realtime RLS policies use trusted top-level email claims and protect sos_alerts."""
     import importlib.util
+    import inspect
     from pathlib import Path
 
     migration_path = (
@@ -498,11 +499,18 @@ def test_realtime_rls_migration_policies_present():
         / "versions"
         / "c8d9e0f1a2b3_add_sos_realtime_rls_policies.py"
     )
-    sql_source = migration_path.read_text(encoding="utf-8")
-    assert 'down_revision: Union[str, None] = "b7c8d9e0f1a2"' in sql_source
-    assert "sos_members_select_private_channel" in sql_source
-    assert "sos_members_insert_private_channel" in sql_source
-    assert "realtime.messages" in sql_source
-    assert "public.trip_members" in sql_source
-    assert "realtime.topic() = ('sos-alerts:' || tm.trip_id::text)" in sql_source
-    assert "ENABLE ROW LEVEL SECURITY" not in sql_source
+    spec = importlib.util.spec_from_file_location("sos_realtime_rls_migration", migration_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    upgrade_sql = inspect.getsource(module.upgrade)
+    assert module.down_revision == "b7c8d9e0f1a2"
+    assert "user_metadata" not in upgrade_sql
+    assert "auth.jwt() ->> 'email'" in upgrade_sql
+    assert "sos_members_select_private_channel" in upgrade_sql
+    assert "sos_members_insert_private_channel" in upgrade_sql
+    assert "sos_alerts_members_select" in upgrade_sql
+    assert "ALTER TABLE public.sos_alerts ENABLE ROW LEVEL SECURITY;" in upgrade_sql
+    assert "ALTER PUBLICATION supabase_realtime ADD TABLE public.sos_alerts;" in upgrade_sql
+    assert "realtime.topic() = ('sos-alerts:' || tm.trip_id::text)" in upgrade_sql
+    assert "ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY" not in upgrade_sql

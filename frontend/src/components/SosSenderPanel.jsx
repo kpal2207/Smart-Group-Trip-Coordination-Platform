@@ -24,6 +24,8 @@ import {
   SOS_REALTIME_EVENTS,
   getSosChannelTopic,
   buildSosChannelConfig,
+  buildSosPostgresChangesConfig,
+  formatSosDispatchFeedback,
   syncRealtimeAuthFromSupabase,
   handlePrivateSosBroadcast,
   extractSosCoordinates,
@@ -65,7 +67,16 @@ const SosSenderPanel = ({
   const sirenRef = useRef(null);
   const sosChannelRef = useRef(null);
   const sosRealtimeConnectedRef = useRef(false);
+  const refreshSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
   const latestPayloadContextRef = useRef({});
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const liveCoords = useMemo(() => extractSosCoordinates(realGpsLocation), [realGpsLocation]);
   latestPayloadContextRef.current = {
@@ -77,15 +88,18 @@ const SosSenderPanel = ({
 
   const refreshActiveAlerts = async () => {
     if (!tripId) return;
+    const seq = ++refreshSeqRef.current;
     try {
       const res = await getActiveSosAlerts(tripId);
-      setActiveAlerts(Array.isArray(res.data) ? res.data : []);
+      if (isMountedRef.current && seq === refreshSeqRef.current) {
+        setActiveAlerts(Array.isArray(res.data) ? res.data : []);
+      }
     } catch (err) {
       console.warn('Failed to load active SOS alerts:', err);
     }
   };
 
-  // Initial load + private Supabase Realtime subscription (no 5s polling loop, no payload secrets)
+  // Initial load + private broadcast (ack: true, minimal payload) + access-controlled postgres_changes fallback
   useEffect(() => {
     if (!tripId) return undefined;
     refreshActiveAlerts();
@@ -95,13 +109,14 @@ const SosSenderPanel = ({
     let channel = null;
 
     const handleBroadcastEvent = async ({ payload }) => {
+      const seq = ++refreshSeqRef.current;
       try {
         const result = await handlePrivateSosBroadcast({
           tripId,
           payload,
           fetchActiveSosApi: getActiveSosAlerts,
         });
-        if (!isCancelled && result.fetched) {
+        if (!isCancelled && isMountedRef.current && result.fetched && seq === refreshSeqRef.current) {
           setActiveAlerts(result.alerts);
         }
       } catch (err) {
@@ -113,12 +128,14 @@ const SosSenderPanel = ({
       await syncRealtimeAuthFromSupabase(supabase);
       if (isCancelled) return;
 
-      channel = supabase
-        .channel(getSosChannelTopic(tripId), buildSosChannelConfig())
-        .on('broadcast', { event: SOS_REALTIME_EVENTS.TRIGGERED }, handleBroadcastEvent)
-        .on('broadcast', { event: SOS_REALTIME_EVENTS.ACKNOWLEDGED }, handleBroadcastEvent)
-        .on('broadcast', { event: SOS_REALTIME_EVENTS.CANCELLED }, handleBroadcastEvent)
-        .on('broadcast', { event: SOS_REALTIME_EVENTS.RESOLVED }, handleBroadcastEvent)
+      channel = supabase.channel(getSosChannelTopic(tripId), buildSosChannelConfig());
+      for (const eventName of Object.values(SOS_REALTIME_EVENTS)) {
+        channel.on('broadcast', { event: eventName }, handleBroadcastEvent);
+      }
+      channel
+        .on('postgres_changes', buildSosPostgresChangesConfig(tripId), () => {
+          refreshActiveAlerts();
+        })
         .subscribe((status) => {
           const connected = status === 'SUBSCRIBED';
           sosRealtimeConnectedRef.current = connected;
@@ -207,16 +224,16 @@ const SosSenderPanel = ({
       });
 
       stopSiren();
+      if (!isMountedRef.current) return;
       setShowOfflineDraft(false);
       setSosMessage('');
       setActiveAlerts((prev) => [alert, ...prev.filter((item) => item.id !== alert.id)]);
       controllerRef.current?.markSent(
-        broadcastConfirmed
-          ? `SOS #${alert.id} saved and broadcast delivered.`
-          : `SOS #${alert.id} saved. Live broadcast was skipped or unconfirmed.`
+        formatSosDispatchFeedback(alert.id, broadcastConfirmed)
       );
     } catch (err) {
       stopSiren();
+      if (!isMountedRef.current) return;
       setShowOfflineDraft(true);
       const detail =
         err?.response?.data?.detail ||
@@ -301,6 +318,7 @@ const SosSenderPanel = ({
         sosRealtimeConnectedRef.current
       );
 
+      if (!isMountedRef.current) return;
       if (action === 'cancel' || action === 'resolve') {
         setActiveAlerts((prev) => prev.filter((item) => item.id !== alertItem.id));
       } else {
@@ -309,9 +327,13 @@ const SosSenderPanel = ({
         );
       }
     } catch (err) {
-      setActionError(err?.response?.data?.detail || `Failed to ${action} SOS alert.`);
+      if (isMountedRef.current) {
+        setActionError(err?.response?.data?.detail || `Failed to ${action} SOS alert.`);
+      }
     } finally {
-      setActionBusyId(null);
+      if (isMountedRef.current) {
+        setActionBusyId(null);
+      }
     }
   };
 
@@ -332,10 +354,13 @@ const SosSenderPanel = ({
   const handleCopySmsDraft = async () => {
     try {
       await navigator.clipboard.writeText(smsDraft.body);
+      if (!isMountedRef.current) return;
       setCopiedSms(true);
-      setTimeout(() => setCopiedSms(false), 2000);
+      setTimeout(() => {
+        if (isMountedRef.current) setCopiedSms(false);
+      }, 2000);
     } catch {
-      setCopiedSms(false);
+      if (isMountedRef.current) setCopiedSms(false);
     }
   };
 
