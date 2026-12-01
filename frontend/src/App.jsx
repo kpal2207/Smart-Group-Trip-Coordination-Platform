@@ -15,6 +15,7 @@ import JoinTrip from './pages/JoinTrip';
 import TripDetails from './pages/TripDetails';
 import ExpenseDashboard from './pages/ExpenseDashboard';
 import AddExpense from './pages/AddExpense';
+import AdminDashboard from './pages/AdminDashboard';
 import './styles/trip.css';
 import './styles/expense.css';
 
@@ -41,6 +42,9 @@ const App = () => {
             <Route path="/reset-password" element={<ResetPassword />} />
 
             {/* Protected Routes (include Navbar here or via a layout component) */}
+            <Route element={<ProtectedRoute adminOnly />}>
+              <Route path="/admin" element={<><Navbar /><AdminDashboard /></>} />
+            </Route>
             <Route element={<ProtectedRoute />}>
               <Route path="/home" element={
                 <>
