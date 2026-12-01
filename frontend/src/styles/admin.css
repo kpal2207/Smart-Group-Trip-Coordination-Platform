@@ -1,0 +1,137 @@
+.admin-dashboard {
+  width: min(1100px, calc(100% - 32px));
+  margin: 32px auto;
+}
+
+.admin-heading,
+.admin-chart-label,
+.admin-breakdown > div,
+.admin-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-heading {
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.admin-heading h1,
+.admin-heading h2 {
+  margin: 0;
+}
+
+.admin-summary,
+.admin-reports {
+  display: grid;
+  gap: 16px;
+  margin: 0 0 16px;
+}
+
+.admin-summary {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+}
+
+.admin-reports {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+
+.admin-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 18px;
+  min-width: 0;
+}
+
+.admin-card h2 {
+  font-size: 1.05rem;
+  margin-bottom: 12px;
+}
+
+.admin-summary dt,
+.admin-table small {
+  color: var(--text-muted);
+}
+
+.admin-summary dd {
+  margin: 6px 0 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.admin-chart,
+.admin-breakdown {
+  display: grid;
+  gap: 11px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-breakdown dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+}
+
+.admin-chart-track {
+  background: #edf1f7;
+  border-radius: 4px;
+  height: 8px;
+  margin-top: 5px;
+  overflow: hidden;
+}
+
+.admin-chart-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: #2563eb;
+}
+
+.admin-chart-bar--muted { background: #64748b; }
+.admin-chart-bar--alert { background: #b91c1c; }
+
+.admin-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-filter select {
+  color: inherit;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+.admin-table-wrap { overflow-x: auto; }
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.admin-table th:not(:first-child),
+.admin-table td { white-space: nowrap; }
+
+.admin-table small {
+  font-weight: 400;
+  display: block;
+}
+
+.admin-pagination {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}

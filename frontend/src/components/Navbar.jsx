@@ -2,6 +2,7 @@ import React, { useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
+import { canViewAdminReports } from '../utils/adminAccess';
 import NotificationCenter from './NotificationCenter';
 
 const Navbar = () => {
@@ -23,6 +24,7 @@ const Navbar = () => {
           {isAuthenticated ? (
             <>
               <Link to="/trips" className="btn btn-text">My Trips</Link>
+              {canViewAdminReports(user) && <Link to="/admin" className="btn btn-text">Admin</Link>}
               <NotificationCenter />
               <span className="navbar-user">Hello, {user?.name || 'User'}</span>
               <button
