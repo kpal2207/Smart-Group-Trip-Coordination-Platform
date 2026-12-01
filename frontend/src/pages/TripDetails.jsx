@@ -690,6 +690,7 @@ const TripDetails = () => {
             isHost={isHost}
             rsvpSummary={rsvpSummary}
             isLoading={isRsvpLoading}
+            isOfflineReadOnly={isOfflineReadOnly}
             onRsvpUpdated={handleRsvpUpdated}
           />
 
