@@ -656,6 +656,7 @@ const TripDetails = () => {
           <ConvoyTracker
             tripId={trip.id}
             tripTitle={trip.title}
+            isHost={isHost}
             onTelemetryUpdate={setLiveConvoyMembers}
             onTripEnded={() => queryClient.invalidateQueries({ queryKey: ['trip', tripId] })}
             isEnded={isTripEnded}

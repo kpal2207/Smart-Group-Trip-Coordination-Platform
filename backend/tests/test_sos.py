@@ -242,3 +242,93 @@ def test_sos_cross_trip_isolation(client, test_setup):
     )
     assert res.status_code == 404
     assert "not found in this trip" in res.json()["detail"].lower()
+
+    # Outsider tries to resolve or acknowledge trip 1 alert via trip 2 endpoint
+    resolve_res = client.post(
+        f"/trips/{t['trip2_id']}/sos/{sos_id}/resolve",
+        headers=t["outsider_header"],
+    )
+    assert resolve_res.status_code == 404
+
+    ack_res = client.post(
+        f"/trips/{t['trip2_id']}/sos/{sos_id}/acknowledge",
+        headers=t["outsider_header"],
+    )
+    assert ack_res.status_code == 404
+
+
+def test_create_sos_notifies_other_members(client, test_setup):
+    t = test_setup
+    res = client.post(
+        f"/trips/{t['trip1_id']}/sos",
+        json={"latitude": 15.301, "longitude": 74.128, "message": "Brake failure"},
+        headers=t["member_header"],
+    )
+    assert res.status_code == 201
+
+    host_notifs = client.get("/notifications", headers=t["host_header"]).json()
+    other_notifs = client.get("/notifications", headers=t["other_header"]).json()
+    member_notifs = client.get("/notifications", headers=t["member_header"]).json()
+    outsider_notifs = client.get("/notifications", headers=t["outsider_header"]).json()
+
+    assert any(n["notification_type"] == "sos_triggered" for n in host_notifs)
+    assert any(n["notification_type"] == "sos_triggered" for n in other_notifs)
+    assert not any(n["notification_type"] == "sos_triggered" for n in member_notifs)
+    assert len(outsider_notifs) == 0
+
+
+def test_acknowledge_and_resolve_sos_alert_by_host(client, test_setup):
+    t = test_setup
+    create_res = client.post(
+        f"/trips/{t['trip1_id']}/sos",
+        json={"latitude": 15.2993, "longitude": 74.1240, "message": "Need tow"},
+        headers=t["member_header"],
+    )
+    assert create_res.status_code == 201
+    sos_id = create_res.json()["id"]
+
+    # Non-host member cannot acknowledge or resolve
+    assert client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/acknowledge",
+        headers=t["other_header"],
+    ).status_code == 403
+    assert client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/resolve",
+        headers=t["member_header"],
+    ).status_code == 403
+
+    # Host acknowledges while alert remains active
+    ack_res = client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/acknowledge",
+        headers=t["host_header"],
+    )
+    assert ack_res.status_code == 200
+    assert ack_res.json()["status"] == "active"
+
+    # Host resolves alert
+    resolve_res = client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/resolve",
+        headers=t["host_header"],
+    )
+    assert resolve_res.status_code == 200
+    resolved = resolve_res.json()
+    assert resolved["status"] == "resolved"
+    assert resolved["resolved_at"] is not None
+
+    # Resolved alert leaves active list and notifies creator
+    active_res = client.get(f"/trips/{t['trip1_id']}/sos/active", headers=t["member_header"])
+    assert not any(a["id"] == sos_id for a in active_res.json())
+
+    member_notifs = client.get("/notifications", headers=t["member_header"]).json()
+    notif_types = {n["notification_type"] for n in member_notifs}
+    assert {"sos_acknowledged", "sos_resolved"}.issubset(notif_types)
+
+    # Re-resolving or acknowledging an already resolved alert returns 409 Conflict
+    assert client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/resolve",
+        headers=t["host_header"],
+    ).status_code == 409
+    assert client.post(
+        f"/trips/{t['trip1_id']}/sos/{sos_id}/acknowledge",
+        headers=t["host_header"],
+    ).status_code == 409

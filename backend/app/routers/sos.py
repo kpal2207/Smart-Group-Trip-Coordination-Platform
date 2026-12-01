@@ -2,12 +2,14 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.dependencies.auth import get_current_user
-from app.dependencies.trip_access import require_trip_and_member
+from app.dependencies.trip_access import require_trip_and_member, require_trip_host
+from app.models.expense import Notification
 from app.models.sos import SOSAlert, SOSStatus
+from app.models.trip import Trip, TripMember
 from app.models.user import User
 from app.schemas.sos import SOSCreate, SOSResponse
 
@@ -33,6 +35,56 @@ def _build_sos_response(alert: SOSAlert, user: User | None = None) -> SOSRespons
     )
 
 
+def _get_trip_and_sos_alert(
+    db: Session,
+    trip_id: int,
+    sos_id: int,
+    user_id: int,
+) -> tuple[Trip, SOSAlert]:
+    """Load trip (verifying membership) and SOS alert with cross-trip isolation."""
+    trip, _ = require_trip_and_member(db, trip_id, user_id)
+
+    alert = (
+        db.query(SOSAlert)
+        .options(selectinload(SOSAlert.user))
+        .filter(SOSAlert.id == sos_id)
+        .first()
+    )
+    if alert is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="SOS alert not found.",
+        )
+
+    if alert.trip_id != trip_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="SOS alert not found in this trip.",
+        )
+
+    return trip, alert
+
+
+def _notify_sos_creator(
+    db: Session,
+    alert: SOSAlert,
+    trip_id: int,
+    actor_id: int,
+    notification_type: str,
+    message: str,
+) -> None:
+    """Send a notification to the SOS creator when another trip member acts on it."""
+    if alert.user_id != actor_id:
+        db.add(
+            Notification(
+                user_id=alert.user_id,
+                trip_id=trip_id,
+                notification_type=notification_type,
+                message=message,
+            )
+        )
+
+
 @router.post(
     "/{trip_id}/sos",
     response_model=SOSResponse,
@@ -49,21 +101,42 @@ def create_sos_alert(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> SOSResponse:
-    """Trigger an emergency SOS alert. Requires trip membership."""
+    """Trigger an emergency SOS alert and notify all other trip members."""
     require_trip_and_member(db, trip_id, current_user.id)
 
     now = datetime.now(timezone.utc)
+    cleaned_message = payload.message.strip() if payload.message else None
     alert = SOSAlert(
         trip_id=trip_id,
         user_id=current_user.id,
         status=SOSStatus.active,
         latitude=payload.latitude,
         longitude=payload.longitude,
-        message=payload.message.strip() if payload.message else None,
+        message=cleaned_message or None,
         created_at=now,
         updated_at=now,
     )
     db.add(alert)
+
+    other_members = (
+        db.query(TripMember)
+        .filter(
+            TripMember.trip_id == trip_id,
+            TripMember.user_id != current_user.id,
+        )
+        .all()
+    )
+    summary_msg = alert.message or "Emergency assistance requested immediately."
+    for member in other_members:
+        db.add(
+            Notification(
+                user_id=member.user_id,
+                trip_id=trip_id,
+                notification_type="sos_triggered",
+                message=f"EMERGENCY SOS from {current_user.name}: {summary_msg}",
+            )
+        )
+
     db.commit()
     db.refresh(alert)
 
@@ -89,12 +162,98 @@ def get_active_sos_alerts(
 
     alerts = (
         db.query(SOSAlert)
+        .options(selectinload(SOSAlert.user))
         .filter(SOSAlert.trip_id == trip_id, SOSAlert.status == SOSStatus.active)
         .order_by(SOSAlert.created_at.desc())
         .all()
     )
 
     return [_build_sos_response(alert) for alert in alerts]
+
+
+@router.post(
+    "/{trip_id}/sos/{sos_id}/acknowledge",
+    response_model=SOSResponse,
+    summary="Host acknowledges an active SOS alert",
+    responses={
+        403: {"description": "Only the trip host can acknowledge an SOS alert."},
+        404: {"description": "Trip or SOS alert not found."},
+        409: {"description": "Only active SOS alerts can be acknowledged."},
+    },
+)
+def acknowledge_sos_alert(
+    trip_id: int,
+    sos_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> SOSResponse:
+    """Allow the trip host to acknowledge an active SOS alert and notify the sender."""
+    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id)
+    require_trip_host(trip, current_user.id, detail="Only the trip host can acknowledge an SOS alert.")
+
+    if alert.status != SOSStatus.active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only active SOS alerts can be acknowledged.",
+        )
+
+    alert.updated_at = datetime.now(timezone.utc)
+    _notify_sos_creator(
+        db,
+        alert,
+        trip_id,
+        current_user.id,
+        "sos_acknowledged",
+        f"{current_user.name} (Host) acknowledged your SOS alert.",
+    )
+
+    db.commit()
+    db.refresh(alert)
+    return _build_sos_response(alert)
+
+
+@router.post(
+    "/{trip_id}/sos/{sos_id}/resolve",
+    response_model=SOSResponse,
+    summary="Host resolves an active SOS alert",
+    responses={
+        403: {"description": "Only the trip host can resolve an SOS alert."},
+        404: {"description": "Trip or SOS alert not found."},
+        409: {"description": "Only active SOS alerts can be resolved."},
+    },
+)
+def resolve_sos_alert(
+    trip_id: int,
+    sos_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> SOSResponse:
+    """Allow the trip host to mark an active SOS alert as resolved."""
+    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id)
+    require_trip_host(trip, current_user.id, detail="Only the trip host can resolve an SOS alert.")
+
+    if alert.status != SOSStatus.active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only active SOS alerts can be resolved.",
+        )
+
+    now = datetime.now(timezone.utc)
+    alert.status = SOSStatus.resolved
+    alert.resolved_at = now
+    alert.updated_at = now
+    _notify_sos_creator(
+        db,
+        alert,
+        trip_id,
+        current_user.id,
+        "sos_resolved",
+        f"{current_user.name} (Host) resolved your SOS alert.",
+    )
+
+    db.commit()
+    db.refresh(alert)
+    return _build_sos_response(alert)
 
 
 @router.post(
@@ -113,21 +272,7 @@ def cancel_sos_alert(
     current_user: User = Depends(get_current_user),
 ) -> SOSResponse:
     """Cancel an SOS alert. Only the alert creator or the trip host can cancel it."""
-    trip, _ = require_trip_and_member(db, trip_id, current_user.id)
-
-    alert = db.query(SOSAlert).filter(SOSAlert.id == sos_id).first()
-    if alert is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="SOS alert not found.",
-        )
-
-    # Cross-trip isolation verification
-    if alert.trip_id != trip_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="SOS alert not found in this trip.",
-        )
+    trip, alert = _get_trip_and_sos_alert(db, trip_id, sos_id, current_user.id)
 
     # Authorization: Only the creator or the trip host can cancel
     is_creator = alert.user_id == current_user.id
@@ -135,7 +280,7 @@ def cancel_sos_alert(
     if not (is_creator or is_host):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the alert creator or the trip host can cancel an SOS alert.",
+            detail="Only the creator or the trip host can cancel an SOS alert.",
         )
 
     now = datetime.now(timezone.utc)
