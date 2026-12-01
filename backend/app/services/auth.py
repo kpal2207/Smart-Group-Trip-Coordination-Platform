@@ -5,7 +5,7 @@ from jose import JWTError, jwt
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from app.config import settings
-
+from jose.exceptions import JWKError
 # Initialize password hasher with Argon2
 password_hash_manager = PasswordHash((Argon2Hasher(),))
 
@@ -78,7 +78,7 @@ def decode_access_token(token: str) -> dict | None:
                     algorithms=["ES256", "HS256"],
                     options={"verify_aud": False},
                 )
-            except JWTError:
+            except (JWTError, JWKError):
                 pass
 
     return None
