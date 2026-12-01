@@ -107,14 +107,23 @@ test('service worker install precaches offline page and the built app assets', a
   assert.ok(keys.includes('/assets/index-example.css'));
 });
 
-test('offline saved /trips/:id navigation returns the standalone offline page', async () => {
+test('offline /trips/:id navigation boots the cached app shell for IndexedDB hydration', async () => {
   const harness = createWorkerHarness(async () => { throw new TypeError('Network unavailable'); });
   const cache = await harness.caches.open('convoysync-static-v2');
+  await cache.put('/', new Response('<div id=\"root\">cached app shell</div>'));
   await cache.put('/offline.html', new Response('<h1>ConvoySync offline fallback</h1>'));
   const responsePromise = await runFetchHandler(harness, makeRequest('/trips/42', { mode: 'navigate' }));
   assert.ok(responsePromise, 'navigation should be handled by the service worker');
   const response = await responsePromise;
   assert.equal(response.status, 200);
+  assert.match(await response.text(), /cached app shell/);
+});
+
+test('trip navigation falls back to the offline page if the app shell is not cached', async () => {
+  const harness = createWorkerHarness(async () => { throw new TypeError('Network unavailable'); });
+  const cache = await harness.caches.open('convoysync-static-v2');
+  await cache.put('/offline.html', new Response('<h1>ConvoySync offline fallback</h1>'));
+  const response = await runFetchHandler(harness, makeRequest('/trips/42', { mode: 'navigate' }));
   assert.match(await response.text(), /ConvoySync offline fallback/);
 });
 

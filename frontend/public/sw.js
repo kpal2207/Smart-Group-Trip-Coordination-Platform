@@ -69,10 +69,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Handle document navigations BEFORE API-path exclusions. A saved /trips/...
-  // URL is a page navigation; if it cannot reach the server, return our offline
-  // page. No navigation response is dynamically cached, so personalized HTML
-  // can never be persisted accidentally.
+  // Handle document navigations BEFORE API-path exclusions. Offline trip
+  // routes boot the cached SPA shell; the authenticated React view then loads
+  // a user-scoped, read-only snapshot from IndexedDB. Personalized HTML is
+  // never persisted in Cache Storage.
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
       try {
@@ -80,7 +80,9 @@ self.addEventListener('fetch', (event) => {
       } catch {
         const cache = await caches.open(CACHE_NAME);
         if (/^\/trips(?:\/|$)/i.test(url.pathname)) {
-          return (await cache.match(OFFLINE_PAGE)) || offlineResponse();
+          // Boot the cached SPA so TripDetails can hydrate its user-scoped
+          // read-only snapshot from IndexedDB. Never cache the API response.
+          return (await cache.match('/')) || (await cache.match(OFFLINE_PAGE)) || offlineResponse();
         }
         // Root/app-shell navigations use the fully precached Vite index and
         // its bundled JS/CSS. Other failed navigations can show offline.html.
