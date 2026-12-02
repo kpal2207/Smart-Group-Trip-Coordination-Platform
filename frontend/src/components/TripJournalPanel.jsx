@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../api/auth';
 import { downloadTripFile, getTripFiles, uploadTripFile } from '../api/tripFiles';
+import { buildJournalPayload, indexJournalPhotos } from '../utils/tripFiles';
+import '../styles/trip-files-journal.css';
 
 export default function TripJournalPanel({ trip, userId, canEdit }) {
   const client = useQueryClient();
@@ -13,13 +15,13 @@ export default function TripJournalPanel({ trip, userId, canEdit }) {
   const [selectedPhoto, setSelectedPhoto] = useState(null);
   const entries = useQuery({ queryKey, queryFn: ({ signal }) => api.get(path, { signal }).then(({ data }) => data), staleTime: 0 });
   const files = useQuery({ queryKey: filesKey, queryFn: ({ signal }) => getTripFiles(trip.id, { signal }).then(({ data }) => data) });
-  const photos = new Map((files.data ?? []).filter(({ filename }) => /\.(jpe?g|png|webp)$/i.test(filename)).map((file) => [file.id, file]));
+  const photos = indexJournalPhotos(files.data);
   const change = useMutation({
     mutationFn: (request) => request(), networkMode: 'always',
     onSuccess: () => { setEditor(null); setDeleteId(null); }, onSettled: () => client.invalidateQueries({ queryKey }),
   });
   const upload = useMutation({
-    mutationFn: (photo) => uploadTripFile(trip.id, photo, null, true), networkMode: 'always',
+    mutationFn: (photo) => uploadTripFile(trip.id, photo, true), networkMode: 'always',
     onSuccess: () => client.invalidateQueries({ queryKey: filesKey }),
   });
   const photo = useQuery({
@@ -36,10 +38,12 @@ export default function TripJournalPanel({ trip, userId, canEdit }) {
   const save = (event) => {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    const payload = {
-      title: fields.get('title'), notes: fields.get('notes'), entry_date: fields.get('entry_date'),
-      photo_ids: fields.getAll('photos').map(Number),
-    };
+    const payload = buildJournalPayload({
+      title: fields.get('title'),
+      notes: fields.get('notes'),
+      entryDate: fields.get('entry_date'),
+      photoIds: fields.getAll('photos'),
+    });
     change.mutate(() => editor.id ? api.put(`${path}/${editor.id}`, payload) : api.post(path, payload));
   };
 
@@ -51,13 +55,15 @@ export default function TripJournalPanel({ trip, userId, canEdit }) {
     {entries.isError && <p role="alert">Could not read the journal. <button type="button" onClick={() => entries.refetch()}>Retry</button></p>}
     {entries.isSuccess && !entries.data.length && !editor && <p className="trip-plan-empty">No journal entries yet.</p>}
     {change.isError && <p role="alert">Could not save the journal entry. Check the date, notes, and photo selection.</p>}
-    {upload.isError && <p role="alert">Could not upload the photo. Choose a JPEG, PNG, or WebP up to 5 MiB.</p>}
+    {upload.isError && <p role="alert">{typeof upload.error?.response?.data?.detail === 'string'
+      ? upload.error.response.data.detail : 'Could not upload the photo. Choose a JPEG, PNG, or WebP up to 5 MiB.'}</p>}
     {canEdit && <form className="trip-plan-actions" aria-label="Upload a journal photo" onSubmit={(event) => {
       event.preventDefault();
       upload.mutate(new FormData(event.currentTarget).get('photo'));
     }}>
       <label>Upload photo <input name="photo" type="file" accept=".jpg,.jpeg,.png,.webp" required /></label>
       <button type="submit" className="btn btn-secondary btn-sm" disabled={upload.isPending}>Upload</button>
+      <small>Up to 25 journal photos, 5 MiB each.</small>
     </form>}
     {canEdit && editor && <form className="trip-plan-editor" aria-label="Edit journal entry" onSubmit={save}>
       <fieldset disabled={change.isPending}>

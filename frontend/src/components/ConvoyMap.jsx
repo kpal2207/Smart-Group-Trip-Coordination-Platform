@@ -11,6 +11,7 @@ import {
   DEFAULT_STALE_AFTER_MS,
   MARKER_STATUS,
 } from '../utils/convoyMapUtils';
+import { buildSosMapMarkers } from '../utils/sosReceiver';
 
 /**
  * ConvoyMap — Leaflet + OpenStreetMap view of the convoy.
@@ -80,6 +81,17 @@ function destinationPinSvg() {
   );
 }
 
+function sosPinSvg() {
+  return (
+    '<svg width="34" height="46" viewBox="0 0 34 46" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<path d="M17 1C8.2 1 1 8.1 1 16.9c0 11.7 16 28.1 16 28.1s16-16.4 16-28.1C33 8.1 25.8 1 17 1z" ' +
+    'fill="#dc2626" stroke="#fef2f2" stroke-width="2.2"/>' +
+    '<circle cx="17" cy="17" r="10.5" fill="#7f1d1d"/>' +
+    '<text x="17" y="20.5" text-anchor="middle" font-family="system-ui,sans-serif" font-size="9" font-weight="800" fill="#ffffff">SOS</text>' +
+    '</svg>'
+  );
+}
+
 // Icons are cached so a marker keeps the same icon object between renders
 // (react-leaflet only calls setIcon when the prop identity changes).
 const iconCache = new Map();
@@ -96,6 +108,24 @@ function getDestinationIcon() {
         iconAnchor: [15, 42],
         popupAnchor: [0, -38],
         tooltipAnchor: [0, -38],
+      })
+    );
+  }
+  return iconCache.get(key);
+}
+
+function getSosIcon() {
+  const key = 'sos-active';
+  if (!iconCache.has(key)) {
+    iconCache.set(
+      key,
+      L.divIcon({
+        html: sosPinSvg(),
+        className: 'convoy-pin-icon convoy-pin-icon--sos',
+        iconSize: [34, 46],
+        iconAnchor: [17, 46],
+        popupAnchor: [0, -42],
+        tooltipAnchor: [0, -42],
       })
     );
   }
@@ -248,6 +278,28 @@ function DestinationPopup({ destination, route }) {
   );
 }
 
+function SosPopup({ marker }) {
+  const triggeredAt = marker.createdAt ? new Date(marker.createdAt).toLocaleTimeString() : '—';
+  return (
+    <div className="cm-popup cm-popup--sos">
+      <div className="cm-popup-title">
+        {marker.userName}
+        <span className="cm-sos-tag">SOS #{marker.id}</span>
+      </div>
+      <span className="cm-badge cm-badge--sos">{String(marker.status || 'active').toUpperCase()}</span>
+      <p className="cm-popup-sos-msg">{marker.message}</p>
+      <dl className="cm-rows">
+        <dt>Triggered</dt>
+        <dd>{triggeredAt}</dd>
+        <dt>Coordinates</dt>
+        <dd>
+          {formatCoord(marker.position[0])}, {formatCoord(marker.position[1])}
+        </dd>
+      </dl>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------- view controller */
 
 /**
@@ -351,6 +403,7 @@ export default function ConvoyMap({
   staleAfterMs = DEFAULT_STALE_AFTER_MS,
   destination = null,
   route = null,
+  sosAlerts = [],
   simulateTimeout = false,
   onToggleSimulateTimeout = null,
 }) {
@@ -382,14 +435,19 @@ export default function ConvoyMap({
     [destination]
   );
 
+  const sosMarkers = useMemo(() => buildSosMapMarkers(sosAlerts), [sosAlerts]);
+
   const points = useMemo(() => {
     const combined = markers.map((m) => m.position);
+    if (sosMarkers.length > 0) {
+      combined.push(...sosMarkers.map((s) => s.position));
+    }
     if (destinationPosition) combined.push(destinationPosition);
     if (routePositions.length >= 2) {
       combined.push(...routePositions);
     }
     return combined;
-  }, [markers, destinationPosition, routePositions]);
+  }, [markers, sosMarkers, destinationPosition, routePositions]);
 
   const fitResetKey = destinationPosition ? `${destinationPosition[0]},${destinationPosition[1]}` : '';
 
@@ -540,6 +598,23 @@ export default function ConvoyMap({
               </Popup>
             </Marker>
           ))}
+
+          {sosMarkers.map((s) => (
+            <Marker
+              key={`sos-${s.id}`}
+              position={s.position}
+              icon={getSosIcon()}
+              zIndexOffset={1500}
+              title={`SOS #${s.id}: ${s.userName}`}
+            >
+              <Tooltip permanent direction="top" className="convoy-map-label convoy-map-label--sos">
+                🚨 SOS: {s.userName}
+              </Tooltip>
+              <Popup className="convoy-map-popup" minWidth={220}>
+                <SosPopup marker={s} />
+              </Popup>
+            </Marker>
+          ))}
         </MapContainer>
 
         <button
@@ -556,7 +631,7 @@ export default function ConvoyMap({
           Fit convoy
         </button>
 
-        {markers.length === 0 && !destinationPosition && routePositions.length === 0 && (
+        {markers.length === 0 && sosMarkers.length === 0 && !destinationPosition && routePositions.length === 0 && (
           <div className="convoy-map-empty" role="status">
             <strong>No vehicle locations yet</strong>
             <span>Start “Simulate Drive” or “Share GPS” to see vehicles on the map.</span>
@@ -587,6 +662,12 @@ export default function ConvoyMap({
           <GhostGlyph />
           <span>Ghost ({counts.ghost})</span>
         </div>
+        {sosMarkers.length > 0 && (
+          <div className="legend-item">
+            <span className="legend-dot" style={{ background: '#dc2626', border: '1px solid #fecaca' }} />
+            <span>Active SOS ({sosMarkers.length})</span>
+          </div>
+        )}
         {destinationPosition && (
           <div className="legend-item">
             <span className="legend-dot" style={{ background: '#e11d48', border: '1px solid #881337' }} />

@@ -4,7 +4,8 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies.auth import get_current_user
-from app.dependencies.trip_access import require_open_trip_member, require_trip_plan_editor, require_visible_trip_membership
+from app.dependencies.trip_access import require_visible_trip_membership
+from app.dependencies.trip_collaboration_access import require_open_trip_member, require_trip_plan_editor
 from app.models.collaboration import TripPoll, TripPollVote, TripPost
 from app.models.trip import Trip, TripMember
 from app.models.user import User
@@ -27,21 +28,35 @@ def list_polls(trip_id: int, db: Session = Depends(get_db), user: User = Depends
     require_visible_trip_membership(db, trip_id, user.id)
     polls = db.scalars(select(TripPoll).where(TripPoll.trip_id == trip_id).order_by(TripPoll.id.desc())).all()
     counts = {poll.id: [0] * len(poll.options) for poll in polls}
-    totals = db.execute(select(TripPollVote.poll_id, TripPollVote.option_index, func.count()).join(
-        TripPoll, TripPoll.id == TripPollVote.poll_id,
-    ).join(TripMember, and_(TripMember.trip_id == TripPoll.trip_id, TripMember.user_id == TripPollVote.user_id)).where(
-        TripPoll.trip_id == trip_id,
-    ).group_by(TripPollVote.poll_id, TripPollVote.option_index))
+    totals = db.execute(
+        select(TripPollVote.poll_id, TripPollVote.option_index, func.count())
+        .join(TripPoll, TripPoll.id == TripPollVote.poll_id)
+        .join(TripMember, and_(TripMember.trip_id == TripPoll.trip_id, TripMember.user_id == TripPollVote.user_id))
+        .where(TripPoll.trip_id == trip_id)
+        .group_by(TripPollVote.poll_id, TripPollVote.option_index)
+    )
     for poll_id, index, count in totals:
         if poll_id in counts and 0 <= index < len(counts[poll_id]):
             counts[poll_id][index] = count
-    my_votes = dict(db.execute(select(TripPollVote.poll_id, TripPollVote.option_index).join(
-        TripPoll, TripPoll.id == TripPollVote.poll_id,
-    ).where(TripPoll.trip_id == trip_id, TripPollVote.user_id == user.id)).all())
-    return [PollResponse(
-        id=poll.id, question=poll.question, options=poll.options, vote_counts=counts[poll.id], my_vote=my_votes.get(poll.id),
-        closed=poll.closed, created_at=poll.created_at,
-    ) for poll in polls]
+    my_votes = dict(
+        db.execute(
+            select(TripPollVote.poll_id, TripPollVote.option_index)
+            .join(TripPoll, TripPoll.id == TripPollVote.poll_id)
+            .where(TripPoll.trip_id == trip_id, TripPollVote.user_id == user.id)
+        ).all()
+    )
+    return [
+        PollResponse(
+            id=poll.id,
+            question=poll.question,
+            options=poll.options,
+            vote_counts=counts[poll.id],
+            my_vote=my_votes.get(poll.id),
+            closed=poll.closed,
+            created_at=poll.created_at,
+        )
+        for poll in polls
+    ]
 
 
 @router.post("/polls", status_code=status.HTTP_201_CREATED)
@@ -57,8 +72,11 @@ def create_poll(payload: PollInput, trip: Trip = Depends(require_trip_plan_edito
 
 @router.put("/polls/{poll_id}/vote", status_code=status.HTTP_204_NO_CONTENT)
 def vote(
-    poll_id: int, payload: PollVoteInput, trip: Trip = Depends(require_open_trip_member),
-    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+    poll_id: int,
+    payload: PollVoteInput,
+    trip: Trip = Depends(require_open_trip_member),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     poll = _get_poll(db, trip.id, poll_id)
     if poll.closed:
@@ -83,14 +101,24 @@ def close_poll(poll_id: int, trip: Trip = Depends(require_trip_plan_editor), db:
 
 
 def _post_response(post: TripPost, author: str | None) -> TripPostResponse:
-    return TripPostResponse(id=post.id, author_id=post.author_id, author=author, title=post.title,
-                            body=post.body, url=post.url, created_at=post.created_at)
+    return TripPostResponse(
+        id=post.id,
+        author_id=post.author_id,
+        author=author,
+        title=post.title,
+        body=post.body,
+        url=post.url,
+        created_at=post.created_at,
+    )
 
 
 def _posts(db: Session, trip_id: int, kind: str):
-    return select(TripPost, User.name).outerjoin(User, User.id == TripPost.author_id).where(
-        TripPost.trip_id == trip_id, TripPost.kind == kind,
-    ).order_by(TripPost.id.desc())
+    return (
+        select(TripPost, User.name)
+        .outerjoin(User, User.id == TripPost.author_id)
+        .where(TripPost.trip_id == trip_id, TripPost.kind == kind)
+        .order_by(TripPost.id.desc())
+    )
 
 
 @router.get("/notes", response_model=list[TripPostResponse])
@@ -100,8 +128,12 @@ def list_notes(trip_id: int, db: Session = Depends(get_db), user: User = Depends
 
 
 @router.post("/notes", response_model=TripPostResponse, status_code=status.HTTP_201_CREATED)
-def add_note(payload: TripNoteInput, trip: Trip = Depends(require_open_trip_member), db: Session = Depends(get_db),
-             user: User = Depends(get_current_user)):
+def add_note(
+    payload: TripNoteInput,
+    trip: Trip = Depends(require_open_trip_member),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     note = TripPost(trip_id=trip.id, author_id=user.id, kind="note", **payload.model_dump(mode="json"))
     db.add(note)
     db.flush()
@@ -112,8 +144,12 @@ def add_note(payload: TripNoteInput, trip: Trip = Depends(require_open_trip_memb
 
 
 @router.delete("/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_note(note_id: int, trip: Trip = Depends(require_open_trip_member), db: Session = Depends(get_db),
-                user: User = Depends(get_current_user)):
+def delete_note(
+    note_id: int,
+    trip: Trip = Depends(require_open_trip_member),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     note = db.scalar(select(TripPost).where(TripPost.trip_id == trip.id, TripPost.kind == "note", TripPost.id == note_id))
     if note is None:
         raise HTTPException(status_code=404, detail="Note not found.")
@@ -125,8 +161,10 @@ def delete_note(note_id: int, trip: Trip = Depends(require_open_trip_member), db
 
 @router.get("/chat", response_model=list[TripPostResponse])
 def list_chat_messages(
-    trip_id: int, before_id: int | None = Query(default=None, gt=0),
-    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+    trip_id: int,
+    before_id: int | None = Query(default=None, gt=0),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     require_visible_trip_membership(db, trip_id, user.id)
     query = _posts(db, trip_id, "chat")
@@ -136,8 +174,12 @@ def list_chat_messages(
 
 
 @router.post("/chat", response_model=TripPostResponse, status_code=status.HTTP_201_CREATED)
-def send_chat_message(payload: TripChatInput, trip: Trip = Depends(require_open_trip_member),
-                      db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def send_chat_message(
+    payload: TripChatInput,
+    trip: Trip = Depends(require_open_trip_member),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     first = db.scalar(select(TripPost.id).where(TripPost.trip_id == trip.id, TripPost.kind == "chat").limit(1)) is None
     message = TripPost(trip_id=trip.id, author_id=user.id, kind="chat", body=payload.body)
     db.add(message)

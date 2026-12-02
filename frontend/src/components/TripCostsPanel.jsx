@@ -1,6 +1,6 @@
-import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { exportTripExpenses, getTripCosts, removeTripCap, setTripCap } from '../api/costs';
+import { Download, Trash2 } from 'lucide-react';
+import { exportTripExpenses, getTripCosts, removeTripSpendingCap, setTripSpendingCap } from '../api/costs';
 import { downloadBlob } from '../utils/downloadBlob';
 import { formatMoney } from '../utils/money';
 
@@ -8,61 +8,107 @@ const amountLabel = (currency, value) => formatMoney(value, currency);
 
 export default function TripCostsPanel({ tripId, userId, canEdit }) {
   const queryClient = useQueryClient();
-  const queryKey = ['trip-costs', tripId, userId];
+  const queryKey = ['tripCosts', tripId, userId];
   const costs = useQuery({
-    queryKey, staleTime: 0,
+    queryKey,
     queryFn: ({ signal }) => getTripCosts(tripId, { signal }).then(({ data }) => data),
+    enabled: Boolean(tripId && userId),
   });
-  const change = useMutation({
-    networkMode: 'always', mutationFn: (request) => request(),
-    onSettled: () => queryClient.invalidateQueries({ queryKey }),
+  const capChange = useMutation({
+    mutationFn: ({ currency, amount }) => amount == null
+      ? removeTripSpendingCap(tripId, currency)
+      : setTripSpendingCap(tripId, currency, amount),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
   });
-  const saveCap = (event) => {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    change.mutate(() => setTripCap(tripId, fields.get('currency').trim().toUpperCase(), fields.get('amount')));
-  };
-  const download = useMutation({
+  const csvDownload = useMutation({
     mutationFn: async () => {
       const { data } = await exportTripExpenses(tripId);
       downloadBlob(data, `trip-${tripId}-expenses.csv`);
     },
-    networkMode: 'always',
   });
 
+  const saveCap = (event) => {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const currency = String(fields.get('currency')).trim().toUpperCase();
+    const amount = String(fields.get('amount')).trim();
+    capChange.mutate({ currency, amount });
+    event.currentTarget.reset();
+  };
+
   return (
-    <section className="trip-planner-schedule trip-plan" aria-labelledby="trip-costs-title">
-      <div className="trip-plan-heading">
-        <h2 id="trip-costs-title">Spending by category</h2>
-        <button type="button" className="btn btn-secondary btn-sm" disabled={download.isPending} onClick={() => download.mutate()}>Export expenses CSV</button>
-      </div>
-      {download.isError && <p role="alert">Could not download expenses.</p>}
-      {costs.isPending && <p role="status">Loading spending…</p>}
-      {costs.isError && <p role="alert">Could not load spending. <button type="button" className="btn btn-secondary btn-sm" onClick={() => costs.refetch()}>Retry</button></p>}
-      {change.isError && <p role="alert" className="error-text">Could not save the spending cap. Enter a three-letter currency code and a positive amount.</p>}
-      {canEdit && <form className="trip-plan-editor" aria-label="Set spending cap" onSubmit={saveCap}>
-        <fieldset disabled={change.isPending}>
-          <legend>Set or update a spending cap</legend>
-          <label>Currency code<input name="currency" placeholder="INR" pattern="[A-Za-z]{3}" maxLength={3} required /></label>
-          <label>Cap amount<input name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" required /></label>
-          <div className="trip-plan-wide"><button type="submit" className="btn btn-primary btn-sm">Save cap</button></div>
-        </fieldset>
-      </form>}
-      {costs.isSuccess && costs.data.length === 0 && <p className="trip-plan-empty">No recorded spending or caps yet.</p>}
-      {costs.isSuccess && costs.data.map(({ currency, recorded_total, spending_cap, categories }) => <article key={currency} className="trip-plan-day">
-        <div className="trip-plan-heading">
-          <h3>{currency}</h3>
-          <strong>{amountLabel(currency, recorded_total)} recorded</strong>
+    <section className="trip-costs-panel" aria-labelledby="trip-costs-title">
+      <header className="trip-costs-header">
+        <div>
+          <p className="trip-costs-eyebrow">Trip budget</p>
+          <h2 id="trip-costs-title">Spending by currency</h2>
+          <p className="trip-costs-description">Recorded expenses are grouped by currency so totals stay comparable.</p>
         </div>
-        {spending_cap !== null && <div className="trip-plan-actions">
-          <span>Cap {amountLabel(currency, spending_cap)}{Number(recorded_total) > Number(spending_cap) && ' · Over cap'}</span>
-          {canEdit && <button type="button" className="btn btn-secondary btn-sm" disabled={change.isPending}
-            onClick={() => change.mutate(() => removeTripCap(tripId, currency))}>Remove {currency} cap</button>}
-        </div>}
-        <ul className="saved-places-list">
-          {categories.map(({ category, amount }) => <li className="trip-plan-heading" key={category}><span>{category}</span><span>{amountLabel(currency, amount)}</span></li>)}
-        </ul>
-      </article>)}
+        <button type="button" className="btn btn-secondary btn-sm trip-costs-export"
+          disabled={csvDownload.isPending} onClick={() => csvDownload.mutate()}>
+          <Download size={15} aria-hidden="true" />
+          {csvDownload.isPending ? 'Preparing CSV…' : 'Export CSV'}
+        </button>
+      </header>
+
+      {csvDownload.isError && <p className="trip-costs-feedback error-text" role="alert">Could not export expenses. Try again.</p>}
+      {costs.isPending && <p className="trip-costs-feedback" role="status">Loading spending totals…</p>}
+      {costs.isError && <p className="trip-costs-feedback" role="alert">Could not load spending. <button type="button" className="btn btn-secondary btn-sm" onClick={() => costs.refetch()}>Retry</button></p>}
+      {capChange.isError && <p className="trip-costs-feedback error-text" role="alert">Could not save the cap. Use a positive amount and a three-letter currency code.</p>}
+
+      {canEdit && (
+        <form className="trip-costs-cap-form" aria-label="Set spending cap" onSubmit={saveCap}>
+          <label>Currency code
+            <input name="currency" placeholder="INR" pattern="[A-Za-z]{3}" maxLength={3} autoComplete="off" required />
+          </label>
+          <label>Spending cap
+            <input name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" placeholder="25000.00" required />
+          </label>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={capChange.isPending}>
+            {capChange.isPending ? 'Saving…' : 'Save cap'}
+          </button>
+        </form>
+      )}
+
+      {costs.isSuccess && costs.data.length === 0 && <p className="trip-costs-empty">No expenses or spending caps have been recorded yet.</p>}
+      {costs.isSuccess && costs.data.length > 0 && (
+        <div className="trip-costs-grid">
+          {costs.data.map(({ currency, recorded_total, spending_cap, categories }) => {
+            const total = Number(recorded_total);
+            const cap = spending_cap == null ? null : Number(spending_cap);
+            const percent = cap ? Math.min((total / cap) * 100, 100) : 0;
+            return (
+              <article className="trip-cost-currency-card" key={currency}>
+                <div className="trip-cost-currency-heading">
+                  <span className="trip-cost-currency-code">{currency}</span>
+                  <strong>{amountLabel(currency, total)}</strong>
+                </div>
+                <p className="trip-cost-caption">Recorded total</p>
+                {cap !== null && (
+                  <div className="trip-cost-cap">
+                    <div className="trip-cost-cap-label">
+                      <span>Cap {amountLabel(currency, cap)}</span>
+                      <strong className={total > cap ? 'over-cap' : ''}>{total > cap ? 'Over cap' : `${Math.round(percent)}% used`}</strong>
+                    </div>
+                    <div className={`trip-cost-progress ${total > cap ? 'over-cap' : ''}`} role="progressbar" aria-label={`${currency} cap used`} aria-valuenow={Math.min(Math.round(percent), 100)} aria-valuemin="0" aria-valuemax="100">
+                      <span style={{ width: `${percent}%` }} />
+                    </div>
+                    {canEdit && <button type="button" className="trip-cost-remove-cap" disabled={capChange.isPending}
+                      onClick={() => capChange.mutate({ currency, amount: null })}>
+                      <Trash2 size={14} aria-hidden="true" /> Remove cap
+                    </button>}
+                  </div>
+                )}
+                <ul className="trip-cost-category-list" aria-label={`${currency} category totals`}>
+                  {categories.map(({ category, amount }) => (
+                    <li key={category}><span>{category}</span><strong>{amountLabel(currency, amount)}</strong></li>
+                  ))}
+                </ul>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

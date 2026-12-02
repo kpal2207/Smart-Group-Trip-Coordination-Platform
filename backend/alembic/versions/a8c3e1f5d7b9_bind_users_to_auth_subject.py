@@ -1,6 +1,6 @@
 """Bind each account to its Supabase Auth user id (JWT `sub`).
 
-Revision ID: c9d0e1f2a3b4
+Revision ID: a8c3e1f5d7b9
 Revises: b8c9d0e1f2a3
 
 Accounts were matched by email alone. If email confirmation were ever
@@ -19,7 +19,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision: str = "c9d0e1f2a3b4"
+revision: str = "a8c3e1f5d7b9"
 down_revision: Union[str, None] = "b8c9d0e1f2a3"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None

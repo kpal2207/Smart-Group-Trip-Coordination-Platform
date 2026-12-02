@@ -9,8 +9,13 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies.auth import get_current_user
-from app.dependencies.trip_access import require_trip_plan_editor, require_visible_trip_membership
-from app.models.booking import TripBooking
+from app.dependencies.trip_access import (
+    TRIP_MEMBERSHIP_NOT_FOUND,
+    require_trip,
+    require_trip_host,
+    require_trip_member,
+    require_visible_trip_membership,
+)
 from app.models.itinerary import ItineraryStop, SavedPlace, TripNextStop
 from app.models.trip import Trip
 from app.models.user import User
@@ -19,9 +24,22 @@ from app.schemas.itinerary import (
     SavedPlaceInput, SavedPlaceResponse, ScheduleSavedPlace,
 )
 from app.services.meeting_point import set_meeting_point
+from app.trip_lifecycle import trip_end_reason
 
 
 router = APIRouter(prefix="/trips/{trip_id}/itinerary", tags=["Itinerary"])
+
+
+def require_trip_plan_editor(
+    trip_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> Trip:
+    # Serialize planning writes with host transfers and trip closure.
+    trip = require_trip(db, trip_id, for_update=True)
+    require_trip_member(db, trip_id, user.id, missing_status=404, missing_detail=TRIP_MEMBERSHIP_NOT_FOUND)
+    require_trip_host(trip, user.id, detail="Only the trip host can edit the plan.")
+    if trip_end_reason(trip.trip_status, trip.end_date, today=datetime.now(timezone.utc).date()):
+        raise HTTPException(status_code=409, detail="This trip has ended. The plan is read-only.")
+    return trip
 
 
 def _validate_date(trip: Trip, day: date) -> None:
@@ -34,12 +52,6 @@ def _get_stop(db: Session, trip_id: int, stop_id: int) -> ItineraryStop:
     if stop is None:
         raise HTTPException(status_code=404, detail="Itinerary stop not found.")
     return stop
-
-
-def _detach_stop_bookings(db: Session, trip_id: int, stop_id: int) -> None:
-    db.execute(update(TripBooking).where(
-        TripBooking.trip_id == trip_id, TripBooking.stop_id == stop_id,
-    ).values(stop_id=None))
 
 
 def _get_saved_place(db: Session, trip_id: int, place_id: int) -> SavedPlace:
@@ -228,7 +240,6 @@ def update_stop(
     stop = _get_stop(db, trip.id, stop_id)
     _validate_date(trip, payload.stop_date)
     if stop.stop_date != payload.stop_date:
-        _detach_stop_bookings(db, trip.id, stop.id)
         stop.position = _next_position(db, trip.id, payload.stop_date)
     for field, value in payload.model_dump().items():
         setattr(stop, field, value)
@@ -243,7 +254,6 @@ def update_stop(
 @router.delete("/{stop_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_stop(stop_id: int, trip: Trip = Depends(require_trip_plan_editor), db: Session = Depends(get_db)):
     stop = _get_stop(db, trip.id, stop_id)
-    _detach_stop_bookings(db, trip.id, stop.id)
     link = db.get(TripNextStop, trip.id)
     if link is not None and link.stop_id == stop.id:
         db.delete(link)

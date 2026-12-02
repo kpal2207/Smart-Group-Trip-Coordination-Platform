@@ -4,7 +4,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "d3e4f5a6b7c8"
-down_revision = "c2d3e4f5a6b7"
+down_revision = "d7e8f9a0b1c2"
 branch_labels = None
 depends_on = None
 
@@ -20,6 +20,23 @@ def upgrade() -> None:
         sa.Column("photo_ids", sa.JSON(), nullable=False),
     )
     op.create_index("ix_trip_journal_entries_trip_id", "trip_journal_entries", ["trip_id"])
+
+    # These records are available through the authenticated FastAPI routes only.
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute("ALTER TABLE trip_journal_entries ENABLE ROW LEVEL SECURITY")
+        op.execute("REVOKE ALL PRIVILEGES ON TABLE trip_journal_entries FROM PUBLIC")
+        op.execute("""
+            DO $$
+            DECLARE api_role text;
+            BEGIN
+                FOR api_role IN
+                    SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ('anon', 'authenticated')
+                LOOP
+                    EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE trip_journal_entries FROM %I', api_role);
+                END LOOP;
+            END;
+            $$;
+        """)
 
 
 def downgrade() -> None:

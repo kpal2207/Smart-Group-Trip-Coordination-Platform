@@ -1,7 +1,7 @@
 """Shared rate-limit counters so limits hold across workers and instances.
 
 Revision ID: d0e1f2a3b4c5
-Revises: c9d0e1f2a3b4
+Revises: a8c3e1f5d7b9
 
 Same access strategy as every application table: RLS enabled and no Data API
 privileges; only the backend (database owner) reads or writes counters.
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 
 revision: str = "d0e1f2a3b4c5"
-down_revision: Union[str, None] = "c9d0e1f2a3b4"
+down_revision: Union[str, None] = "a8c3e1f5d7b9"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

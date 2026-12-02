@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import TripChecklistPanel from './TripChecklistPanel';
+import '../styles/trip-lists-collaboration.css';
 
 export default function TripListsPanel(props) {
   const [kind, setKind] = useState('task');

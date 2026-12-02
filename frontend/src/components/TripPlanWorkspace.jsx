@@ -5,8 +5,6 @@ import { CircleMarker, MapContainer, Marker, TileLayer, Tooltip, useMap } from '
 import { divIcon } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { getItinerarySnapshot, itineraryQueryKey } from '../api/itinerary';
-import { bookingsQueryKey, getBookings } from '../api/bookings';
-import { getTransports, transportsQueryKey } from '../api/transports';
 import { getTripRoute } from '../api/trip';
 import { getItineraryLegs, loadItineraryEstimates } from '../utils/itineraryDrive';
 import { itineraryCalendar } from '../utils/itineraryCalendar';
@@ -68,14 +66,6 @@ export default function TripPlanWorkspace({
   const itinerary = plan.isSuccess ? plan.data.stops : EMPTY_STOPS;
   const nextStop = itinerary.find(({ id }) => id === plan.data?.next_stop_id);
   const readOnly = isOfflineReadOnly || plan.data?.offline === true;
-  const bookings = useQuery({
-    queryKey: bookingsQueryKey(trip.id, userId), enabled: !readOnly, staleTime: 0,
-    queryFn: ({ signal }) => getBookings(trip.id, { signal }).then(({ data }) => data),
-  });
-  const transports = useQuery({
-    queryKey: transportsQueryKey(trip.id, userId), enabled: !readOnly, staleTime: 0,
-    queryFn: ({ signal }) => getTransports(trip.id, { signal }).then(({ data }) => data),
-  });
   const days = [...new Set(itinerary.map((stop) => stop.stop_date))];
   const day = days.includes(chosenDay) ? chosenDay : days[0];
   const legs = useMemo(() => getItineraryLegs(itinerary.filter((stop) => stop.stop_date === day)), [itinerary, day]);
@@ -152,8 +142,6 @@ export default function TripPlanWorkspace({
           trip={trip} userId={userId} planQuery={plan} canEdit={canEdit} nextStopId={nextStop?.id}
           selectedStopId={selectedPin?.id} onPlanChanged={onPlanChanged}
           driveEstimates={showEstimates ? estimates.data : undefined}
-          bookings={bookings.isSuccess ? bookings.data : undefined}
-          transports={transports.isSuccess ? transports.data : undefined}
           mappedDay={day} onSelectDay={showMapDay}
           onSelectStop={(stop) => showMapDay(stop.stop_date, stop.id)}
         />

@@ -148,7 +148,7 @@
 
 .convoy-btn-primary {
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-text);
 }
 
 .convoy-btn-primary:hover {
@@ -157,7 +157,7 @@
 
 .convoy-btn-danger {
   background: var(--color-danger-strong);
-  color: #fff;
+  color: var(--color-text);
 }
 
 .convoy-btn-danger:hover {
@@ -490,7 +490,7 @@
 .sim-phase-btn.active {
   background: var(--color-accent);
   border-color: --color-accent;
-  color: #fff;
+  color: var(--color-text);
   box-shadow: 0 0 10px color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
 
@@ -561,7 +561,7 @@
 .convoy-map-fit:hover:not(:disabled) {
   background: var(--color-accent);
   border-color: --color-accent;
-  color: #fff;
+  color: var(--color-text);
 }
 
 .convoy-map-fit:disabled {
@@ -1034,7 +1034,7 @@
   border-radius: 10px;
   border: 1px solid --color-danger;
   background: linear-gradient(135deg, var(--color-danger-strong), var(--color-danger-strong));
-  color: #fff;
+  color: var(--color-text);
   font-size: 0.92rem;
   font-weight: 700;
   cursor: pointer;
@@ -1121,7 +1121,7 @@
 
 .sos-send-now-btn {
   background: var(--color-danger-strong);
-  color: #fff;
+  color: var(--color-text);
 }
 
 .sos-feedback-pill {
@@ -1267,4 +1267,149 @@
   background: var(--color-live-soft);
   border-color: color-mix(in srgb, var(--color-live) 50%, transparent);
   color: var(--color-live);
+}
+
+
+/* ==========================================================================
+   Sprint 4 Emergency SOS Receiver Banner & Map Markers (Jay)
+   ========================================================================== */
+
+.sos-alert-banner {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--color-danger) 30%, transparent), color-mix(in srgb, var(--color-danger) 45%, transparent));
+  border: 1.5px solid var(--color-danger);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-danger) 20%, transparent);
+}
+
+.sos-alert-banner-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--color-danger);
+  font-size: 0.95rem;
+}
+
+.sos-alert-banner-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--color-danger-strong);
+  color: var(--color-on-accent);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.sos-alert-banner-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sos-alert-banner-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--color-surface);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 40%, transparent);
+}
+
+.sos-alert-banner-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sos-alert-banner-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--color-danger-soft);
+  font-size: 0.88rem;
+}
+
+.sos-alert-status-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--color-danger-soft);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 55%, transparent);
+  color: var(--color-danger);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.sos-alert-time {
+  font-size: 0.75rem;
+  color: var(--color-text-3);
+}
+
+.sos-alert-banner-msg {
+  font-size: 0.82rem;
+  color: var(--color-text);
+}
+
+.sos-alert-banner-coords {
+  font-size: 0.74rem;
+  color: var(--color-accent-text);
+}
+
+.sos-banner-resolve-btn {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-live) 65%, transparent);
+  background: var(--color-live-soft);
+  color: var(--color-live);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sos-banner-resolve-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.convoy-pin-icon--sos {
+  filter: drop-shadow(0 0 8px var(--color-danger));
+}
+
+.convoy-map-label--sos {
+  background: var(--color-danger-strong);
+  border-color: var(--color-danger);
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.cm-sos-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--color-danger-strong);
+  color: var(--color-on-accent);
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.cm-badge--sos {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.cm-popup-sos-msg {
+  margin: 6px 0 8px;
+  font-size: 0.82rem;
+  color: var(--color-text);
 }

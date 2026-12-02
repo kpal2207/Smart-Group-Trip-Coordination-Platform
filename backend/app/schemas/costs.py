@@ -17,7 +17,7 @@ class CategorySpending(BaseModel):
 
 
 class CurrencySpending(BaseModel):
-    currency: str
+    currency: CurrencyCode
     recorded_total: Decimal
     spending_cap: Decimal | None
     categories: list[CategorySpending]

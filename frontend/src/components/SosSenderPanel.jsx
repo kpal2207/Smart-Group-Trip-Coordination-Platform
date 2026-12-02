@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   AlertTriangle,
   Volume2,
@@ -21,7 +21,6 @@ import { supabase } from '../utils/supabase';
 import {
   SOS_HOLD_DURATION_MS,
   SOS_CANCEL_WINDOW_MS,
-  SOS_MAX_LOCATION_AGE_MS,
   SOS_REALTIME_EVENTS,
   getSosChannelTopic,
   buildSosChannelConfig,
@@ -29,8 +28,9 @@ import {
   formatSosDispatchFeedback,
   syncRealtimeAuthFromSupabase,
   handlePrivateSosBroadcast,
-  getFreshSosCoordinates,
+  extractFreshSosCoordinates,
   buildSosSmsDraft,
+  buildFreshSosSmsDraft,
   dispatchServerConfirmedSos,
   createSosSiren,
   createSosTriggerController,
@@ -44,6 +44,7 @@ const SosSenderPanel = ({
   currentUser = null,
   isHost = false,
   realGpsLocation = null,
+  sharedSosState = null,
 }) => {
   const [sosMessage, setSosMessage] = useState('');
   const [triggerState, setTriggerState] = useState({
@@ -57,8 +58,7 @@ const SosSenderPanel = ({
   const [sirenEnabled, setSirenEnabled] = useState(true);
   const [sirenPlaying, setSirenPlaying] = useState(false);
   const [showOfflineDraft, setShowOfflineDraft] = useState(false);
-  const [offlineSmsPosition, setOfflineSmsPosition] = useState(null);
-  const [draftClock, setDraftClock] = useState(Date.now);
+  const [offlineSmsCoords, setOfflineSmsCoords] = useState(null);
   const [offlineConfirmedAt, setOfflineConfirmedAt] = useState(null);
   const [copiedSms, setCopiedSms] = useState(false);
   const [actionBusyId, setActionBusyId] = useState(null);
@@ -66,6 +66,7 @@ const SosSenderPanel = ({
 
   const controllerRef = useRef(null);
   const sirenRef = useRef(null);
+  const sosChannelRef = useRef(null);
   const sosRealtimeConnectedRef = useRef(false);
   const refreshSeqRef = useRef(0);
   const isMountedRef = useRef(true);
@@ -78,11 +79,23 @@ const SosSenderPanel = ({
     };
   }, []);
 
-  const liveCoords = getFreshSosCoordinates(realGpsLocation);
+  const [gpsClock, setGpsClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!realGpsLocation && !offlineSmsCoords) return undefined;
+    const timer = setInterval(() => setGpsClock(Date.now()), 10_000);
+    return () => clearInterval(timer);
+  }, [realGpsLocation, offlineSmsCoords]);
+
+  const liveCoords = useMemo(
+    () => extractFreshSosCoordinates(realGpsLocation, { now: gpsClock }),
+    [realGpsLocation, gpsClock]
+  );
   latestPayloadContextRef.current = {
     tripId,
     sosMessage,
     realGpsLocation,
+    liveCoords,
     sirenEnabled,
   };
 
@@ -100,8 +113,9 @@ const SosSenderPanel = ({
   };
 
   // Initial load + private broadcast (ack: true, minimal payload) + access-controlled postgres_changes fallback
+  // Skipped when ConvoyTracker supplies `sharedSosState` so there is only ONE `sos-alerts:{tripId}` subscription.
   useEffect(() => {
-    if (!tripId) return undefined;
+    if (sharedSosState || !tripId) return undefined;
     refreshActiveAlerts();
 
     if (!supabase) return undefined;
@@ -144,6 +158,7 @@ const SosSenderPanel = ({
           }
         });
 
+      sosChannelRef.current = channel;
     };
 
     connectPrivateChannel();
@@ -152,31 +167,42 @@ const SosSenderPanel = ({
       isCancelled = true;
       sosRealtimeConnectedRef.current = false;
       if (channel) {
+        if (sosChannelRef.current === channel) sosChannelRef.current = null;
         supabase.removeChannel(channel);
       }
     };
-  }, [tripId]);
+  }, [tripId, sharedSosState]);
 
   const stopSiren = () => {
     sirenRef.current?.stop();
     setSirenPlaying(false);
   };
 
-  const resolveBestSosPosition = async () => {
-    const existing = latestPayloadContextRef.current.realGpsLocation;
-    if (getFreshSosCoordinates(existing)) return existing;
+  const resolveBestSosCoordinates = async () => {
+    const existing = extractFreshSosCoordinates(latestPayloadContextRef.current.realGpsLocation, {
+      now: Date.now(),
+    });
+    if (existing) return existing;
     if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
 
     return new Promise((resolve) => {
       try {
         navigator.geolocation.getCurrentPosition(
-          (pos) => resolve({
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            recordedAt: pos.timestamp,
-          }),
+          (pos) => {
+            const capturedAt = new Date().toISOString();
+            resolve(
+              extractFreshSosCoordinates(
+                {
+                  latitude: pos.coords.latitude,
+                  longitude: pos.coords.longitude,
+                  recorded_at: capturedAt,
+                },
+                { now: Date.now() }
+              )
+            );
+          },
           () => resolve(null),
-          { enableHighAccuracy: true, timeout: 2500, maximumAge: SOS_MAX_LOCATION_AGE_MS }
+          { enableHighAccuracy: true, timeout: 2500, maximumAge: 0 }
         );
       } catch {
         resolve(null);
@@ -188,15 +214,13 @@ const SosSenderPanel = ({
     const { tripId: activeTripId, sosMessage: note } = latestPayloadContextRef.current;
     setActionError('');
     setOfflineConfirmedAt(null);
-    setOfflineSmsPosition(null);
 
-    const position = await resolveBestSosPosition();
-    const resolvedCoords = getFreshSosCoordinates(position);
-    setOfflineSmsPosition(resolvedCoords ? position : null);
+    const resolvedFix = await resolveBestSosCoordinates();
+    setOfflineSmsCoords(resolvedFix || null);
 
     const trimmedMsg = note.trim();
     const payload = {
-      ...(resolvedCoords || {}),
+      ...(resolvedFix ? { latitude: resolvedFix.latitude, longitude: resolvedFix.longitude } : {}),
       ...(trimmedMsg ? { message: trimmedMsg } : {}),
     };
 
@@ -210,6 +234,12 @@ const SosSenderPanel = ({
     }
 
     try {
+      const effectiveConnected = sharedSosState
+        ? Boolean(sharedSosState.realtimeConnectedRef?.current)
+        : sosRealtimeConnectedRef.current;
+
+      // The server saves the alert, notifies members and publishes the live
+      // signal in one transaction; the browser never broadcasts.
       const { alert } = await dispatchServerConfirmedSos({
         tripId: activeTripId,
         payload,
@@ -220,9 +250,13 @@ const SosSenderPanel = ({
       if (!isMountedRef.current) return;
       setShowOfflineDraft(false);
       setSosMessage('');
-      setActiveAlerts((prev) => [alert, ...prev.filter((item) => item.id !== alert.id)]);
+      if (sharedSosState?.recordCreatedAlert) {
+        sharedSosState.recordCreatedAlert(alert);
+      } else {
+        setActiveAlerts((prev) => [alert, ...prev.filter((item) => item.id !== alert.id)]);
+      }
       controllerRef.current?.markSent(
-        formatSosDispatchFeedback(alert.id, sosRealtimeConnectedRef.current)
+        formatSosDispatchFeedback(alert.id, effectiveConnected)
       );
     } catch (err) {
       stopSiren();
@@ -287,6 +321,17 @@ const SosSenderPanel = ({
   };
 
   const handleAlertLifecycleAction = async (alertItem, action) => {
+    if (sharedSosState) {
+      try {
+        if (action === 'cancel') await sharedSosState.cancelAlert(alertItem.id);
+        else if (action === 'acknowledge') await sharedSosState.acknowledgeAlert(alertItem.id);
+        else await sharedSosState.resolveAlert(alertItem.id);
+      } catch (_) {
+        // Error state is managed by sharedSosState.actionError
+      }
+      return;
+    }
+
     setActionError('');
     setActionBusyId(alertItem.id);
     try {
@@ -319,33 +364,92 @@ const SosSenderPanel = ({
     }
   };
 
-  useEffect(() => {
-    if (!showOfflineDraft) return undefined;
-    const now = Date.now();
-    const expirations = [realGpsLocation, offlineSmsPosition]
-      .filter((position) => getFreshSosCoordinates(position, now))
-      .map((position) => position.recordedAt + SOS_MAX_LOCATION_AGE_MS + 1);
-    if (!expirations.length) return undefined;
-    const timer = setTimeout(() => setDraftClock(Date.now()), Math.min(...expirations) - now);
-    return () => clearTimeout(timer);
-  }, [showOfflineDraft, realGpsLocation, offlineSmsPosition, draftClock]);
+  const effectiveDraftFix =
+    extractFreshSosCoordinates(realGpsLocation, { now: gpsClock }) ||
+    extractFreshSosCoordinates(offlineSmsCoords, { now: gpsClock });
 
-  const getSmsDraft = () => {
+  const smsDraft = useMemo(
+    () =>
+      buildSosSmsDraft({
+        tripId,
+        tripTitle,
+        senderName: currentUser?.name,
+        location: effectiveDraftFix,
+        now: gpsClock,
+        message: sosMessage,
+      }),
+    [tripId, tripTitle, currentUser?.name, effectiveDraftFix, gpsClock, sosMessage]
+  );
+
+  const handleToggleOfflineDraft = async () => {
+    const willOpen = !showOfflineDraft;
+    setShowOfflineDraft(willOpen);
+    if (!willOpen) return;
+
     const now = Date.now();
-    const coords = getFreshSosCoordinates(realGpsLocation, now) || getFreshSosCoordinates(offlineSmsPosition, now);
-    return buildSosSmsDraft({
+    setGpsClock(now);
+    const freshLive = extractFreshSosCoordinates(realGpsLocation, { now });
+    const freshCached = extractFreshSosCoordinates(offlineSmsCoords, { now });
+    if (freshLive || freshCached) return;
+
+    setOfflineSmsCoords(null);
+    const freshFix = await resolveBestSosCoordinates();
+    if (isMountedRef.current && freshFix) {
+      setOfflineSmsCoords(freshFix);
+      setGpsClock(Date.now());
+    }
+  };
+
+  const handleOpenSmsDraft = async (event) => {
+    event.preventDefault();
+
+    // Revalidate at click time; gpsClock is only a display refresh and may be
+    // older than the freshness window by the time the user opens the SMS app.
+    const now = Date.now();
+    let freshLocation =
+      extractFreshSosCoordinates(realGpsLocation, { now }) ||
+      extractFreshSosCoordinates(offlineSmsCoords, { now });
+
+    if (!freshLocation) {
+      freshLocation = await resolveBestSosCoordinates();
+    }
+
+    const actionNow = Date.now();
+    const latestDraft = buildFreshSosSmsDraft({
+      locations: [freshLocation],
+      now: actionNow,
       tripId,
       tripTitle,
       senderName: currentUser?.name,
-      ...coords,
       message: sosMessage,
     });
+
+    if (!isMountedRef.current) return;
+    setOfflineSmsCoords(latestDraft.location);
+    setGpsClock(actionNow);
+
+    // Navigate only after the latest fix has been checked and the URI rebuilt.
+    // When no fresh fix is available, the draft explicitly says coordinates
+    // are unavailable rather than carrying forward an expired location.
+    window.location.assign(latestDraft.smsUri);
   };
-  const smsDraft = showOfflineDraft ? getSmsDraft() : null;
 
   const handleCopySmsDraft = async () => {
+    const now = Date.now();
+    setGpsClock(now);
+    const freshLocation =
+      extractFreshSosCoordinates(realGpsLocation, { now }) ||
+      extractFreshSosCoordinates(offlineSmsCoords, { now });
+    const latestDraft = buildSosSmsDraft({
+      tripId,
+      tripTitle,
+      senderName: currentUser?.name,
+      location: freshLocation,
+      now,
+      message: sosMessage,
+    });
     try {
-      await navigator.clipboard.writeText(getSmsDraft().body);
+      await navigator.clipboard.writeText(latestDraft.body);
       if (!isMountedRef.current) return;
       setCopiedSms(true);
       setTimeout(() => {
@@ -355,6 +459,10 @@ const SosSenderPanel = ({
       if (isMountedRef.current) setCopiedSms(false);
     }
   };
+
+  const displayedAlerts = sharedSosState ? sharedSosState.activeAlerts : activeAlerts;
+  const displayedActionError = sharedSosState ? sharedSosState.actionError : actionError;
+  const displayedBusyId = sharedSosState ? sharedSosState.actionBusyId : actionBusyId;
 
   const isHolding = triggerState.phase === 'holding';
   const isCountdown = triggerState.phase === 'countdown';
@@ -389,10 +497,7 @@ const SosSenderPanel = ({
           <button
             type="button"
             className="sos-offline-toggle-btn"
-            onClick={() => {
-              if (!showOfflineDraft) setOfflineSmsPosition(null);
-              setShowOfflineDraft(!showOfflineDraft);
-            }}
+            onClick={handleToggleOfflineDraft}
           >
             <MessageSquare size={15} />
             <span>{showOfflineDraft ? 'Hide Offline SMS' : 'Offline SMS Draft'}</span>
@@ -497,20 +602,19 @@ const SosSenderPanel = ({
             <strong>Offline SMS Draft</strong>
             <span>
               {smsDraft.hasCoordinates
-                ? `Captured GPS fix: ${smsDraft.formattedCoordinates}`
+                ? `GPS attached: ${smsDraft.formattedCoordinates}`
                 : 'No live GPS fix yet — note coordinates manually if needed'}
             </span>
           </div>
           <pre className="sos-offline-draft-body">{smsDraft.body}</pre>
           <div className="sos-offline-draft-actions">
-            <a
-              href={smsDraft.smsUri}
-              onClick={(event) => { event.currentTarget.href = getSmsDraft().smsUri; }}
+            <button
+              type="button"
               className="convoy-btn convoy-btn-danger"
-              style={{ textDecoration: 'none' }}
+              onClick={handleOpenSmsDraft}
             >
               <MessageSquare size={15} /> Open SMS App
-            </a>
+            </button>
             <button
               type="button"
               className="convoy-btn convoy-btn-secondary"
@@ -535,18 +639,18 @@ const SosSenderPanel = ({
         </div>
       )}
 
-      {actionError && (
+      {displayedActionError && (
         <div className="sos-feedback-pill is-error" role="alert">
-          {actionError}
+          {displayedActionError}
         </div>
       )}
 
-      {activeAlerts.length > 0 && (
+      {displayedAlerts.length > 0 && (
         <div className="sos-active-list" aria-label="Active SOS Alerts">
-          <div className="sos-active-list-title">Active SOS Alerts ({activeAlerts.length})</div>
-          {activeAlerts.map((alertItem) => {
+          <div className="sos-active-list-title">Active SOS Alerts ({displayedAlerts.length})</div>
+          {displayedAlerts.map((alertItem) => {
             const isCreator = Number(alertItem.user_id) === Number(currentUser?.id);
-            const busy = actionBusyId === alertItem.id;
+            const busy = displayedBusyId === alertItem.id;
             return (
               <div key={alertItem.id} className="sos-active-item">
                 <div>

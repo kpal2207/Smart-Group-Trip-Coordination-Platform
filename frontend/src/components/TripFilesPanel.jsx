@@ -1,11 +1,9 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { bookingsQueryKey, getBookings } from '../api/bookings';
 import { deleteTripFile, downloadTripFile, getTripFileLink, getTripFiles, uploadTripFile } from '../api/tripFiles';
 import { downloadBlob } from '../utils/downloadBlob';
 import { downloadTripFileWithBestRoute } from '../utils/tripFileDownload';
-
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
+import { canDeleteTripFile, formatFileSizeKiB, validateTripFile } from '../utils/tripFiles';
 
 function openSignedLink(url) {
   // The signed URL answers with Content-Disposition: attachment, so this downloads in place.
@@ -24,11 +22,6 @@ export default function TripFilesPanel({ trip, userId, canWrite, isHost }) {
   const files = useQuery({
     queryKey, staleTime: 0, queryFn: ({ signal }) => getTripFiles(trip.id, { signal }).then(({ data }) => data),
   });
-  const bookings = useQuery({
-    queryKey: bookingsQueryKey(trip.id, userId), staleTime: 0,
-    queryFn: ({ signal }) => getBookings(trip.id, { signal }).then(({ data }) => data),
-  });
-  const bookingTitles = new Map((bookings.data ?? []).map(({ id, title }) => [id, title]));
   const change = useMutation({
     networkMode: 'always', mutationFn: (request) => request(),
     onSuccess: () => { setFormKey((previous) => previous + 1); setDeleteId(null); },
@@ -36,6 +29,8 @@ export default function TripFilesPanel({ trip, userId, canWrite, isHost }) {
   });
   const download = useMutation({
     networkMode: 'always',
+    // Storage-backed files open a short-lived signed link; database-stored
+    // files (the server answers 409 for a link) stream through the API.
     mutationFn: (file) => downloadTripFileWithBestRoute({
       getLink: () => getTripFileLink(trip.id, file.id),
       downloadThroughApi: () => downloadTripFile(trip.id, file.id),
@@ -48,14 +43,14 @@ export default function TripFilesPanel({ trip, userId, canWrite, isHost }) {
 
   const upload = (event) => {
     event.preventDefault();
-    setValidationError('');
     const values = new FormData(event.currentTarget);
     const file = values.get('document');
-    if (!file?.size || file.size > MAX_FILE_BYTES) {
-      setValidationError('Choose a file between 1 byte and 5 MiB.');
+    const error = validateTripFile(file);
+    setValidationError(error);
+    if (error) {
       return;
     }
-    change.mutate(() => uploadTripFile(trip.id, file, values.get('booking')));
+    change.mutate(() => uploadTripFile(trip.id, file));
   };
 
   return (
@@ -68,12 +63,6 @@ export default function TripFilesPanel({ trip, userId, canWrite, isHost }) {
               Document
               <input name="document" type="file" accept=".pdf,.txt,.jpg,.jpeg,.png,.webp" required />
               <small>PDF, text, JPEG, PNG, or WebP. Up to 5 MiB per file and 25 files per trip.</small>
-            </label>
-            <label className="trip-plan-wide">Attach to booking (optional)
-              <select name="booking">
-                <option value="">Trip only</option>
-                {(bookings.data ?? []).map((booking) => <option key={booking.id} value={booking.id}>{booking.title}</option>)}
-              </select>
             </label>
             <div className="trip-plan-wide"><button type="submit" className="btn btn-primary btn-sm">Upload file</button></div>
           </fieldset>
@@ -89,11 +78,11 @@ export default function TripFilesPanel({ trip, userId, canWrite, isHost }) {
       {files.isSuccess && files.data.length > 0 && <ul className="saved-places-list">
         {files.data.map((file) => <li key={file.id}>
           <strong>{file.filename}</strong>
-          <p>{Math.max(1, Math.round(file.size_bytes / 1024))} KiB · {bookingTitles.get(file.booking_id) ?? 'Trip document'}</p>
+          <p>{formatFileSizeKiB(file.size_bytes)} · {file.is_journal_photo ? "Journal photo" : "Trip document"}</p>
           <div className="trip-plan-actions">
             <button type="button" className="btn btn-secondary btn-sm" aria-label={`Download ${file.filename}`}
               disabled={download.isPending} onClick={() => download.mutate(file)}>Download</button>
-            {canWrite && (isHost || Number(file.uploaded_by) === Number(userId)) && (deleteId === file.id ? (
+            {canDeleteTripFile(file, userId, { canWrite, isHost }) && (deleteId === file.id ? (
               <>
                 <button type="button" className="btn btn-secondary btn-sm trip-plan-delete" disabled={change.isPending}
                   onClick={() => change.mutate(() => deleteTripFile(trip.id, file.id))}>Confirm deletion</button>

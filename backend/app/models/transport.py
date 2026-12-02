@@ -1,9 +1,13 @@
+"""SQLAlchemy model for trip transport records."""
+
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String
 
 from app.database import Base
 
 
 class TripTransport(Base):
+    """Transport leg record with local departure/arrival timestamps and IANA time zones."""
+
     __tablename__ = "trip_transports"
 
     id = Column(Integer, primary_key=True)

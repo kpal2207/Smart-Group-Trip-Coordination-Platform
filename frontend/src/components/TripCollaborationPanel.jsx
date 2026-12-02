@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import TripPollPanel from './TripPollPanel';
 import TripNotesPanel from './TripNotesPanel';
 import TripChatPanel from './TripChatPanel';
+import '../styles/trip-lists-collaboration.css';
 
 const views = [
   { id: 'polls', label: 'Polls', Panel: TripPollPanel },

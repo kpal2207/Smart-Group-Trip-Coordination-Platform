@@ -223,7 +223,7 @@ def test_disguised_html_upload_is_rejected_before_anything_is_stored(client, aut
 def test_uploads_go_to_private_storage_and_keep_metadata_in_postgres(client, auth_header, trip, storage, db):
     response = _upload(client, trip, auth_header)
     assert response.status_code == 201, response.text
-    assert set(response.json()) == {"id", "filename", "booking_id", "uploaded_by", "size_bytes", "uploaded_at"}
+    assert set(response.json()) == {"id", "filename", "is_journal_photo", "uploaded_by", "size_bytes", "uploaded_at"}
     row = db.get(TripFile, response.json()["id"])
     assert row.contents is None
     assert row.content_type == "application/pdf"

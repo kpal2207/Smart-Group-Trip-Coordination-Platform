@@ -1,8 +1,10 @@
+"""Request and response schemas for trip transport records."""
+
 from datetime import datetime, timezone
 from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, NaiveDatetime, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, NaiveDatetime, StringConstraints, field_validator, model_validator
 
 
 RequiredText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -23,6 +25,8 @@ def _unambiguous_instant(local: datetime, zone_name: str, label: str) -> datetim
 
 
 class TransportInput(BaseModel):
+    """Validated payload for creating or updating a trip transport record."""
+
     title: RequiredText
     category: Literal["flight", "train", "ferry", "other"]
     departure: NaiveDatetime
@@ -31,6 +35,11 @@ class TransportInput(BaseModel):
     arrival: NaiveDatetime
     arrival_zone: ZoneName
     arrival_place: PlaceText | None = None
+
+    @field_validator("departure_place", "arrival_place")
+    @classmethod
+    def omit_empty_place(cls, value: str | None) -> str | None:
+        return value or None
 
     @model_validator(mode="after")
     def validate_journey(self) -> Self:
@@ -42,6 +51,8 @@ class TransportInput(BaseModel):
 
 
 class TransportResponse(TransportInput):
+    """Serialized trip transport record returned by the API."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int

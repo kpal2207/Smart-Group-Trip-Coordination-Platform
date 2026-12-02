@@ -10,8 +10,6 @@ import {
   updateItineraryStop,
 } from '../api/itinerary';
 import { validateLatLngPair } from '../utils/tripRouteUtils';
-import TripBookingDetails from './TripBookingDetails';
-import TripTransportDetails from './TripTransportDetails';
 import '../styles/itinerary.css';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' });
@@ -23,7 +21,6 @@ const requestError = (error, fallback) => {
 
 export default function TripPlanPanel({
   trip, userId, planQuery, canEdit, nextStopId, selectedStopId, onSelectStop, mappedDay, onSelectDay, onPlanChanged, driveEstimates,
-  bookings = [], transports = [],
 }) {
   const queryClient = useQueryClient();
   const queryKey = itineraryQueryKey(trip.id, userId);
@@ -40,28 +37,9 @@ export default function TripPlanPanel({
   });
 
   const days = new Map();
-  const availableStopIds = new Set();
   for (const stop of planQuery.data?.stops ?? []) {
     if (!days.has(stop.stop_date)) days.set(stop.stop_date, []);
     days.get(stop.stop_date).push(stop);
-    availableStopIds.add(stop.id);
-  }
-  const attachedBookings = new Map();
-  const dayBookings = new Map();
-  for (const booking of bookings) {
-    const attached = availableStopIds.has(booking.stop_id);
-    const target = attached ? attachedBookings : dayBookings;
-    const key = attached ? booking.stop_id : booking.start_date;
-    if (!target.has(key)) target.set(key, []);
-    target.get(key).push(booking);
-    if (!days.has(booking.start_date)) days.set(booking.start_date, []);
-  }
-  const dayTransports = new Map();
-  for (const record of transports) {
-    const day = record.departure.slice(0, 10);
-    if (!days.has(day)) days.set(day, []);
-    if (!dayTransports.has(day)) dayTransports.set(day, []);
-    dayTransports.get(day).push(record);
   }
 
   const openEditor = (stop, day = trip.start_date) => {
@@ -177,16 +155,6 @@ export default function TripPlanPanel({
               )}
             </div>
           </div>
-          {dayBookings.has(day) && (
-            <ul className="trip-day-bookings">
-              {dayBookings.get(day).map((booking) => <li key={booking.id}><TripBookingDetails booking={booking} /></li>)}
-            </ul>
-          )}
-          {dayTransports.has(day) && (
-            <ul className="trip-day-bookings">
-              {dayTransports.get(day).map((record) => <li key={record.id}><TripTransportDetails record={record} /></li>)}
-            </ul>
-          )}
           <ol className="trip-plan-stops">
             {stops.map((stop, index) => (
               <li key={stop.id} id={`itinerary-stop-${stop.id}`} data-selected={selectedStopId === stop.id}>
@@ -208,11 +176,6 @@ export default function TripPlanPanel({
                       <MapPin size={14} aria-hidden="true" /> Show on map
                     </button>
                   ) : <span className="trip-plan-unmapped">No map coordinates</span>)}
-                  {attachedBookings.has(stop.id) && (
-                    <ul className="trip-day-bookings linked">
-                      {attachedBookings.get(stop.id).map((booking) => <li key={booking.id}><TripBookingDetails booking={booking} /></li>)}
-                    </ul>
-                  )}
                 </div>
                 {canEdit && !form && (confirmStopId === stop.id ? (
                   <div className="trip-plan-actions" role="group" aria-label={`Confirm deletion of ${stop.title}`}>

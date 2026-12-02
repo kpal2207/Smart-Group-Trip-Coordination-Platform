@@ -11,13 +11,12 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies.auth import get_current_user
 from app.dependencies.trip_access import TRIP_MEMBERSHIP_NOT_FOUND, require_trip, require_trip_member, require_visible_trip_membership
-from app.models.booking import TripBooking
 from app.models.trip import Trip
 from app.models.trip_file import TripFile
 from app.models.user import User
-from app.routers.journal import require_journal_editor
+from app.routers.journal import PHOTO_EXTENSIONS, require_journal_editor
 from app.schemas.trip_file import TripFileLinkResponse, TripFileResponse
-from app.services.file_types import EXTENSION_TYPES, PHOTO_TYPES, verified_content_type
+from app.services.file_types import EXTENSION_TYPES, verified_content_type
 from app.services.rate_limits import enforce_rate_limit
 from app.services.trip_file_storage import (
     SIGNED_URL_SECONDS, SupabaseTripFileStorage, TripFileStorageError, enqueue_storage_deletion,
@@ -29,6 +28,7 @@ from app.trip_lifecycle import trip_end_reason
 router = APIRouter(prefix="/trips/{trip_id}/files", tags=["Trip files"])
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_FILES_PER_TRIP = 25
+MAX_JOURNAL_PHOTOS_PER_TRIP = 25
 ALLOWED_EXTENSIONS = frozenset(EXTENSION_TYPES)
 STORAGE_UNAVAILABLE = "File storage is temporarily unavailable. Please try again."
 NO_STORE_HEADERS = {"Cache-Control": "private, no-store"}
@@ -64,10 +64,12 @@ def list_files(trip_id: int, db: Session = Depends(get_db), user: User = Depends
 
 @router.post("", response_model=TripFileResponse, status_code=status.HTTP_201_CREATED)
 async def upload_file(
-    trip_id: int, request: Request, filename: str = Query(min_length=1, max_length=200),
-    booking_id: int | None = Query(default=None, gt=0),
+    trip_id: int,
+    request: Request,
+    filename: str = Query(min_length=1, max_length=200),
     journal_photo: bool = False,
-    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
     storage: SupabaseTripFileStorage | None = Depends(get_trip_file_storage),
 ):
     await run_in_threadpool(require_visible_trip_membership, db, trip_id, user.id)
@@ -75,7 +77,7 @@ async def upload_file(
     name = filename.strip()
     if re.search(r"[/\\\x00-\x1f\x7f]", name) or PurePath(name).suffix.lower() not in ALLOWED_EXTENSIONS:
         raise HTTPException(status_code=422, detail="Choose a PDF, text file, JPEG, PNG, or WebP with a valid filename.")
-    if journal_photo and (booking_id is not None or EXTENSION_TYPES[PurePath(name).suffix.lower()] not in PHOTO_TYPES):
+    if journal_photo and PurePath(name).suffix.lower() not in PHOTO_EXTENSIONS:
         raise HTTPException(status_code=422, detail="Choose a JPEG, PNG, or WebP photo for the journal.")
 
     contents = bytearray()
@@ -85,30 +87,32 @@ async def upload_file(
         contents.extend(chunk)
     if not contents:
         raise HTTPException(status_code=422, detail="The selected file is empty.")
+    # The extension alone is attacker-controlled: the bytes must match it too.
     content_type = verified_content_type(name, bytes(contents))
     if content_type is None:
         raise HTTPException(status_code=422, detail="The file's contents do not match its type.")
     return await run_in_threadpool(
-        _save_file, db, trip_id, user, name, booking_id, bytes(contents), content_type, journal_photo, storage,
+        _save_file, db, trip_id, user, name, bytes(contents), content_type, journal_photo, storage,
     )
 
 
 def _save_file(
-    db: Session, trip_id: int, user: User, name: str, booking_id: int | None, contents: bytes,
-    content_type: str, journal_photo: bool, storage: SupabaseTripFileStorage | None,
+    db: Session, trip_id: int, user: User, name: str, contents: bytes, content_type: str,
+    journal_photo: bool, storage: SupabaseTripFileStorage | None,
 ):
     # Authorization and limits run under the trip row lock before any bytes are stored.
     if journal_photo:
         require_journal_editor(trip_id, db, user)
     else:
         _writable_trip(db, trip_id, user)
-    if booking_id is not None and db.scalar(select(TripBooking.id).where(
-        TripBooking.id == booking_id, TripBooking.trip_id == trip_id,
-    )) is None:
-        raise HTTPException(status_code=404, detail="Booking not found.")
-    count = db.scalar(select(func.count(TripFile.id)).where(TripFile.trip_id == trip_id))
-    if count >= MAX_FILES_PER_TRIP:
-        raise HTTPException(status_code=409, detail="This trip already has 25 files.")
+    limit = MAX_JOURNAL_PHOTOS_PER_TRIP if journal_photo else MAX_FILES_PER_TRIP
+    count = db.scalar(select(func.count(TripFile.id)).where(
+        TripFile.trip_id == trip_id,
+        TripFile.is_journal_photo == journal_photo,
+    ))
+    if count >= limit:
+        kind = "journal photos" if journal_photo else "trip files"
+        raise HTTPException(status_code=409, detail=f"This trip already has {limit} {kind}.")
 
     storage_path = None
     if storage is not None:
@@ -119,8 +123,14 @@ def _save_file(
             db.rollback()
             raise HTTPException(status_code=503, detail=STORAGE_UNAVAILABLE) from None
     entry = TripFile(
-        trip_id=trip_id, booking_id=booking_id, uploaded_by=user.id, filename=name, size_bytes=len(contents),
-        content_type=content_type, contents=None if storage_path else contents, storage_path=storage_path,
+        trip_id=trip_id,
+        uploaded_by=user.id,
+        filename=name,
+        size_bytes=len(contents),
+        content_type=content_type,
+        contents=None if storage_path else contents,
+        storage_path=storage_path,
+        is_journal_photo=journal_photo,
     )
     try:
         db.add(entry)

@@ -1,0 +1,105 @@
+.trip-records-panel {
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--card-bg);
+  padding: clamp(12px, 1.5vw, 20px);
+}
+
+.trip-records-panel .trip-plan {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.trip-records-panel .trip-plan-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.trip-records-panel .trip-plan-heading h2 {
+  font-size: 1.15rem;
+}
+
+.trip-records-panel .trip-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.trip-records-panel .trip-plan-delete {
+  color: var(--error-color);
+}
+
+.trip-records-panel .trip-plan-empty,
+.trip-records-panel .trip-plan-editor {
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--card-bg);
+}
+
+.trip-records-panel .trip-plan-empty {
+  color: var(--text-muted);
+  border-style: dashed;
+}
+
+.trip-records-panel .trip-plan-editor fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  border: 0;
+}
+
+.trip-records-panel .trip-plan-editor label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+
+.trip-records-panel .trip-plan-wide {
+  grid-column: 1 / -1;
+}
+
+.trip-records-panel .trip-plan-editor input,
+.trip-records-panel .trip-plan-editor select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-color);
+  color: var(--text-color);
+  font: inherit;
+}
+
+.trip-records-panel .saved-places-list {
+  width: 100%;
+  list-style: none;
+}
+
+.trip-records-panel .saved-places-list > li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-color);
+  overflow-wrap: anywhere;
+}
+
+.trip-records-panel .trip-booking-details p {
+  color: var(--text-muted);
+  font-size: 0.86rem;
+}
+
+@media (max-width: 640px) {
+  .trip-records-panel .trip-plan-editor fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

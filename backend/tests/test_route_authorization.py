@@ -13,13 +13,19 @@ import pytest
 from fastapi.routing import APIRoute
 
 from app.dependencies.trip_access import require_trip_plan_editor
+from app.dependencies.trip_collaboration_access import require_trip_plan_editor as require_collaboration_plan_editor
+from app.dependencies.trip_records import require_trip_booking_editor
+from app.routers.itinerary import require_trip_plan_editor as require_itinerary_plan_editor
 from app.main import app
 from app.models.user import User
 from app.routers.journal import require_journal_editor
 from tests.conftest import bearer_header_for
 
 PUBLIC_PATHS = {"/", "/health"}
-HOST_ONLY_DEPENDENCIES = {require_trip_plan_editor, require_journal_editor}
+HOST_ONLY_DEPENDENCIES = {
+    require_trip_plan_editor, require_collaboration_plan_editor, require_trip_booking_editor,
+    require_itinerary_plan_editor, require_journal_editor,
+}
 BODY_METHODS = {"POST", "PUT", "PATCH"}
 # Valid bodies for routes whose payload is validated before membership, so the
 # sweep exercises the authorization check instead of stopping at a 422.

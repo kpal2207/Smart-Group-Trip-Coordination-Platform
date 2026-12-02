@@ -8,18 +8,18 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   MapPin,
+  CalendarDays,
+  Ticket,
+  ListChecks,
+  MessagesSquare,
+  FileText,
+  BookOpen,
   DollarSign,
   ArrowLeft,
   Copy,
   Check,
   Share2,
   LayoutDashboard,
-  CalendarDays,
-  Ticket,
-  FileText,
-  ListChecks,
-  MessagesSquare,
-  BookOpen,
   Users,
   Navigation,
   Crown,
@@ -50,12 +50,13 @@ import ConvoyTracker from '../components/ConvoyTracker';
 import TripGlanceCard from '../components/TripGlanceCard';
 import TripRsvpPanel from '../components/TripRsvpPanel';
 import SmartStopsPanel from '../components/SmartStopsPanel';
+import MeetingPointPicker from '../components/MeetingPointPicker';
 import TripPlanWorkspace from '../components/TripPlanWorkspace';
 import TripMeetingPoint from '../components/TripMeetingPoint';
 import TripRecordsPanel from '../components/TripRecordsPanel';
-import TripFilesPanel from '../components/TripFilesPanel';
 import TripListsPanel from '../components/TripListsPanel';
 import TripCollaborationPanel from '../components/TripCollaborationPanel';
+import TripFilesPanel from '../components/TripFilesPanel';
 import TripCostsPanel from '../components/TripCostsPanel';
 import TripJournalPanel from '../components/TripJournalPanel';
 import {
@@ -102,6 +103,7 @@ const TripDetails = () => {
   const [memberActionNotice, setMemberActionNotice] = useState('');
   const [simulateRouteTimeout, setSimulateRouteTimeout] = useState(false);
   const [routeClock, setRouteClock] = useState(() => Date.now());
+  const [showMeetingPicker, setShowMeetingPicker] = useState(false);
   const [meetingName, setMeetingName] = useState('');
   const [meetingLat, setMeetingLat] = useState('');
   const [meetingLng, setMeetingLng] = useState('');
@@ -129,6 +131,7 @@ const TripDetails = () => {
   }, [queryClient, tripId, user?.id]);
 
   useEffect(() => {
+    setShowMeetingPicker(false);
     setSimulateRouteTimeout(false);
     setLiveConvoyMembers(null);
     setTripActionError('');
@@ -539,7 +542,7 @@ const TripDetails = () => {
 
       {isOfflineSnapshot && (
         <div className="alert alert-success" role="status">
-          Offline saved copy — this trip view is read-only. Live convoy, RSVP, expenses and host actions are unavailable offline.
+          Offline saved copy — this trip view is read-only. Saved plans are available from the Plan tab. Live convoy, RSVP, expenses and host actions are unavailable offline.
         </div>
       )}
       {!isOfflineSnapshot && isOfflineReadOnly && (
@@ -676,6 +679,14 @@ const TripDetails = () => {
                     />
                   </div>
                   <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    aria-expanded={showMeetingPicker}
+                    onClick={() => setShowMeetingPicker((visible) => !visible)}
+                  >
+                    {showMeetingPicker ? 'Hide Map Picker' : 'Pick on Map'}
+                  </button>
+                  <button
                     type="submit"
                     className="btn btn-primary btn-sm"
                     disabled={meetingPointMutation.isPending}
@@ -683,6 +694,16 @@ const TripDetails = () => {
                     {meetingPointMutation.isPending ? 'Saving...' : 'Save Meeting Point'}
                   </button>
                 </div>
+                {showMeetingPicker && (
+                  <MeetingPointPicker
+                    latitude={meetingLat}
+                    longitude={meetingLng}
+                    onPick={({ latitude, longitude }) => {
+                      setMeetingLat(String(latitude));
+                      setMeetingLng(String(longitude));
+                    }}
+                  />
+                )}
               </form>
             )}
 
@@ -767,7 +788,7 @@ const TripDetails = () => {
             key={`${trip.id}:${user.id}`}
             trip={trip}
             user={user}
-            canEdit={isHost && !isTripEnded}
+            canEdit={isHost && !isTripEnded && !isOfflineReadOnly}
             destination={routeDestination}
             isOfflineReadOnly={isOfflineReadOnly}
             cacheTripId={tripId}
@@ -836,31 +857,37 @@ const TripDetails = () => {
 
       {activeTab === 'bookings' && !isOfflineReadOnly && (
         <div className="trip-tab-panel" role="tabpanel" id="trip-section-bookings" aria-labelledby="trip-tab-bookings">
-          <TripRecordsPanel key={`${trip.id}:${user.id}`} trip={trip} userId={user.id} canEdit={isHost && !isTripEnded} />
+          <TripRecordsPanel trip={trip} userId={user.id} canEdit={isHost && !isTripEnded} />
+        </div>
+      )}
+
+      {activeTab === 'lists' && !isOfflineReadOnly && (
+        <div className="trip-tab-panel trip-lists-collaboration" role="tabpanel"
+          id="trip-section-lists" aria-labelledby="trip-tab-lists">
+          <TripListsPanel key={`${trip.id}:${user.id}`} trip={trip} userId={user.id}
+            members={members} isHost={isHost} canWrite={!isTripEnded} />
+        </div>
+      )}
+
+      {activeTab === 'collaboration' && !isOfflineReadOnly && (
+        <div className="trip-tab-panel trip-lists-collaboration" role="tabpanel"
+          id="trip-section-collaboration" aria-labelledby="trip-tab-collaboration">
+          <TripCollaborationPanel key={`${trip.id}:${user.id}`} tripId={trip.id} userId={user.id}
+            isHost={isHost} canWrite={!isTripEnded} />
         </div>
       )}
 
       {activeTab === 'files' && !isOfflineReadOnly && (
         <div className="trip-tab-panel" role="tabpanel" id="trip-section-files" aria-labelledby="trip-tab-files">
-          <TripFilesPanel key={`${trip.id}:${user.id}`} trip={trip} userId={user.id} canWrite={!isTripEnded} isHost={isHost} />
-        </div>
-      )}
-
-      {activeTab === 'lists' && !isOfflineReadOnly && (
-        <div className="trip-tab-panel" role="tabpanel" id="trip-section-lists" aria-labelledby="trip-tab-lists">
-          <TripListsPanel key={`${trip.id}:${user.id}`} trip={trip} userId={user.id} members={members} canWrite={!isTripEnded} isHost={isHost} />
-        </div>
-      )}
-
-      {activeTab === 'collaboration' && !isOfflineReadOnly && (
-        <div className="trip-tab-panel trip-planner-schedule" role="tabpanel" id="trip-section-collaboration" aria-labelledby="trip-tab-collaboration">
-          <TripCollaborationPanel key={`${trip.id}:${user.id}`} tripId={trip.id} userId={user.id} canWrite={!isTripEnded} isHost={isHost} />
+          <TripFilesPanel key={`${trip.id}:${user.id}`} trip={trip} userId={user.id}
+            isHost={isHost} canWrite={!isTripEnded} />
         </div>
       )}
 
       {activeTab === 'journal' && !isOfflineReadOnly && (
         <div className="trip-tab-panel" role="tabpanel" id="trip-section-journal" aria-labelledby="trip-tab-journal">
-          <TripJournalPanel key={`${trip.id}:${user.id}`} trip={trip} userId={user.id} canEdit={isHost && isTripEnded} />
+          <TripJournalPanel key={`${trip.id}:${user.id}`} trip={trip} userId={user.id}
+            canEdit={isHost && isTripEnded} />
         </div>
       )}
 

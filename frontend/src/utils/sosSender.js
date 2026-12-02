@@ -6,9 +6,11 @@
  * can be unit-tested deterministically with `node --test`.
  */
 
+import { DEFAULT_STALE_AFTER_MS, getMemberLocationStatus } from './geolocation.js';
+
 export const SOS_HOLD_DURATION_MS = 2000;
 export const SOS_CANCEL_WINDOW_MS = 5000;
-export const SOS_MAX_LOCATION_AGE_MS = 15000;
+export const SOS_GPS_MAX_AGE_MS = DEFAULT_STALE_AFTER_MS;
 export const SOS_CHANNEL_PREFIX = 'sos-alerts:';
 
 export const SOS_REALTIME_EVENTS = {
@@ -74,11 +76,70 @@ export function extractSosCoordinates(location) {
   };
 }
 
-export function getFreshSosCoordinates(location, now = Date.now()) {
-  if (!Number.isFinite(location?.recordedAt)) return null;
-  const age = now - location.recordedAt;
-  if (age < 0 || age > SOS_MAX_LOCATION_AGE_MS) return null;
-  return extractSosCoordinates(location);
+/**
+ * Extracts SOS coordinates ONLY when the GPS fix is fresh (non-expired).
+ * Reuses `getMemberLocationStatus` / `DEFAULT_STALE_AFTER_MS` from `geolocation.js`.
+ * Rejects missing timestamps, invalid timestamps, and stale/expired fixes.
+ */
+export function extractFreshSosCoordinates(
+  location,
+  { now = Date.now(), maxAgeMs = SOS_GPS_MAX_AGE_MS } = {}
+) {
+  const coords = extractSosCoordinates(location);
+  if (!coords) return null;
+
+  const rawTimestamp =
+    location.recorded_at ??
+    location.timestamp ??
+    location.captured_at ??
+    location.capturedAt ??
+    null;
+
+  if (!rawTimestamp) return null;
+
+  const recordedMs = new Date(rawTimestamp).getTime();
+  const nowMs = new Date(now).getTime();
+  if (Number.isNaN(recordedMs) || Number.isNaN(nowMs)) return null;
+
+  const ageMs = nowMs - recordedMs;
+  if (ageMs > maxAgeMs) return null;
+
+  const status = getMemberLocationStatus(
+    {
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      recorded_at: new Date(recordedMs).toISOString(),
+      is_ghost_mode: false,
+    },
+    nowMs
+  );
+  if (status !== 'fresh') return null;
+
+  return {
+    ...coords,
+    recorded_at: new Date(recordedMs).toISOString(),
+  };
+}
+
+/**
+ * Builds an SMS draft from GPS candidates revalidated at the moment the
+ * caller performs an action (for example, opening the SMS application).
+ * Stale cached fixes are deliberately discarded instead of being reused.
+ */
+export function buildFreshSosSmsDraft({
+  locations = [],
+  now = Date.now(),
+  ...draftOptions
+} = {}) {
+  const candidates = Array.isArray(locations) ? locations : [locations];
+  const freshLocation = candidates
+    .map((location) => extractFreshSosCoordinates(location, { now }))
+    .find(Boolean) || null;
+
+  return {
+    ...buildSosSmsDraft({ ...draftOptions, location: freshLocation, now }),
+    location: freshLocation,
+  };
 }
 
 /**
@@ -91,9 +152,23 @@ export function buildSosSmsDraft({
   senderName = '',
   latitude = null,
   longitude = null,
+  recordedAt = null,
+  location = null,
+  now = Date.now(),
+  maxAgeMs = SOS_GPS_MAX_AGE_MS,
   message = '',
 } = {}) {
-  const coords = extractSosCoordinates({ latitude, longitude });
+  let coords = null;
+  if (location && typeof location === 'object') {
+    coords = extractFreshSosCoordinates(location, { now, maxAgeMs });
+  } else if (recordedAt != null) {
+    coords = extractFreshSosCoordinates(
+      { latitude, longitude, recorded_at: recordedAt },
+      { now, maxAgeMs }
+    );
+  } else {
+    coords = extractSosCoordinates({ latitude, longitude });
+  }
   const formattedCoordinates = coords
     ? `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
     : null;

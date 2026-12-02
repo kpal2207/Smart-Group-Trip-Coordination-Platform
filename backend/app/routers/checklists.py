@@ -4,9 +4,8 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies.auth import get_current_user
-from app.dependencies.trip_access import (
-    require_open_trip_member, require_trip_member, require_trip_plan_editor, require_visible_trip_membership,
-)
+from app.dependencies.trip_access import require_trip_member, require_visible_trip_membership
+from app.dependencies.trip_collaboration_access import require_open_trip_member, require_trip_plan_editor
 from app.models.checklist import TripChecklistItem
 from app.models.trip import Trip
 from app.models.user import User
@@ -17,9 +16,13 @@ router = APIRouter(prefix="/trips/{trip_id}/lists/{kind}", tags=["Trip lists"])
 
 
 def _get_item(db: Session, trip_id: int, item_id: int, kind: ChecklistKind) -> TripChecklistItem:
-    item = db.scalar(select(TripChecklistItem).where(
-        TripChecklistItem.trip_id == trip_id, TripChecklistItem.kind == kind, TripChecklistItem.id == item_id,
-    ))
+    item = db.scalar(
+        select(TripChecklistItem).where(
+            TripChecklistItem.trip_id == trip_id,
+            TripChecklistItem.kind == kind,
+            TripChecklistItem.id == item_id,
+        )
+    )
     if item is None:
         raise HTTPException(status_code=404, detail="List item not found.")
     return item
@@ -44,9 +47,11 @@ def _save_item(db: Session, trip: Trip, item: TripChecklistItem, payload: Checkl
 @router.get("", response_model=list[ChecklistItemResponse])
 def list_items(trip_id: int, kind: ChecklistKind, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     require_visible_trip_membership(db, trip_id, user.id)
-    return db.scalars(select(TripChecklistItem).where(
-        TripChecklistItem.trip_id == trip_id, TripChecklistItem.kind == kind,
-    ).order_by(TripChecklistItem.completed, TripChecklistItem.due_date.nulls_last(), TripChecklistItem.id)).all()
+    return db.scalars(
+        select(TripChecklistItem)
+        .where(TripChecklistItem.trip_id == trip_id, TripChecklistItem.kind == kind)
+        .order_by(TripChecklistItem.completed, TripChecklistItem.due_date.nulls_last(), TripChecklistItem.id)
+    ).all()
 
 
 @router.post("", response_model=ChecklistItemResponse, status_code=status.HTTP_201_CREATED)
@@ -55,14 +60,24 @@ def create_item(kind: ChecklistKind, payload: ChecklistItemInput, trip: Trip = D
 
 
 @router.put("/{item_id}", response_model=ChecklistItemResponse)
-def update_item(kind: ChecklistKind, item_id: int, payload: ChecklistItemInput, trip: Trip = Depends(require_trip_plan_editor), db: Session = Depends(get_db)):
+def update_item(
+    kind: ChecklistKind,
+    item_id: int,
+    payload: ChecklistItemInput,
+    trip: Trip = Depends(require_trip_plan_editor),
+    db: Session = Depends(get_db),
+):
     return _save_item(db, trip, _get_item(db, trip.id, item_id, kind), payload)
 
 
 @router.patch("/{item_id}/completion", response_model=ChecklistItemResponse)
 def set_completion(
-    kind: ChecklistKind, item_id: int, payload: ChecklistCompletion, trip: Trip = Depends(require_open_trip_member),
-    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+    kind: ChecklistKind,
+    item_id: int,
+    payload: ChecklistCompletion,
+    trip: Trip = Depends(require_open_trip_member),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ):
     item = _get_item(db, trip.id, item_id, kind)
     if user.id not in (trip.host_id, item.assignee_id):

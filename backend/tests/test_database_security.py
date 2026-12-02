@@ -27,7 +27,7 @@ from tests import postgres_harness as harness
 
 MIGRATION = Path(__file__).resolve().parent.parent / "alembic" / "versions" / "e5f6a7b8c9d0_secure_tables_and_realtime_channels.py"
 SECURE_REVISION = "e5f6a7b8c9d0"
-PREVIOUS_REVISION = "d3e4f5a6b7c8"
+PREVIOUS_REVISION = "f1a2b3c4d5e6"  # parent of the security migration
 
 
 def _load_migration():

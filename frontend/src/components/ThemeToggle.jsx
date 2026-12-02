@@ -11,7 +11,7 @@ export default function ThemeToggle({ className = 'btn btn-secondary btn-sm', sh
 
   return (
     <button type="button" className={`appearance-toggle ${className}`} onClick={toggleTheme}
-      aria-label={action} title={action}>
+      aria-label={action} aria-pressed={isDark} title={action}>
       <Icon size={18} aria-hidden="true" />
       {showLabel && label}
     </button>

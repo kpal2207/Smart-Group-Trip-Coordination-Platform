@@ -8,9 +8,9 @@ class TripFileResponse(BaseModel):
 
     id: int
     filename: str
-    booking_id: int | None
     uploaded_by: int | None
     size_bytes: int
+    is_journal_photo: bool
     uploaded_at: datetime
 
 

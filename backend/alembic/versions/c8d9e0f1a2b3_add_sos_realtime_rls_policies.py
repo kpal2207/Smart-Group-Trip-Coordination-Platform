@@ -11,6 +11,7 @@ Create Date: 2026-12-01 15:10:00.000000
    `public.sos_alerts` to `supabase_realtime` so access-controlled database
    change notifications still reach trip members if a sender broadcast fails.
 """
+
 from typing import Sequence, Union
 
 from alembic import op
@@ -108,8 +109,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # The upgrade did not record whether RLS and publication membership were
-    # already enabled. Leave both in place and remove only our named policies.
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":
         return
