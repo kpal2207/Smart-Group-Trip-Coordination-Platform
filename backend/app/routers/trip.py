@@ -9,7 +9,7 @@ flows resolve to the same join endpoint.
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.dependencies.auth import get_current_user
@@ -42,6 +42,7 @@ from app.schemas.trip import (
 )
 from app.services.routing import get_driving_route
 from app.services.meeting_point import set_meeting_point
+from app.services.realtime import publish_trip_changed
 from app.services.smart_stops import find_smart_stops
 from app.services.trip import (
     create_trip,
@@ -200,6 +201,7 @@ def update_meeting_point(
         db, trip, name=payload.meeting_point_name,
         latitude=payload.meeting_point_lat, longitude=payload.meeting_point_lng,
     )
+    publish_trip_changed(db, trip_id, "updated")
 
     db.commit()
     db.refresh(trip)
@@ -221,6 +223,7 @@ def end_trip(
     require_trip_host(trip, current_user.id, detail="Only the trip host can end this trip.")
 
     trip.trip_status = "ended"
+    publish_trip_changed(db, trip_id, "ended")
     db.commit()
     db.refresh(trip)
     return trip
@@ -240,6 +243,7 @@ def list_trip_members(
     _get_trip_for_member(db, trip_id, current_user.id)
     memberships = (
         db.query(TripMember)
+        .options(joinedload(TripMember.user))  # one query, not one per member
         .filter(TripMember.trip_id == trip_id)
         .order_by(TripMember.joined_at.asc(), TripMember.user_id.asc())
         .all()
@@ -306,6 +310,7 @@ def transfer_trip_host(
         )
 
     trip.host_id = payload.new_host_id
+    publish_trip_changed(db, trip_id, "host_changed")
     db.commit()
     db.refresh(trip)
     return trip
@@ -350,6 +355,10 @@ def remove_trip_member(
         )
 
     db.delete(membership)
+    # Move live GPS to a new channel generation: the removed member's open
+    # subscription (authorized when they joined) receives nothing further.
+    trip.realtime_epoch = (trip.realtime_epoch or 1) + 1
+    publish_trip_changed(db, trip_id, "members_changed")
     db.commit()
     return MemberRemovalResponse(
         message="Trip member removed successfully.",

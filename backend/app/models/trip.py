@@ -97,6 +97,9 @@ class Trip(Base):
         server_default="active",
         nullable=False,
     )
+    # Realtime channel generation for live GPS. Incremented when a member is
+    # removed so their already-open convoy subscription stops receiving data.
+    realtime_epoch     = Column(Integer, default=1, server_default="1", nullable=False)
 
     created_at = Column(
         UTCDateTime(timezone_aware=False),
@@ -123,6 +126,7 @@ class Trip(Base):
             "trip_status IN ('active', 'ended')",
             name="ck_trips_status_valid",
         ),
+        CheckConstraint("realtime_epoch >= 1", name="ck_trips_realtime_epoch_positive"),
         Index("ix_trips_trip_status", "trip_status"),
         Index("ix_trips_created_at", "created_at"),
     )

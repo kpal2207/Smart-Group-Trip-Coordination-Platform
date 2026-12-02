@@ -353,19 +353,73 @@ def test_supabase_path_only_allows_es256():
 # ---------------------------------------------------------------------------
 
 def test_supabase_provisioning_recovers_after_concurrent_insert(db, test_user, monkeypatch):
+    """Another request created the account between our lookup and our insert."""
     email = test_user.email
     existing_user_id = test_user.id
-    query = db.query
-    missed_lookup = Mock()
-    missed_lookup.filter.return_value.first.return_value = None
-    monkeypatch.setattr(db, "query", Mock(side_effect=[missed_lookup, query(User)]))
+    real_lookup = auth_dependency._find_user_by_email
+    lookups = iter([None])
     monkeypatch.setattr(
-        auth_dependency, "decode_access_token", lambda token: {"email": email}
+        auth_dependency, "_find_user_by_email", lambda session, value: next(lookups, real_lookup(session, value))
     )
+    monkeypatch.setattr(auth_dependency, "decode_access_token", lambda token: {"email": email})
 
     user = auth_dependency.get_current_user(
         db, HTTPAuthorizationCredentials(scheme="Bearer", credentials="verified-token")
     )
 
     assert user.id == existing_user_id
-    assert query(User).filter(User.email == email).count() == 1
+    assert db.query(User).filter(User.email == email).count() == 1
+
+
+# ---------------------------------------------------------------------------
+# Account binding to the Supabase user id (`sub`)
+# ---------------------------------------------------------------------------
+
+OTHER_SUBJECT = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+
+
+def test_first_supabase_sign_in_binds_the_existing_account(client, db, test_user, supabase_jwks):
+    claims = _supabase_claims(email=test_user.email)
+    assert _me(client, _es256_token(claims)).json()["id"] == test_user.id
+    db.refresh(test_user)
+    assert test_user.auth_subject == claims["sub"]
+
+
+def test_another_supabase_user_with_the_same_email_is_refused(client, db, test_user, supabase_jwks):
+    """Regression: accounts were matched by email alone, so a second Supabase
+    registration of the same address (possible if email confirmation is off)
+    took over the account."""
+    assert _me(client, _es256_token(_supabase_claims(email=test_user.email))).status_code == 200
+    takeover = _me(client, _es256_token(_supabase_claims(email=test_user.email, sub=OTHER_SUBJECT)))
+    assert takeover.status_code == 403
+    assert "different sign-in account" in takeover.json()["detail"]
+    assert db.query(User).count() == 1
+
+
+def test_bound_account_follows_its_supabase_user_after_an_email_change(client, db, test_user, supabase_jwks):
+    claims = _supabase_claims(email=test_user.email)
+    assert _me(client, _es256_token(claims)).status_code == 200
+    changed = _me(client, _es256_token({**claims, "email": "renamed@example.com"}))
+    assert changed.json()["id"] == test_user.id
+
+
+def test_email_matching_ignores_letter_case(client, db, test_user, supabase_jwks):
+    response = _me(client, _es256_token(_supabase_claims(email=test_user.email.upper())))
+    assert response.json()["id"] == test_user.id
+    assert db.query(User).count() == 1
+
+
+def test_new_supabase_users_are_provisioned_already_bound(client, db, supabase_jwks):
+    claims = _supabase_claims()
+    assert _me(client, _es256_token(claims)).status_code == 200
+    assert db.query(User).one().auth_subject == claims["sub"]
+
+
+def test_admin_check_uses_the_same_binding(client, db, test_user, supabase_jwks):
+    test_user.is_admin = True
+    db.commit()
+    assert _me(client, _es256_token(_supabase_claims(email=test_user.email))).status_code == 200
+    genuine = _es256_token(_supabase_claims(email=test_user.email))
+    assert client.get("/admin/reports/overview", headers={"Authorization": f"Bearer {genuine}"}).status_code == 200
+    forged = _es256_token(_supabase_claims(email=test_user.email, sub=OTHER_SUBJECT))
+    assert client.get("/admin/reports/overview", headers={"Authorization": f"Bearer {forged}"}).status_code == 403

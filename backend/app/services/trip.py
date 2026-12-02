@@ -22,6 +22,8 @@ from app.schemas.trip import (
     TripRSVPSummaryResponse,
 )
 from app.services.trip_join_rate_limit import enforce_trip_join_rate_limit
+from app.services.realtime import publish_trip_changed
+from sqlalchemy.exc import IntegrityError
 
 
 def _to_utc(dt: datetime | None) -> datetime | None:
@@ -134,7 +136,16 @@ def join_trip_by_code(db: Session, trip_code: str, current_user: User) -> tuple[
         role=MemberRole.member,
     )
     db.add(membership)
-    db.commit()
+    publish_trip_changed(db, trip.id, "members_changed")
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two simultaneous joins by the same user: the unique membership wins once.
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You are already a member of this trip.",
+        ) from None
     db.refresh(membership)
     db.refresh(trip)
     return trip, membership
@@ -172,6 +183,7 @@ def submit_rsvp(
     current_utc = _to_utc(now) if now is not None else datetime.now(timezone.utc)
     membership.rsvp_status = RSVPStatus(rsvp_status)
     membership.rsvp_updated_at = current_utc
+    publish_trip_changed(db, trip_id, "members_changed")
     db.commit()
     db.refresh(membership)
     return membership
@@ -188,6 +200,7 @@ def update_rsvp_deadline(
     require_trip_host(trip, current_user.id, detail="Only the trip host can update the RSVP deadline.")
 
     trip.rsvp_deadline = _to_utc(rsvp_deadline)
+    publish_trip_changed(db, trip_id, "updated")
     db.commit()
     db.refresh(trip)
     return trip
