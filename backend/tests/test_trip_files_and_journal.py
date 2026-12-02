@@ -2,7 +2,35 @@
 
 from datetime import datetime, timedelta, timezone
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 import pytest
+
+from app.database import get_db
+from app.models.journal import TripJournalEntry  # noqa: F401
+from app.models.trip_file import TripFile  # noqa: F401
+from app.routers import auth, journal, trip, trip_files
+
+
+@pytest.fixture
+def client(db):
+    """Provide a self-contained TestClient with Files and Journal routers registered."""
+    test_app = FastAPI()
+    test_app.include_router(auth.router)
+    test_app.include_router(trip.router)
+    test_app.include_router(trip_files.router)
+    test_app.include_router(journal.router)
+
+    def override_get_db():
+        try:
+            yield db
+        finally:
+            pass
+
+    test_app.dependency_overrides[get_db] = override_get_db
+    with TestClient(test_app) as c:
+        yield c
+    test_app.dependency_overrides.clear()
 
 
 def _create_trip(client, headers, start, end):
