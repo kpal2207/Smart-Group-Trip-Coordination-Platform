@@ -21,9 +21,7 @@ def _create_user(db, email, name):
 
 
 def _auth_header(client, user):
-    res = client.post("/auth/login", json={"email": user.email, "password": "Password123!"})
-    token = res.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    return {"Authorization": f"Bearer {create_access_token({'sub': user.email})}"}
 
 
 @pytest.fixture

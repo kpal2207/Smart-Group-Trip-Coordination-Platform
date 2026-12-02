@@ -17,6 +17,8 @@ from app.schemas.telemetry import (
     TelemetryPingResponse,
 )
 
+from app.services.rate_limits import enforce_rate_limit
+from app.services.realtime import convoy_topic, publish
 from app.trip_lifecycle import trip_end_reason
 
 router = APIRouter(prefix="/trips", tags=["Telemetry"])
@@ -41,6 +43,7 @@ def submit_telemetry(
     response, including the submitting member's acknowledgement.
     """
     require_trip_member(db, trip_id, current_user.id)
+    enforce_rate_limit("telemetry", current_user.id)
     trip = (
         db.query(Trip)
         .filter(Trip.id == trip_id)
@@ -72,6 +75,20 @@ def submit_telemetry(
         recorded_at=datetime.now(timezone.utc),
     )
     db.add(ping)
+    db.flush()
+    # Members receive this server-built ping, never a client-supplied one, so
+    # identity and Ghost Mode masking cannot be forged.
+    publish(db, convoy_topic(trip_id, trip.realtime_epoch or 1), "telemetry_ping", {
+        "user_id": current_user.id,
+        "name": current_user.name,
+        "latitude": None if ping.is_ghost_mode else ping.latitude,
+        "longitude": None if ping.is_ghost_mode else ping.longitude,
+        "speed_kmh": ping.speed_kmh,
+        "heading": ping.heading,
+        "is_ghost_mode": ping.is_ghost_mode,
+        "location_status": "hidden" if ping.is_ghost_mode else "fresh",
+        "recorded_at": ping.recorded_at.isoformat(),
+    })
     db.commit()
     db.refresh(ping)
     return TelemetryPingResponse(

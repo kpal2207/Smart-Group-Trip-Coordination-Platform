@@ -1,9 +1,15 @@
 """Shared trip access checks for routers and services."""
 
-from fastapi import HTTPException, status
+from datetime import datetime, timezone
+
+from fastapi import Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.database import get_db
+from app.dependencies.auth import get_current_user
 from app.models.trip import Trip, TripMember
+from app.models.user import User
+from app.trip_lifecycle import trip_end_reason
 
 TRIP_MEMBERSHIP_NOT_FOUND = "Trip not found or you are not a member."
 
@@ -61,3 +67,25 @@ def require_visible_trip_membership(db: Session, trip_id: int, user_id: int) -> 
 def require_trip_host(trip: Trip | None, user_id: int, *, detail: str) -> None:
     if trip is None or trip.host_id != user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+
+def require_trip_plan_editor(
+    trip_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> Trip:
+    # Lock the trip so concurrent planning writes, closure, and host transfers serialize.
+    trip = require_trip(db, trip_id, for_update=True)
+    require_trip_member(db, trip_id, user.id, missing_status=404, missing_detail=TRIP_MEMBERSHIP_NOT_FOUND)
+    require_trip_host(trip, user.id, detail="Only the trip host can edit the plan.")
+    if trip_end_reason(trip.trip_status, trip.end_date, today=datetime.now(timezone.utc).date()):
+        raise HTTPException(status_code=409, detail="This trip has ended. The plan is read-only.")
+    return trip
+
+
+def require_open_trip_member(
+    trip_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> Trip:
+    trip = require_trip(db, trip_id, for_update=True)
+    require_trip_member(db, trip_id, user.id, missing_status=404, missing_detail=TRIP_MEMBERSHIP_NOT_FOUND)
+    if trip_end_reason(trip.trip_status, trip.end_date, today=datetime.now(timezone.utc).date()):
+        raise HTTPException(status_code=409, detail="This trip has ended and is read-only.")
+    return trip

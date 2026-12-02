@@ -12,7 +12,7 @@ Verifies the end-to-end two-account privacy scenario:
 
 import pytest
 from app.models.user import User
-from app.services.auth import hash_password
+from app.services.auth import create_access_token, hash_password
 
 
 @pytest.fixture
@@ -32,13 +32,7 @@ def outsider_user(db):
 @pytest.fixture
 def auth_header_outsider(client, outsider_user):
     """Return an Authorization header for the outsider user."""
-    response = client.post(
-        "/auth/login",
-        json={"email": "outsider@example.com", "password": "Test1234!"},
-    )
-    assert response.status_code == 200, response.text
-    token = response.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    return {"Authorization": f"Bearer {create_access_token({'sub': outsider_user.email})}"}
 
 
 @pytest.fixture

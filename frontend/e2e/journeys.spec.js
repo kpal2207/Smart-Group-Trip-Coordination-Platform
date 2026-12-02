@@ -1,0 +1,347 @@
+/**
+ * End-to-end user journeys: the real React app in Chromium against the real
+ * FastAPI backend (throwaway SQLite). Supabase Auth is emulated (see
+ * support.js); Supabase Realtime and Storage are not available here, so live
+ * updates are verified through the API refreshes the app performs, and the
+ * database-side Realtime/RLS rules are covered by backend/tests.
+ */
+import { test, expect } from '@playwright/test';
+import { API, api, apiJson, createTrip, signToken, emulateSupabase, isoDate, joinTrip, newUser, signInAs } from './support.js';
+
+async function openTab(page, name) {
+  await page.getByRole('tab', { name }).click();
+}
+
+test.describe('accounts', () => {
+  test('1. a new traveller signs up and lands on their dashboard', async ({ page, request }) => {
+    const user = newUser('newcomer', 'Priya Nair');
+    await emulateSupabase(page, []);
+    await page.goto('/signup');
+    await page.getByLabel('Full Name').fill(user.name);
+    await page.getByLabel('Email Address').fill(user.email);
+    await page.getByLabel('Password', { exact: true }).fill(user.password);
+    await page.getByLabel('Confirm Password').fill(user.password);
+    await page.locator('form button[type="submit"]').click();
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Priya');
+    // The backend provisioned exactly this account.
+    const me = await apiJson(request, user, 'GET', '/auth/me');
+    expect(me.email).toBe(user.email);
+  });
+
+  test('a returning traveller signs in; a wrong password is refused', async ({ page }) => {
+    const user = newUser('returning', 'Dev Shah');
+    await emulateSupabase(page, [user]);
+    await page.goto('/login');
+    await page.getByLabel('Email').fill(user.email);
+    await page.getByLabel('Password').fill('wrong-password');
+    await page.getByRole('button', { name: /^sign in$/i }).click();
+    await expect(page.getByText(/invalid/i).first()).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    await page.getByLabel('Password').fill(user.password);
+    await page.getByRole('button', { name: /^sign in$/i }).click();
+    await expect(page).toHaveURL(/\/home$/);
+  });
+
+  test('signed-out visitors are sent to sign in', async ({ page }) => {
+    await emulateSupabase(page, []);
+    await page.goto('/trips');
+    await expect(page).toHaveURL(/\/login$/);
+  });
+});
+
+test.describe('trip lifecycle', () => {
+  test('2–3. a host creates a trip and an invited friend joins through the link', async ({ page, browser, request }) => {
+    const host = newUser('host', 'Aisha Kapoor');
+    const friend = newUser('friend', 'Rohan Mehta');
+    await signInAs(page, host);
+    await page.goto('/trips/create');
+    await page.getByLabel('Trip name').fill('Coorg coffee weekend');
+    await page.getByLabel('Destination').fill('Coorg, Karnataka');
+    await page.getByLabel('Start date').fill(isoDate(5));
+    await page.getByLabel('End date').fill(isoDate(7));
+    await page.getByRole('button', { name: 'Create trip' }).click();
+    await expect(page.getByText('Trip created')).toBeVisible();
+    const inviteLink = await page.getByLabel('Invite link').inputValue();
+    expect(inviteLink).toMatch(/\/trips\/join\/[A-Z0-9]{8}$/);
+
+    const friendContext = await browser.newContext();
+    const friendPage = await friendContext.newPage();
+    await signInAs(friendPage, friend);
+    await friendPage.goto(new URL(inviteLink).pathname);
+    await friendPage.getByRole('button', { name: 'Join this trip' }).click();
+    await expect(friendPage).toHaveURL(/\/trips\/\d+/);
+    await expect(friendPage.getByRole('heading', { name: 'Coorg coffee weekend' })).toBeVisible();
+    await expect(friendPage.getByText('Member', { exact: true })).toBeVisible();
+
+    // The host sees the new member.
+    const [trip] = await apiJson(request, host, 'GET', '/trips/');
+    const members = await apiJson(request, host, 'GET', `/trips/${trip.id}/members`);
+    expect(members.map((member) => member.name).sort()).toEqual(['Aisha Kapoor', 'Rohan Mehta']);
+    await friendContext.close();
+  });
+
+  test('a wrong join code is explained, not silently ignored', async ({ page }) => {
+    const user = newUser('guesser');
+    await signInAs(page, user);
+    await page.goto('/trips/join');
+    await page.getByLabel('Trip code').fill('ZZZZ9999');
+    await page.getByRole('button', { name: 'Join trip' }).click();
+    await expect(page.getByRole('alert')).toContainText(/not found/i);
+  });
+
+  test('5. the host ends the trip after confirming, and members see it ended', async ({ page, request }) => {
+    const host = newUser('ender', 'Host Ender');
+    const member = newUser('rider');
+    const trip = await createTrip(request, host);
+    await joinTrip(request, member, trip);
+    await signInAs(page, host);
+    await page.goto(`/trips/${trip.id}?tab=overview`);
+    await page.getByRole('button', { name: 'End trip' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText('End this trip for everyone?');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+    expect((await apiJson(request, member, 'GET', `/trips/${trip.id}`)).status).toBe('active');
+
+    await page.getByRole('button', { name: 'End trip' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'End trip' }).click();
+    await expect(page.locator('.trip-hero').getByText('Ended', { exact: true })).toBeVisible();
+    expect((await apiJson(request, member, 'GET', `/trips/${trip.id}`)).status).toBe('ended');
+    // Members can no longer write to an ended trip.
+    expect((await api(request, member, 'POST', `/trips/${trip.id}/telemetry`, { latitude: 1, longitude: 1, speed_kmh: 1 })).status()).toBe(409);
+  });
+
+  test('host transfer moves permissions to the new host', async ({ page, request }) => {
+    const host = newUser('oldhost', 'Old Host');
+    const member = newUser('newhost', 'New Host');
+    const trip = await createTrip(request, host);
+    await joinTrip(request, member, trip);
+    await signInAs(page, host);
+    await page.goto(`/trips/${trip.id}?tab=rsvp`);
+    await page.getByLabel('Transfer host ownership').selectOption({ label: 'New Host' });
+    await page.getByRole('button', { name: /transfer host/i }).first().click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Transfer host' }).click();
+    await expect.poll(async () => (await apiJson(request, member, 'GET', `/trips/${trip.id}`)).host_id)
+      .not.toBe((await apiJson(request, host, 'GET', '/auth/me')).id);
+    expect((await api(request, host, 'POST', `/trips/${trip.id}/end`)).status()).toBe(403);
+  });
+});
+
+test.describe('planning together', () => {
+  test('4. the host adds an itinerary stop and members see it', async ({ page, browser, request }) => {
+    const host = newUser('planner', 'Plan Host');
+    const member = newUser('viewer', 'Plan Viewer');
+    const trip = await createTrip(request, host);
+    await joinTrip(request, member, trip);
+    await signInAs(page, host);
+    await page.goto(`/trips/${trip.id}?tab=plan`);
+    await page.getByRole('button', { name: 'Add stop' }).click();
+    const form = page.getByRole('form', { name: 'Add stop' });
+    await form.getByLabel('Title').fill('Sunrise at Chapora Fort');
+    await form.getByLabel('Location (optional)').fill('Vagator');
+    await form.getByRole('button', { name: 'Save stop' }).click();
+    await expect(page.getByText('Sunrise at Chapora Fort').first()).toBeVisible();
+
+    const memberContext = await browser.newContext();
+    const memberPage = await memberContext.newPage();
+    await signInAs(memberPage, member);
+    await memberPage.goto(`/trips/${trip.id}?tab=plan`);
+    await expect(memberPage.getByText('Sunrise at Chapora Fort').first()).toBeVisible();
+    // Planning edits are host-only, in the UI and in the API.
+    await expect(memberPage.getByRole('button', { name: 'Add stop' })).toHaveCount(0);
+    expect((await api(request, member, 'POST', `/trips/${trip.id}/itinerary`, { title: 'x', stop_date: isoDate(0) })).status()).toBe(403);
+    await memberContext.close();
+  });
+
+  test('7a. bookings: the host records a stay', async ({ page, request }) => {
+    const host = newUser('booker');
+    const trip = await createTrip(request, host);
+    await signInAs(page, host);
+    await page.goto(`/trips/${trip.id}?tab=bookings`);
+    await page.getByRole('button', { name: 'Add booking' }).click();
+    const form = page.getByRole('form', { name: 'Add booking' });
+    await form.getByLabel('Title').fill('Seaview homestay');
+    await form.getByLabel('Status').selectOption('confirmed');
+    await form.getByRole('button', { name: /save/i }).click();
+    await expect(page.getByText('Seaview homestay').first()).toBeVisible();
+    const bookings = await apiJson(request, host, 'GET', `/trips/${trip.id}/bookings`);
+    expect(bookings.map((booking) => [booking.title, booking.status])).toEqual([['Seaview homestay', 'confirmed']]);
+  });
+
+  test('7b. expenses: a member logs a cost in rupees and balances use rupees', async ({ page, request }) => {
+    const host = newUser('payer', 'Payer Host');
+    const member = newUser('sharer', 'Sharer Member');
+    const trip = await createTrip(request, host);
+    await joinTrip(request, member, trip);
+    await signInAs(page, member);
+    await page.goto(`/trips/${trip.id}/expenses/add`);
+    await page.getByLabel(/Expense Title/).fill('Fuel, Pune to Goa');
+    await page.getByLabel(/Amount/).fill('4200');
+    await page.getByLabel(/Currency/).selectOption('INR');
+    await page.getByRole('button', { name: /submit expense/i }).click();
+    await expect(page).toHaveURL(new RegExp(`/trips/${trip.id}/expenses$`));
+    await expect(page.getByText('₹4,200.00').first()).toBeVisible();
+    await expect(page.getByText(/\$/)).toHaveCount(0);
+    // The trip currency is now fixed so balances stay correct.
+    const refused = await api(request, host, 'POST', `/trips/${trip.id}/expenses`, {
+      title: 'Snacks', amount: '10.00', currency: 'USD', payer_id: (await apiJson(request, host, 'GET', '/auth/me')).id,
+      member_ids: (await apiJson(request, host, 'GET', `/trips/${trip.id}/members`)).map((m) => m.user_id),
+    });
+    expect(refused.status()).toBe(409);
+  });
+
+  test('6. members share a file and the host downloads it', async ({ page, browser, request }) => {
+    const host = newUser('filehost');
+    const member = newUser('uploader');
+    const trip = await createTrip(request, host);
+    await joinTrip(request, member, trip);
+    await signInAs(page, member);
+    await page.goto(`/trips/${trip.id}?tab=files`);
+    await page.locator('input[name="document"]').setInputFiles({ name: 'tickets.txt', mimeType: 'text/plain', buffer: Buffer.from('PNR 4412 · coach B2') });
+    await page.getByRole('button', { name: 'Upload file' }).click();
+    await expect(page.getByText('tickets.txt').first()).toBeVisible();
+
+    const hostContext = await browser.newContext({ acceptDownloads: true });
+    const hostPage = await hostContext.newPage();
+    await signInAs(hostPage, host);
+    await hostPage.goto(`/trips/${trip.id}?tab=files`);
+    const downloadPromise = hostPage.waitForEvent('download');
+    await hostPage.getByRole('button', { name: 'Download tickets.txt' }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe('tickets.txt');
+    // Disguised files are refused by the server.
+    const fake = await request.fetch(`${API}/trips/${trip.id}/files?filename=photo.png`, {
+      method: 'POST', headers: { Authorization: `Bearer ${signToken(member.email)}` },
+      data: Buffer.from('<script>alert(1)</script>'),
+    });
+    expect(fake.status()).toBe(422);
+    await hostContext.close();
+  });
+});
+
+test.describe('on the road', () => {
+  test('8. convoy positions from authorised members appear on the live convoy screen', async ({ page, request }) => {
+    const host = newUser('lead', 'Lead Driver');
+    const member = newUser('tail', 'Tail Driver');
+    const outsider = newUser('stranger');
+    const trip = await createTrip(request, host);
+    await joinTrip(request, member, trip);
+    await apiJson(request, host, 'POST', `/trips/${trip.id}/telemetry`, { latitude: 15.5004, longitude: 73.8277, speed_kmh: 48 });
+    await apiJson(request, member, 'POST', `/trips/${trip.id}/telemetry`, { latitude: 15.4611, longitude: 73.8102, speed_kmh: 30, is_ghost_mode: true });
+    await apiJson(request, outsider, 'GET', '/auth/me');
+    expect((await api(request, outsider, 'POST', `/trips/${trip.id}/telemetry`, { latitude: 1, longitude: 1, speed_kmh: 1 })).status()).toBe(403);
+
+    await signInAs(page, host);
+    await page.goto(`/trips/${trip.id}?tab=convoy`);
+    const roster = page.locator('.convoy-member-card');
+    await expect(roster.filter({ hasText: 'Lead Driver' })).toBeVisible();
+    await expect(roster.filter({ hasText: 'Tail Driver' })).toBeVisible();
+    // Ghost mode: the member is listed but their coordinates never reach other members.
+    const locations = await apiJson(request, host, 'GET', `/trips/${trip.id}/convoy/locations`);
+    const ghost = locations.find((row) => row.name === 'Tail Driver');
+    expect([ghost.latitude, ghost.longitude, ghost.location_status]).toEqual([null, null, 'hidden']);
+    expect(locations.find((row) => row.name === 'stranger')).toBeUndefined();
+  });
+
+  test('9–10. an SOS reaches the host’s alerts and notifications, not outsiders', async ({ page, request }) => {
+    const host = newUser('sos-host', 'Safety Host');
+    const member = newUser('sos-member', 'Stuck Driver');
+    const outsider = newUser('sos-outsider');
+    const trip = await createTrip(request, host);
+    await joinTrip(request, member, trip);
+    await apiJson(request, outsider, 'GET', '/auth/me');
+    await apiJson(request, member, 'POST', `/trips/${trip.id}/sos`, { latitude: 15.3, longitude: 74.1, message: 'Flat tyre at exit 4' });
+
+    await signInAs(page, host);
+    await page.goto(`/trips/${trip.id}?tab=convoy`);
+    await expect(page.getByText(/Flat tyre at exit 4/).first()).toBeVisible();
+    await page.getByRole('button', { name: /Notifications, \d+ unread/ }).click();
+    await expect(page.getByRole('region', { name: 'Notifications' })).toContainText('EMERGENCY SOS from Stuck Driver');
+
+    expect(await apiJson(request, outsider, 'GET', '/notifications')).toEqual([]);
+    expect([403, 404]).toContain((await api(request, outsider, 'GET', `/trips/${trip.id}/sos/active`)).status());
+  });
+});
+
+test.describe('access control', () => {
+  test('11. a removed member loses access immediately', async ({ page, browser, request }) => {
+    const host = newUser('remover', 'Remover Host');
+    const member = newUser('removed', 'Removed Member');
+    const trip = await createTrip(request, host);
+    await joinTrip(request, member, trip);
+
+    const memberContext = await browser.newContext();
+    const memberPage = await memberContext.newPage();
+    await signInAs(memberPage, member);
+    await memberPage.goto(`/trips/${trip.id}`);
+    await expect(memberPage.getByRole('heading', { name: trip.title })).toBeVisible();
+
+    await signInAs(page, host);
+    await page.goto(`/trips/${trip.id}?tab=rsvp`);
+    await page.getByRole('button', { name: 'Remove Removed Member from trip' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove member' }).click();
+    await expect(page.getByRole('button', { name: 'Remove Removed Member from trip' })).toHaveCount(0);
+    // The trip's live-GPS channel moved on, so an open subscription receives nothing new.
+    expect((await apiJson(request, host, 'GET', `/trips/${trip.id}`)).realtime_epoch).toBe(2);
+
+    await memberPage.reload();
+    await expect(memberPage.getByRole('heading', { name: 'This trip isn’t available to you' })).toBeVisible();
+    for (const path of ['', '/members', '/collaboration/chat', '/files', '/convoy/locations', '/sos/active']) {
+      expect([403, 404]).toContain((await api(request, member, 'GET', `/trips/${trip.id}${path}`)).status());
+    }
+    await memberContext.close();
+  });
+
+  test('12. outsiders cannot open another group’s trip', async ({ page, request }) => {
+    const host = newUser('private-host');
+    const outsider = newUser('nosy');
+    const trip = await createTrip(request, host, { title: 'Private family trip' });
+    await signInAs(page, outsider);
+    await page.goto(`/trips/${trip.id}`);
+    await expect(page.getByRole('heading', { name: 'This trip isn’t available to you' })).toBeVisible();
+    await expect(page.getByText('Private family trip')).toHaveCount(0);
+    await expect(page.getByText(trip.trip_code)).toHaveCount(0);
+  });
+});
+
+test.describe('resilience', () => {
+  test('13. offline: saved trips stay readable, and the app recovers on reconnect', async ({ page, context, request }) => {
+    const host = newUser('offline', 'Offline Host');
+    const trip = await createTrip(request, host, { title: 'Spiti valley loop', destination: 'Spiti, Himachal' });
+    await signInAs(page, host);
+    await page.goto('/trips');
+    await expect(page.getByRole('heading', { name: 'Spiti valley loop' })).toBeVisible();
+    await page.goto(`/trips/${trip.id}`);
+    await expect(page.getByRole('heading', { name: 'Spiti valley loop' })).toBeVisible();
+
+    await page.getByRole('link', { name: 'All trips' }).click();
+    await expect(page.getByRole('heading', { name: 'Spiti valley loop' })).toBeVisible();
+
+    // The network drops while the app is open.
+    await context.setOffline(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await expect(page.getByRole('status').filter({ hasText: /offline|connection lost/i }).first()).toBeVisible();
+    await expect(page.getByRole('link', { name: /new trip/i }).filter({ hasText: 'New trip' })).toHaveCount(1); // navbar only
+    // Opening the trip still works from the saved copy, read-only.
+    await page.getByRole('link', { name: 'Open Spiti valley loop' }).click();
+    await expect(page.getByRole('heading', { name: 'Spiti valley loop' })).toBeVisible();
+    await expect(page.getByText(/read-only/i).first()).toBeVisible();
+
+    // Back online: a refresh loads live data again and write actions return.
+    await context.setOffline(false);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Spiti valley loop' })).toBeVisible();
+    await expect(page.getByText(/read-only/i)).toHaveCount(0);
+  });
+
+  test('unknown pages show a friendly way back', async ({ page }) => {
+    const user = newUser('lost');
+    await signInAs(page, user);
+    await page.goto('/this/does/not/exist');
+    await expect(page.getByRole('heading', { name: /doesn’t lead anywhere/ })).toBeVisible();
+    await page.getByRole('link', { name: 'Back to your dashboard' }).click();
+    await expect(page).toHaveURL(/\/home$/);
+  });
+});

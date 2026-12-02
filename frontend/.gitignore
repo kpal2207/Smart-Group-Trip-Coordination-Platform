@@ -1,0 +1,4 @@
+
+# Browser test artefacts
+test-results/
+playwright-report/

@@ -147,3 +147,38 @@ export async function loadTripDetailsSnapshot({
     return readOffline();
   }
 }
+
+export async function loadTripPlanSnapshot({ user, tripId, fetchPlan, cache, getActiveUserId, signal, isOnline }) {
+  const isCurrent = () => ownerIsCurrent(user, getActiveUserId, signal);
+  const readOffline = async () => {
+    const saved = isCurrent() ? await cache.getTripPlan(user.id, tripId) : null;
+    assertNotCancelled(signal);
+    if (!saved || !isCurrent()) {
+      throw new OfflineSnapshotUnavailableError('No saved itinerary is available. Open Plan while connected to save a copy.');
+    }
+    return { ...saved, offline: true };
+  };
+  assertNotCancelled(signal);
+  if (user.__offlineProfile || !isOnline) return readOffline();
+
+  try {
+    const { data } = await fetchPlan(tripId, { signal });
+    assertNotCancelled(signal);
+    if (!Array.isArray(data?.stops)) throw new TypeError('Itinerary API returned an invalid response.');
+    const snapshot = { stops: data.stops, next_stop_id: data.next_stop_id, savedAt: Date.now() };
+    if (isCurrent()) {
+      try {
+        await cache.cacheTripPlan(user.id, tripId, snapshot, isCurrent);
+      } catch (error) {
+        console.warn('Could not save offline itinerary:', error);
+      }
+    }
+    assertNotCancelled(signal);
+    return { ...snapshot, offline: false };
+  } catch (error) {
+    const status = error?.response?.status;
+    if ((status === 403 || status === 404) && isCurrent()) await cache.deleteTripDetails(user.id, tripId);
+    if (!mayUseCacheAfterFailure(error, signal)) throw error;
+    return readOffline();
+  }
+}

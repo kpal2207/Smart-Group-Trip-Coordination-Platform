@@ -27,6 +27,9 @@ from app.schemas.expense import (
     TripLedgerDashboard,
 )
 from app.services.expense.common import (
+    DEFAULT_LEDGER_CURRENCY,
+    trip_ledger_currencies,
+    require_single_ledger_currency,
     get_trip_and_verify_membership,
     get_or_create_settlement_state,
     get_trip_members_list,
@@ -34,7 +37,7 @@ from app.services.expense.common import (
 
 
 def calculate_balances_and_simplify_debt(
-    db: Session, trip_id: int
+    db: Session, trip_id: int, *, ledger_currency: str | None = None
 ) -> tuple[list[MemberBalanceItem], list[WhoOwesWhomItem], Decimal, bool]:
     """
     Calculates member balances and debt simplification ('Who Owes Whom').
@@ -48,6 +51,9 @@ def calculate_balances_and_simplify_debt(
         .filter(TripMember.trip_id == trip_id)
         .all()
     )
+
+    if ledger_currency is None:
+        ledger_currency = require_single_ledger_currency(db, trip_id)
 
     # Track paid and share for each user
     user_totals: dict[int, dict] = {
@@ -136,7 +142,7 @@ def calculate_balances_and_simplify_debt(
                     to_user_id=creditor[0],
                     to_user_name=creditor[1],
                     amount=round(amount, 2),
-                    currency="USD",
+                    currency=ledger_currency,
                 )
             )
 
@@ -165,7 +171,8 @@ def record_settlement_payment(
         [NO]  -> show pending balance -> Notify Affected Members
         [YES] -> Mark Settlement Complete (Trip finished)
     """
-    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user)
+    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
+    ledger_currency = require_single_ledger_currency(db, trip_id)
 
     if settlement_data.payee_id == current_user.id:
         raise HTTPException(
@@ -193,7 +200,7 @@ def record_settlement_payment(
         payer_id=current_user.id,
         payee_id=settlement_data.payee_id,
         amount=settlement_data.amount,
-        currency="USD",
+        currency=ledger_currency,
         notes=settlement_data.notes,
     )
     db.add(settlement)
@@ -201,7 +208,7 @@ def record_settlement_payment(
 
     # Recalculate balances
     _, _, pending_balance, all_cleared = calculate_balances_and_simplify_debt(
-        db, trip_id
+        db, trip_id, ledger_currency=ledger_currency
     )
 
     trip_state = get_or_create_settlement_state(db, trip_id)
@@ -244,12 +251,18 @@ def get_trip_ledger_dashboard(
     """
     Compile the full ledger dashboard for the active trip matching all diagram UI nodes.
     """
-    trip, membership = get_trip_and_verify_membership(db, trip_id, current_user)
+    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user)
     trip_state = get_or_create_settlement_state(db, trip_id)
+    currencies = trip_ledger_currencies(db, trip_id)
+    ledger_currency = currencies[0] if currencies else DEFAULT_LEDGER_CURRENCY
+    mixed_currencies = len(currencies) > 1
 
-    member_balances, who_owes_whom, pending_debt, all_cleared = (
-        calculate_balances_and_simplify_debt(db, trip_id)
-    )
+    if mixed_currencies:
+        member_balances, who_owes_whom, pending_debt, all_cleared = [], [], None, False
+    else:
+        member_balances, who_owes_whom, pending_debt, all_cleared = (
+            calculate_balances_and_simplify_debt(db, trip_id, ledger_currency=ledger_currency)
+        )
 
     # Fetch expenses and settlements serialized via Pydantic model_validate
     expenses = (
@@ -263,7 +276,7 @@ def get_trip_ledger_dashboard(
         .order_by(Expense.created_at.desc())
         .all()
     )
-    total_trip_expenses = sum((exp.amount for exp in expenses), Decimal("0.00"))
+    total_trip_expenses = None if mixed_currencies else sum((exp.amount for exp in expenses), Decimal("0.00"))
     expense_responses = [ExpenseResponse.model_validate(exp) for exp in expenses]
 
     settlements = (
@@ -285,7 +298,8 @@ def get_trip_ledger_dashboard(
         trip_title=trip.title,
         trip_status=trip_state.status.value,
         is_host=(trip.host_id == current_user.id),
-        currency="USD",
+        currency=ledger_currency,
+        mixed_currencies=mixed_currencies,
         total_expenses=total_trip_expenses,
         all_balances_cleared=all_cleared,
         pending_balance_amount=pending_debt,
@@ -303,12 +317,12 @@ def send_host_payment_nudges(db: Session, trip_id: int, current_user: User) -> d
     Excludes settled members.
     Rejects non-hosts with HTTP 403 Forbidden.
     """
-    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user)
-
+    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
     require_trip_host(trip, current_user.id, detail="Only the trip host can send payment nudges to members.")
+    ledger_currency = require_single_ledger_currency(db, trip_id)
 
-    member_balances, who_owes_whom, total_pending_debt, all_cleared = (
-        calculate_balances_and_simplify_debt(db, trip_id)
+    member_balances, _, total_pending_debt, all_cleared = (
+        calculate_balances_and_simplify_debt(db, trip_id, ledger_currency=ledger_currency)
     )
 
     if all_cleared or total_pending_debt <= Decimal("0.05"):
@@ -336,7 +350,7 @@ def send_host_payment_nudges(db: Session, trip_id: int, current_user: User) -> d
             notification_type="payment_nudge",
             message=(
                 f"Reminder from trip host {current_user.name}: You have an outstanding balance "
-                f"of USD {debt_amount:.2f} for trip '{trip.title}'. Please settle your pending balance."
+                f"of {ledger_currency} {debt_amount:.2f} for trip '{trip.title}'. Please settle your pending balance."
             ),
         )
         db.add(notif)

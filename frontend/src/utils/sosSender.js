@@ -24,13 +24,9 @@ export function getSosChannelTopic(tripId) {
   return `${SOS_CHANNEL_PREFIX}${tripId}`;
 }
 
+/** Receive-only: the backend publishes SOS signals when it saves each change. */
 export function buildSosChannelConfig() {
-  return {
-    config: {
-      private: true,
-      broadcast: { ack: true, self: false },
-    },
-  };
+  return { config: { private: true } };
 }
 
 /**
@@ -46,13 +42,14 @@ export function buildSosPostgresChangesConfig(tripId) {
 }
 
 /**
- * Formats sender confirmation copy strictly reflecting what is verified:
- * API persistence vs server Realtime acknowledgement (without claiming member receipt).
+ * Sender confirmation that claims only what is known: the server saved the
+ * alert (and, in the same transaction, notified members and published the live
+ * signal). Delivery to each member's device cannot be confirmed.
  */
-export function formatSosDispatchFeedback(alertId, broadcastAcknowledged) {
-  return broadcastAcknowledged
-    ? `SOS #${alertId} saved. Live broadcast acknowledged by server.`
-    : `SOS #${alertId} saved. Live broadcast failed or was skipped — active alerts will refresh on sync.`;
+export function formatSosDispatchFeedback(alertId, realtimeConnected) {
+  return realtimeConnected
+    ? `SOS #${alertId} saved. Your trip members are being alerted live and in their notifications.`
+    : `SOS #${alertId} saved. Members will see it in their notifications; your live connection is offline.`;
 }
 
 /**
@@ -219,40 +216,11 @@ export async function syncRealtimeAuthFromSupabase(supabaseClient, tokenOverride
 }
 
 /**
- * Publishes a minimal SOS lifecycle signal (alert ID and event type only — never
- * GPS coordinates or notes) over a private Supabase Realtime channel.
- * Resolves true ONLY when Supabase confirms delivery (`'ok'`).
+ * Saves an SOS through the API. The backend notifies members and publishes the
+ * private Realtime signal itself, so the browser never broadcasts and a member
+ * cannot fake an SOS signal for someone else.
  */
-export async function publishSosRealtimeEvent(channel, event, alert, isRealtimeConnected = false) {
-  if (!channel || !isRealtimeConnected || !alert || alert.id == null || !event) {
-    return false;
-  }
-  try {
-    const result = await channel.send({
-      type: 'broadcast',
-      event,
-      payload: {
-        alert_id: alert.id,
-        event,
-      },
-    });
-    return result === 'ok';
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Persists an SOS alert to the backend BEFORE broadcasting over Supabase Realtime
- * so rejected or offline attempts never emit phantom alerts to peers.
- */
-export async function dispatchServerConfirmedSos({
-  tripId,
-  payload = {},
-  submitSosApi,
-  channel = null,
-  isRealtimeConnected = false,
-}) {
+export async function dispatchServerConfirmedSos({ tripId, payload = {}, submitSosApi }) {
   if (typeof submitSosApi !== 'function') {
     throw new Error('submitSosApi must be a function');
   }
@@ -262,15 +230,7 @@ export async function dispatchServerConfirmedSos({
   if (!savedAlert || savedAlert.id == null) {
     throw new Error('Backend did not return a valid SOS alert record.');
   }
-
-  const broadcastConfirmed = await publishSosRealtimeEvent(
-    channel,
-    SOS_REALTIME_EVENTS.TRIGGERED,
-    savedAlert,
-    isRealtimeConnected
-  );
-
-  return { alert: savedAlert, broadcastConfirmed };
+  return { alert: savedAlert };
 }
 
 const VALID_SOS_EVENTS = new Set(Object.values(SOS_REALTIME_EVENTS));

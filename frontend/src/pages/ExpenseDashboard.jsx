@@ -4,9 +4,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RotateCw, ArrowLeft, Plus, Tag, CreditCard, Calendar, CheckCircle2, AlertTriangle, Sparkles, Bell } from 'lucide-react';
 import { getTripExpenseDashboard, acceptExpense, nudgePendingMembers } from '../api/expense';
 import { AuthContext } from '../context/AuthContext';
+import { getTripDetails } from '../api/trip';
 import DisputeModal from '../components/DisputeModal';
 import SettleUpModal from '../components/SettleUpModal';
+import TripCostsPanel from '../components/TripCostsPanel';
 import '../styles/expense.css';
+import { formatMoney, formatSignedMoney } from '../utils/money';
+import { useFeedback } from '../components/ui/FeedbackProvider';
 
 /**
  * ExpenseDashboard Page
@@ -20,6 +24,7 @@ import '../styles/expense.css';
  */
 const ExpenseDashboard = () => {
   const { tripId } = useParams();
+  const { notify } = useFeedback();
   const { user } = useContext(AuthContext);
   const queryClient = useQueryClient();
 
@@ -43,6 +48,16 @@ const ExpenseDashboard = () => {
     enabled: !!tripId,
   });
 
+  const { data: trip } = useQuery({
+    queryKey: ['trip-costs-lifecycle', tripId, user?.id],
+    queryFn: ({ signal }) => getTripDetails(tripId, { signal }).then(({ data }) => data),
+    enabled: Boolean(tripId && user?.id && dashboard?.is_host),
+    staleTime: 0,
+  });
+  const canEditCaps = Boolean(dashboard?.is_host && trip &&
+    trip.status !== 'ended' && trip.trip_status !== 'ended' &&
+    trip.end_date >= new Date().toISOString().slice(0, 10));
+
   const handleAcceptExpense = async (expenseId) => {
     try {
       await acceptExpense(expenseId);
@@ -50,7 +65,7 @@ const ExpenseDashboard = () => {
       queryClient.invalidateQueries({ queryKey: ['expenseDashboard', tripId] });
       setTimeout(() => setActionSuccessMsg(''), 3000);
     } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to accept expense.');
+      notify(err.response?.data?.detail || 'Could not accept this expense. Please try again.', 'error');
     }
   };
 
@@ -126,6 +141,8 @@ const ExpenseDashboard = () => {
   // Calculate current user's net position
   const myBalance = dashboard.member_balances.find((b) => b.user_id === user?.id);
   const myNet = myBalance ? parseFloat(myBalance.net_balance) : 0;
+  const money = dashboard.currency;
+  const mixedCurrencies = dashboard.mixed_currencies;
 
   return (
     <div className="trip-page-container">
@@ -134,8 +151,8 @@ const ExpenseDashboard = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <h1>{dashboard.trip_title} — Expenses</h1>
-            <span className={`badge ${dashboard.trip_status === 'settled' ? 'badge-member' : 'badge-host'}`} style={{ backgroundColor: dashboard.trip_status === 'settled' ? '#10b981' : '#6366f1' }}>
-              {dashboard.trip_status === 'settled' ? '✓ Finished & Settled' : '● Active Trip'}
+            <span className={`badge ${!mixedCurrencies && dashboard.trip_status === 'settled' ? 'badge-member' : 'badge-host'}`}>
+              {!mixedCurrencies && dashboard.trip_status === 'settled' ? '✓ Finished & Settled' : '● Active Trip'}
             </span>
           </div>
           <p style={{ color: 'var(--text-muted)' }}>
@@ -157,7 +174,7 @@ const ExpenseDashboard = () => {
             <ArrowLeft size={14} style={{ marginRight: '4px' }} />
             Trip Details
           </Link>
-          {dashboard.is_host && (
+          {dashboard.is_host && !mixedCurrencies && (
             <button
               type="button"
               onClick={handleNudgeMembers}
@@ -173,6 +190,7 @@ const ExpenseDashboard = () => {
           <button
             type="button"
             onClick={() => handleOpenSettleUp()}
+            disabled={mixedCurrencies}
             className="btn btn-secondary btn-sm"
           >
             Settle Up
@@ -187,8 +205,21 @@ const ExpenseDashboard = () => {
       {actionSuccessMsg && <div className="alert alert-success" style={{ marginBottom: '16px' }}>{actionSuccessMsg}</div>}
       {nudgeErrorMsg && <div className="alert alert-error" style={{ marginBottom: '16px' }}>{nudgeErrorMsg}</div>}
 
+      {mixedCurrencies && (
+        <div className="alert alert-warning" role="status">
+          This trip has expenses in more than one currency, so balances can’t be combined accurately.
+          Settlements and reminders are paused until the expenses use one currency.
+        </div>
+      )}
+
+      <TripCostsPanel
+        tripId={tripId}
+        userId={user?.id}
+        canEdit={canEditCaps}
+      />
+
       {/* Completion & Pending Status Banners */}
-      {dashboard.all_balances_cleared ? (
+      {!mixedCurrencies && (dashboard.all_balances_cleared ? (
         <div className="settlement-banner-complete">
           <div>
             <strong>🎉 Settlement Complete!</strong> All member balances have been fully cleared. This trip is finished.
@@ -198,8 +229,7 @@ const ExpenseDashboard = () => {
       ) : (
         <div className="settlement-banner-pending">
           <div>
-            <strong>Pending Balances Remaining:</strong> Total of {dashboard.currency}{' '}
-            {parseFloat(dashboard.pending_balance_amount).toFixed(2)} in outstanding debts needs to be settled.
+            <strong>Still to settle:</strong> {formatMoney(dashboard.pending_balance_amount, money)} across the group.
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
             {dashboard.is_host && (
@@ -223,14 +253,14 @@ const ExpenseDashboard = () => {
             </button>
           </div>
         </div>
-      )}
+      ))}
 
       {/* Key Stats Bar */}
       <div className="expense-header-stats">
         <div className="stat-card">
           <div className="stat-card-title">Total Trip Expenses</div>
           <div className="stat-card-value">
-            ${parseFloat(dashboard.total_expenses).toFixed(2)}
+            {mixedCurrencies ? 'Mixed currencies' : formatMoney(dashboard.total_expenses, money)}
           </div>
           <div className="stat-card-subtitle">{dashboard.expenses.length} ledger entries</div>
         </div>
@@ -239,16 +269,12 @@ const ExpenseDashboard = () => {
           <div className="stat-card-title">Your Net Balance</div>
           <div
             className="stat-card-value"
-            style={{ color: myNet > 0.01 ? '#34d399' : myNet < -0.01 ? '#f87171' : 'var(--text-muted)' }}
+            style={{ color: myNet > 0.01 ? 'var(--success-color)' : myNet < -0.01 ? 'var(--error-color)' : 'var(--text-muted)' }}
           >
-            {myNet > 0.01
-              ? `+$${myNet.toFixed(2)}`
-              : myNet < -0.01
-              ? `-$${Math.abs(myNet).toFixed(2)}`
-              : '$0.00'}
+            {mixedCurrencies ? 'Unavailable' : formatSignedMoney(myNet, money)}
           </div>
           <div className="stat-card-subtitle">
-            {myNet > 0.01 ? 'You are owed money' : myNet < -0.01 ? 'You owe money' : 'You are settled up'}
+            {mixedCurrencies ? 'Mixed currencies' : myNet > 0.01 ? 'You are owed money' : myNet < -0.01 ? 'You owe money' : 'You are settled up'}
           </div>
         </div>
 
@@ -305,7 +331,7 @@ const ExpenseDashboard = () => {
 
                       <div className="expense-amount-badge">
                         <div className="amount">
-                          {exp.currency} {parseFloat(exp.amount).toFixed(2)}
+                          {formatMoney(exp.amount, exp.currency)}
                         </div>
                         <span
                           className={`badge ${
@@ -315,11 +341,11 @@ const ExpenseDashboard = () => {
                             fontSize: '0.75rem',
                             marginTop: '4px',
                             background: isAccepted
-                              ? 'rgba(16, 185, 129, 0.2)'
+                              ? 'var(--color-live-soft)'
                               : isDisputed
-                              ? 'rgba(239, 68, 68, 0.2)'
-                              : 'rgba(245, 158, 11, 0.2)',
-                            color: isAccepted ? '#34d399' : isDisputed ? '#f87171' : '#fbbf24',
+                              ? 'var(--color-danger-soft)'
+                              : 'var(--color-warning-soft)',
+                            color: isAccepted ? 'var(--success-color)' : isDisputed ? 'var(--error-color)' : 'var(--warning-color)',
                             border: 'none',
                           }}
                         >
@@ -342,8 +368,8 @@ const ExpenseDashboard = () => {
                           className={`split-pill ${s.is_accepted ? 'accepted' : ''}`}
                         >
                           <span>{s.user_name}:</span>
-                          <strong>{exp.currency} {parseFloat(s.share_amount).toFixed(2)}</strong>
-                          {s.is_accepted && <span style={{ color: '#34d399' }}>✓</span>}
+                          <strong>{formatMoney(s.share_amount, exp.currency)}</strong>
+                          {s.is_accepted && <span style={{ color: 'var(--success-color)' }}>✓</span>}
                         </div>
                       ))}
                     </div>
@@ -379,7 +405,7 @@ const ExpenseDashboard = () => {
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
-                            style={{ color: '#f87171' }}
+                            style={{ color: 'var(--error-color)' }}
                             onClick={() => handleOpenDispute(exp)}
                           >
                             Dispute Split
@@ -403,74 +429,78 @@ const ExpenseDashboard = () => {
 
         {/* Right Column: Who Owes Whom & Balances */}
         <div>
-          {/* Who Owes Whom Card */}
-          <div className="trip-detail-card" style={{ marginBottom: '20px' }}>
-            <h3 style={{ fontSize: '1.1rem', marginBottom: '8px' }}>Who Owes Whom</h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-              Simplified debt transfers calculated automatically:
-            </p>
+          {!mixedCurrencies && (
+            <>
+              {/* Who Owes Whom Card */}
+              <div className="trip-detail-card" style={{ marginBottom: '20px' }}>
+                <h3 style={{ fontSize: '1.1rem', marginBottom: '8px' }}>Who Owes Whom</h3>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                  Simplified debt transfers calculated automatically:
+                </p>
 
-            {dashboard.who_owes_whom.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '16px 0', color: '#34d399', fontSize: '0.9rem' }}>
-                ✓ All debts are settled!
-              </div>
-            ) : (
-              <div className="owes-list">
-                {dashboard.who_owes_whom.map((item, idx) => {
-                  const isMeDebtor = user && item.from_user_id === user.id;
-
-                  return (
-                    <div key={idx} className="owes-item">
-                      <div>
-                        <div className="owes-direction">
-                          <strong>{item.from_user_name}</strong>
-                          <span className="owes-arrow">&rarr;</span>
-                          <strong>{item.to_user_name}</strong>
-                        </div>
-                        <div className="owes-amount">
-                          ${parseFloat(item.amount).toFixed(2)}
-                        </div>
-                      </div>
-
-                      {isMeDebtor && (
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          style={{ fontSize: '0.78rem', padding: '4px 10px' }}
-                          onClick={() => handleOpenSettleUp(item.to_user_id, item.amount)}
-                        >
-                          Settle
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Member Net Balances Card */}
-          <div className="trip-detail-card" style={{ marginBottom: '20px' }}>
-            <h3 style={{ fontSize: '1.1rem', marginBottom: '8px' }}>Member Balances</h3>
-            <div className="member-balance-list">
-              {dashboard.member_balances.map((m) => {
-                const net = parseFloat(m.net_balance);
-                return (
-                  <div key={m.user_id} className="member-balance-row">
-                    <div>
-                      <strong>{m.user_name}</strong>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                        Paid: ${parseFloat(m.total_paid).toFixed(2)} | Share: ${parseFloat(m.total_share).toFixed(2)}
-                      </div>
-                    </div>
-                    <div className={net > 0.01 ? 'balance-positive' : net < -0.01 ? 'balance-negative' : 'balance-zero'}>
-                      {net > 0.01 ? `+$${net.toFixed(2)}` : net < -0.01 ? `-$${Math.abs(net).toFixed(2)}` : '$0.00'}
-                    </div>
+                {dashboard.who_owes_whom.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '16px 0', color: 'var(--success-color)', fontSize: '0.9rem' }}>
+                    ✓ All debts are settled!
                   </div>
-                );
-              })}
-            </div>
-          </div>
+                ) : (
+                  <div className="owes-list">
+                    {dashboard.who_owes_whom.map((item, idx) => {
+                      const isMeDebtor = user && item.from_user_id === user.id;
+
+                      return (
+                        <div key={idx} className="owes-item">
+                          <div>
+                            <div className="owes-direction">
+                              <strong>{item.from_user_name}</strong>
+                              <span className="owes-arrow">&rarr;</span>
+                              <strong>{item.to_user_name}</strong>
+                            </div>
+                            <div className="owes-amount">
+                              {formatMoney(item.amount, item.currency || money)}
+                            </div>
+                          </div>
+
+                          {isMeDebtor && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              style={{ fontSize: '0.78rem', padding: '4px 10px' }}
+                              onClick={() => handleOpenSettleUp(item.to_user_id, item.amount)}
+                            >
+                              Settle
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Member Net Balances Card */}
+              <div className="trip-detail-card" style={{ marginBottom: '20px' }}>
+                <h3 style={{ fontSize: '1.1rem', marginBottom: '8px' }}>Member Balances</h3>
+                <div className="member-balance-list">
+                  {dashboard.member_balances.map((m) => {
+                    const net = parseFloat(m.net_balance);
+                    return (
+                      <div key={m.user_id} className="member-balance-row">
+                        <div>
+                          <strong>{m.user_name}</strong>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            Paid {formatMoney(m.total_paid, money)} · Share {formatMoney(m.total_share, money)}
+                          </div>
+                        </div>
+                        <div className={net > 0.01 ? 'balance-positive' : net < -0.01 ? 'balance-negative' : 'balance-zero'}>
+                          {formatSignedMoney(net, money)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Settlements History Card */}
           <div className="trip-detail-card">
@@ -484,7 +514,7 @@ const ExpenseDashboard = () => {
                 {dashboard.settlements.map((s) => (
                   <div key={s.id} style={{ fontSize: '0.85rem', padding: '8px', background: 'var(--bg-color)', borderRadius: '4px' }}>
                     <div>
-                      <strong>{s.payer_name}</strong> paid <strong>{s.payee_name}</strong>: ${parseFloat(s.amount).toFixed(2)}
+                      <strong>{s.payer_name}</strong> paid <strong>{s.payee_name}</strong>: {formatMoney(s.amount, s.currency || money)}
                     </div>
                     {s.notes && <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Note: {s.notes}</div>}
                     <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem', marginTop: '2px' }}>
@@ -518,7 +548,7 @@ const ExpenseDashboard = () => {
         members={dashboard.members.filter((m) => m.user_id !== user?.id)}
         defaultPayeeId={settlePayeeId}
         defaultAmount={settleAmount}
-        isOpen={settleModalOpen}
+        isOpen={!mixedCurrencies && settleModalOpen}
         onClose={() => setSettleModalOpen(false)}
         onSuccess={() => {
           setActionSuccessMsg('Payment recorded and balances updated.');

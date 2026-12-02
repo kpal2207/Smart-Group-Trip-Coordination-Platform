@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  SECRET_KEY: sprint2-test-key
+  SECRET_KEY: sprint2-test-key-not-a-real-secret-000
 
 jobs:
   seed:

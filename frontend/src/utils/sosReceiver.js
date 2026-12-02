@@ -13,7 +13,6 @@ import {
   buildSosPostgresChangesConfig,
   extractSosCoordinates,
   syncRealtimeAuthFromSupabase,
-  publishSosRealtimeEvent,
 } from './sosSender.js';
 
 export { SOS_REALTIME_EVENTS, getSosChannelTopic, buildSosChannelConfig, buildSosPostgresChangesConfig };
@@ -351,7 +350,9 @@ export function createSosRealtimeController({
     reconcileActiveAlerts,
     handleBroadcastPayload,
     handlePostgresChange,
-    publishEvent: (event, alert) => publishSosRealtimeEvent(channel, event, alert, isConnected),
+    // The backend publishes every SOS change from the transaction that saves it;
+    // browsers only receive on this channel (they have no permission to send).
+    publishEvent: async () => false,
     getChannel: () => channel,
     isConnected: () => isConnected,
   };

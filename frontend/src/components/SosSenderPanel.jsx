@@ -32,7 +32,6 @@ import {
   buildSosSmsDraft,
   buildFreshSosSmsDraft,
   dispatchServerConfirmedSos,
-  publishSosRealtimeEvent,
   createSosSiren,
   createSosTriggerController,
 } from '../utils/sosSender';
@@ -235,17 +234,16 @@ const SosSenderPanel = ({
     }
 
     try {
-      const effectiveChannel = sharedSosState?.channelRef?.current ?? sosChannelRef.current;
       const effectiveConnected = sharedSosState
         ? Boolean(sharedSosState.realtimeConnectedRef?.current)
         : sosRealtimeConnectedRef.current;
 
-      const { alert, broadcastConfirmed } = await dispatchServerConfirmedSos({
+      // The server saves the alert, notifies members and publishes the live
+      // signal in one transaction; the browser never broadcasts.
+      const { alert } = await dispatchServerConfirmedSos({
         tripId: activeTripId,
         payload,
         submitSosApi: createSosAlert,
-        channel: effectiveChannel,
-        isRealtimeConnected: effectiveConnected,
       });
 
       stopSiren();
@@ -258,7 +256,7 @@ const SosSenderPanel = ({
         setActiveAlerts((prev) => [alert, ...prev.filter((item) => item.id !== alert.id)]);
       }
       controllerRef.current?.markSent(
-        formatSosDispatchFeedback(alert.id, broadcastConfirmed)
+        formatSosDispatchFeedback(alert.id, effectiveConnected)
       );
     } catch (err) {
       stopSiren();
@@ -344,19 +342,8 @@ const SosSenderPanel = ({
           ? acknowledgeSosAlert
           : resolveSosAlert;
       const res = await apiFn(tripId, alertItem.id);
+      // The server publishes the matching SOS signal to every member.
       const updated = res.data;
-
-      const eventMap = {
-        cancel: SOS_REALTIME_EVENTS.CANCELLED,
-        acknowledge: SOS_REALTIME_EVENTS.ACKNOWLEDGED,
-        resolve: SOS_REALTIME_EVENTS.RESOLVED,
-      };
-      await publishSosRealtimeEvent(
-        sosChannelRef.current,
-        eventMap[action],
-        updated,
-        sosRealtimeConnectedRef.current
-      );
 
       if (!isMountedRef.current) return;
       if (action === 'cancel' || action === 'resolve') {

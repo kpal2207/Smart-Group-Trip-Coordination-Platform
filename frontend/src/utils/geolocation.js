@@ -450,6 +450,22 @@ export function getMemberLocationStatus(member, currentTime = new Date()) {
  * @param {Object} pingData
  * @returns {Object} Broadcast-safe payload
  */
+export const LIVE_SHARING_WINDOW_MS = 2 * 60_000;
+
+/**
+ * True when the server has relayed a ping from this member recently (Ghost Mode
+ * included: the member is sharing, only their position is hidden). Replaces
+ * Realtime presence, which members could claim on behalf of someone else.
+ */
+export function isMemberSharingLive(member, currentTime = Date.now()) {
+  if (!member || member.is_simulated || !member.recorded_at) return false;
+  const recordedAt = new Date(member.recorded_at).getTime();
+  const now = currentTime instanceof Date ? currentTime.getTime() : Number(currentTime);
+  if (!Number.isFinite(recordedAt) || !Number.isFinite(now)) return false;
+  const age = now - recordedAt;
+  return age >= -30_000 && age <= LIVE_SHARING_WINDOW_MS;
+}
+
 export function buildBroadcastTelemetryPayload(user, pingData) {
   const isGhost = Boolean(pingData?.is_ghost_mode);
   return {

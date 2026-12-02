@@ -22,19 +22,36 @@ os.environ.update(
         "DATABASE_HOST": "",
         "DATABASE_PORT": "0",
         "DATABASE_NAME": ":memory:",
-        "SECRET_KEY": "test-only-secret-key",
+        "SECRET_KEY": "test-only-secret-key-0123456789abcdef",
         "ALGORITHM": "HS256",
         "ACCESS_TOKEN_EXPIRE_MINUTES": "30",
         "FRONTEND_URL": "http://localhost:5173",
+        # Empty so tests never fetch a real Supabase JWKS; Supabase-path tests
+        # opt in explicitly via monkeypatch.
+        "SUPABASE_URL": "",
+        "OSRM_BASE_URL": "https://router.project-osrm.org",
+        "OVERPASS_API_URL": "https://overpass-api.de/api/interpreter",
+        "ENVIRONMENT": "development",
+        "CORS_ORIGINS": "",
+        "SERVE_STATIC_FRONTEND": "false",
+        "FRONTEND_DIST_DIR": "",
+        # Trip files use the original database storage unless a test opts into
+        # a fake Supabase Storage backend; tests never contact real Storage.
+        "TRIP_FILE_STORAGE": "database",
+        "SUPABASE_SERVICE_ROLE_KEY": "",
+        "SUPABASE_STORAGE_BUCKET": "trip-files",
     }
 )
+# Environment variables take precedence over backend/.env in pydantic-settings,
+# so every Settings field above is pinned. test_auth checks none is missing.
 
 from app.database import Base, get_db
 from app.models.user import User  # noqa: F401
 from app.models.trip import Trip, TripMember  # noqa: F401
 import app.models  # noqa: F401 — registers all models including expenses for Base.metadata
-from app.services.auth import hash_password
+from app.services.auth import create_access_token, hash_password
 from app.services.trip_join_rate_limit import reset_trip_join_rate_limit
+from app.services.rate_limits import reset_rate_limits
 
 # ---------------------------------------------------------------------------
 # Test database — SQLite in-memory (fast, no external deps)
@@ -60,10 +77,12 @@ def setup_database():
     This ensures every test starts with a clean database.
     """
     reset_trip_join_rate_limit()
+    reset_rate_limits()
     Base.metadata.create_all(bind=engine)
     yield
     Base.metadata.drop_all(bind=engine)
     reset_trip_join_rate_limit()
+    reset_rate_limits()
 
 
 @pytest.fixture
@@ -111,18 +130,15 @@ def test_user(db):
     return user
 
 
+def bearer_header_for(user) -> dict:
+    """Return an Authorization header with a server-signed token for *user*."""
+    return {"Authorization": f"Bearer {create_access_token({'sub': user.email})}"}
+
+
 @pytest.fixture
 def auth_header(client, test_user):
-    """
-    Login the test user and return an Authorization header dict.
-    Useful for testing protected endpoints.
-    """
-    response = client.post(
-        "/auth/login",
-        json={"email": "test@example.com", "password": "Test1234!"},
-    )
-    token = response.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    """Authorization header for the test user, for protected endpoints."""
+    return bearer_header_for(test_user)
 
 
 @pytest.fixture
@@ -141,10 +157,5 @@ def second_user(db):
 
 @pytest.fixture
 def auth_header_second(client, second_user):
-    """Login the second user and return an Authorization header dict."""
-    response = client.post(
-        "/auth/login",
-        json={"email": "second@example.com", "password": "Test1234!"},
-    )
-    token = response.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    """Authorization header for the second user."""
+    return bearer_header_for(second_user)

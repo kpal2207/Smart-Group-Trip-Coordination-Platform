@@ -1,148 +1,119 @@
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { RotateCw, UserPlus, Plus } from 'lucide-react';
-import { getMyTrips } from '../api/trip';
+import { Compass, Plus, RotateCw, UserPlus } from 'lucide-react';
 import TripCard from '../components/TripCard';
-import { AuthContext } from '../context/AuthContext';
-import { offlineTripCache } from '../utils/offlineTripCache';
-import { ACTIVE_USER_STORAGE_KEY, offlineSnapshotQueryOptions, loadMyTripsSnapshot, OfflineSnapshotUnavailableError } from '../utils/offlineTripQueries';
+import { useMyTrips } from '../hooks/useMyTrips';
+import { sortTripsForDisplay, tripPhase } from '../utils/tripTiming';
+
+const FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'live', label: 'Live' },
+  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'ended', label: 'Past' },
+];
 
 const MyTrips = () => {
-  const { user } = useContext(AuthContext);
-  const queryClient = useQueryClient();
-  const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
-
-  useEffect(() => {
-    const handleOnline = () => {
-      setIsOnline(true);
-      if (user?.id != null) queryClient.invalidateQueries({ queryKey: ['myTrips', user.id] });
-    };
-    const handleOffline = () => setIsOnline(false);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
-  }, [queryClient, user?.id]);
-
   const {
-    data: tripSnapshot,
-    isLoading,
-    error,
-    refetch,
-    isFetching,
-  } = useQuery({
-    ...offlineSnapshotQueryOptions,
-    queryKey: ['myTrips', user?.id],
-    enabled: Boolean(user?.id),
-    queryFn: ({ signal }) => loadMyTripsSnapshot({
-      user,
-      fetchTrips: getMyTrips,
-      cache: offlineTripCache,
-      getActiveUserId: () => localStorage.getItem(ACTIVE_USER_STORAGE_KEY),
-      signal,
-      isOnline,
-    }),
-  });
-
-  const trips = tripSnapshot?.trips || [];
-  const hasCachedSnapshot = Boolean(tripSnapshot?.offline && Array.isArray(tripSnapshot.trips));
-  const isOfflineReadOnly = Boolean(user?.__offlineProfile || !isOnline || hasCachedSnapshot);
-  const isOfflineUnavailable = (isOfflineReadOnly && !tripSnapshot && !isLoading) || error instanceof OfflineSnapshotUnavailableError;
+    user, trips, isLoading, error, refetch, isFetching, hasCachedSnapshot, isOfflineReadOnly, isOfflineUnavailable, snapshot,
+  } = useMyTrips();
+  const [filter, setFilter] = useState('all');
   const errorMsg = error?.response?.data?.detail || error?.message;
 
+  const counts = useMemo(() => trips.reduce((total, trip) => {
+    total[tripPhase(trip)] += 1;
+    return total;
+  }, { live: 0, upcoming: 0, ended: 0 }), [trips]);
+  const visible = useMemo(
+    () => sortTripsForDisplay(trips).filter((trip) => filter === 'all' || tripPhase(trip) === filter),
+    [trips, filter],
+  );
+
   return (
-    <div className="trip-page-container">
+    <div className="page">
       {hasCachedSnapshot && (
-        <div className="alert alert-success" role="status">
-          Offline saved copy — trip overview is read-only until you reconnect.
+        <div className="alert alert-info" role="status">
+          You’re offline. Showing your saved trips — changes are paused until you reconnect.
         </div>
       )}
-      {isOfflineReadOnly && tripSnapshot && !hasCachedSnapshot && (
-        <div className="alert alert-error" role="status">
-          Connection unavailable — showing data already loaded in this tab. It is read-only and is not a saved offline copy.
+      {isOfflineReadOnly && snapshot && !hasCachedSnapshot && (
+        <div className="alert alert-warning" role="status">
+          Connection lost. Showing what was already loaded; it is read-only and not saved for offline use.
         </div>
       )}
       {isOfflineUnavailable && (
         <div className="alert alert-error" role="status">
           {isOfflineReadOnly
-            ? 'No saved offline trip overview is available for this account. Reconnect to load your trips.'
-            : 'Trip overview is unavailable. Please retry your connection.'}
+            ? 'No saved offline copy of your trips is available on this device. Reconnect to load them.'
+            : 'Your trips could not be loaded. Check your connection and try again.'}
         </div>
       )}
 
-      <div className="page-header">
+      <header className="page-header">
         <div>
-          <h1>My Trips</h1>
-          <p style={{ color: 'var(--text-muted)' }}>
-            Manage the group trips you are hosting or have joined.
-          </p>
+          <span className="eyebrow">Your journeys</span>
+          <h1 className="page-title">Trips</h1>
+          <p className="page-subtitle">Every trip you’re hosting or have joined, live ones first.</p>
         </div>
-        <div className="page-header-actions">
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="btn btn-secondary btn-sm"
-            disabled={isFetching || Boolean(user?.__offlineProfile)}
-          >
-            <RotateCw size={14} className={isFetching ? 'spin' : ''} style={{ marginRight: '6px' }} />
-            {isFetching ? 'Refreshing...' : 'Refresh'}
+        <div className="page-actions">
+          <button type="button" onClick={() => refetch()} className="btn btn-ghost btn-sm"
+            disabled={isFetching || Boolean(user?.__offlineProfile)}>
+            <RotateCw size={16} className={isFetching ? 'spin' : ''} aria-hidden="true" />
+            {isFetching ? 'Refreshing…' : 'Refresh'}
           </button>
           {!isOfflineReadOnly && (
-            <Link to="/trips/join" className="btn btn-secondary btn-sm">
-              <UserPlus size={14} style={{ marginRight: '6px' }} />
-              Join Trip
-            </Link>
-          )}
-          {!isOfflineReadOnly && (
-            <Link to="/trips/create" className="btn btn-primary btn-sm">
-              <Plus size={14} style={{ marginRight: '6px' }} />
-              Create Trip
-            </Link>
+            <>
+              <Link to="/trips/join" className="btn btn-secondary btn-sm"><UserPlus size={16} aria-hidden="true" />Join with code</Link>
+              <Link to="/trips/create" className="btn btn-primary btn-sm"><Plus size={16} aria-hidden="true" />New trip</Link>
+            </>
           )}
         </div>
-      </div>
+      </header>
 
       {errorMsg && !isOfflineUnavailable && (
-        <div className="alert alert-error">
-          <p>{errorMsg}</p>
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="btn btn-secondary btn-sm"
-            style={{ marginTop: '10px' }}
-            disabled={Boolean(user?.__offlineProfile)}
-          >
-            Retry
-          </button>
+        <div className="alert alert-error" role="alert">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => refetch()} className="btn btn-secondary btn-sm"
+            disabled={Boolean(user?.__offlineProfile)}>Retry</button>
+        </div>
+      )}
+
+      {trips.length > 0 && (
+        <div className="segmented" role="tablist" aria-label="Filter trips">
+          {FILTERS.map(({ id, label }) => (
+            <button key={id} type="button" role="tab" aria-selected={filter === id}
+              className="segmented__item" onClick={() => setFilter(id)}>
+              {label}
+              <span className="segmented__count">{id === 'all' ? trips.length : counts[id]}</span>
+            </button>
+          ))}
         </div>
       )}
 
       {isLoading ? (
-        <div className="loading-container" style={{ height: '300px' }}>
-          <div className="spinner"></div>
-          <p>Loading your trips...</p>
+        <div className="trip-grid" aria-busy="true" aria-label="Loading trips">
+          {[0, 1, 2].map((key) => <div key={key} className="skeleton trip-tile-skeleton" />)}
         </div>
       ) : isOfflineUnavailable ? null : trips.length === 0 ? (
         <div className="empty-state">
-          <h3>{hasCachedSnapshot ? 'No trips in the saved copy' : 'No trips yet'}</h3>
-          <p>
+          <span className="empty-state__icon" aria-hidden="true"><Compass size={22} /></span>
+          <h2 className="empty-state__title">{hasCachedSnapshot ? 'No trips in the saved copy' : 'Your first trip starts here'}</h2>
+          <p className="empty-state__text">
             {hasCachedSnapshot
-              ? 'The last saved offline overview did not contain any trips.'
-              : "You haven't created or joined any trips yet. Get started now!"}
+              ? 'The last offline copy on this device had no trips.'
+              : 'Create a trip and share its code, or join a friend’s trip with the code they sent you.'}
           </p>
           {!isOfflineReadOnly && (
             <div className="btn-group" style={{ justifyContent: 'center' }}>
-              <Link to="/trips/create" className="btn btn-primary">Create a Trip</Link>
-              <Link to="/trips/join" className="btn btn-secondary">Join with a Code</Link>
+              <Link to="/trips/create" className="btn btn-primary">Plan a trip</Link>
+              <Link to="/trips/join" className="btn btn-secondary">Join with a code</Link>
             </div>
           )}
         </div>
+      ) : visible.length === 0 ? (
+        <p className="muted-note">No {FILTERS.find(({ id }) => id === filter)?.label.toLowerCase()} trips.</p>
       ) : (
         <div className="trip-grid">
-          {trips.map((trip) => <TripCard key={trip.id} trip={trip} />)}
+          {visible.map((trip) => <TripCard key={trip.id} trip={trip} userId={user?.id} />)}
         </div>
       )}
     </div>

@@ -84,8 +84,15 @@ class TripResponse(BaseModel):
     meeting_point_lng: float | None = None
     rsvp_deadline: datetime | None = None
     trip_status: str = "active"
+    # Part of the private convoy channel name; changes when a member is removed.
+    realtime_epoch: int = 1
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("realtime_epoch", mode="before")
+    @classmethod
+    def default_unflushed_epoch(cls, v):
+        return 1 if v is None else v
 
     @field_validator("rsvp_deadline", mode="after")
     @classmethod
