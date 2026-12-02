@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   MapPin,
+  CalendarDays,
   DollarSign,
   ArrowLeft,
   Copy,
@@ -38,6 +39,7 @@ import TripGlanceCard from '../components/TripGlanceCard';
 import TripRsvpPanel from '../components/TripRsvpPanel';
 import SmartStopsPanel from '../components/SmartStopsPanel';
 import MeetingPointPicker from '../components/MeetingPointPicker';
+import TripPlanWorkspace from '../components/TripPlanWorkspace';
 import {
   buildRouteRenderState,
   buildSimulatedTimeoutRouteResponse,
@@ -49,6 +51,7 @@ const getRequestError = (error) => error?.response?.data?.detail || error?.messa
 
 const TRIP_TABS = [
   { id: 'overview', label: 'Overview', Icon: LayoutDashboard },
+  { id: 'plan', label: 'Plan', Icon: CalendarDays },
   { id: 'rsvp', label: 'RSVP & Members', Icon: Users },
   { id: 'convoy', label: 'Live Convoy', Icon: Navigation },
   { id: 'expenses', label: 'Expenses', Icon: DollarSign },
@@ -134,7 +137,7 @@ const TripDetails = () => {
   const isOfflineReadOnly = Boolean(user?.__offlineProfile || !isOnline || isOfflineSnapshot);
 
   useEffect(() => {
-    if (isOfflineReadOnly) setActiveTab('overview');
+    if (isOfflineReadOnly) setActiveTab((tab) => tab === 'plan' ? tab : 'overview');
   }, [isOfflineReadOnly]);
 
   useEffect(() => {
@@ -468,7 +471,7 @@ const TripDetails = () => {
 
       {isOfflineSnapshot && (
         <div className="alert alert-success" role="status">
-          Offline saved copy — this trip view is read-only. Live convoy, RSVP, expenses and host actions are unavailable offline.
+          Offline saved copy — this trip view is read-only. Saved plans are available from the Plan tab. Live convoy, RSVP, expenses and host actions are unavailable offline.
         </div>
       )}
       {!isOfflineSnapshot && isOfflineReadOnly && (
@@ -491,11 +494,13 @@ const TripDetails = () => {
 
       {/* Sprint 3 Trip Navigation Tabs */}
       <nav className="trip-tabs-bar" role="tablist" aria-label="Trip sections">
-        {TRIP_TABS.filter(({ id }) => !isOfflineReadOnly || id === 'overview').map(({ id, label, Icon }) => (
+        {TRIP_TABS.filter(({ id }) => !isOfflineReadOnly || id === 'overview' || id === 'plan').map(({ id, label, Icon }) => (
           <button
             key={id}
             type="button"
             role="tab"
+            id={id === 'plan' ? 'trip-tab-plan' : undefined}
+            aria-controls={id === 'plan' ? 'trip-section-plan' : undefined}
             aria-selected={activeTab === id}
             className={`trip-tab-btn ${activeTab === id ? 'active' : ''}`}
             onClick={() => setActiveTab(id)}
@@ -702,6 +707,24 @@ const TripDetails = () => {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'plan' && (
+        <div className="trip-tab-panel" role="tabpanel" id="trip-section-plan" aria-labelledby="trip-tab-plan">
+          <TripPlanWorkspace
+            key={`${trip.id}:${user.id}`}
+            trip={trip}
+            user={user}
+            canEdit={isHost && !isTripEnded && !isOfflineReadOnly}
+            destination={routeDestination}
+            isOfflineReadOnly={isOfflineReadOnly}
+            cacheTripId={tripId}
+            onOpenConvoy={() => setActiveTab('convoy')}
+            onPlanChanged={() => queryClient.invalidateQueries({ queryKey: ['trip', tripId, user.id] })}
+            searchOrigin={ownStopSearchOrigin || routeDestination}
+            searchOriginLabel={ownStopSearchOrigin ? 'your live location' : 'the meeting point'}
+          />
         </div>
       )}
 
