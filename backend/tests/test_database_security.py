@@ -513,3 +513,71 @@ def test_expired_rate_limit_counters_are_cleaned_up(secured_db):
     with secured_db.begin() as connection:
         assert connection.execute(text("SELECT count(*) FROM rate_limit_counters")).scalar() == 1
         connection.execute(text("DELETE FROM rate_limit_counters"))
+
+
+@pg_only
+def test_concurrent_first_expenses_enforce_one_currency(secured_db, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from queue import Queue
+    from threading import Event
+    from time import monotonic, sleep
+
+    from fastapi import HTTPException
+
+    from app.models.expense import Expense
+    from app.schemas.expense import ExpenseCreate
+    from app.services.expense import expenses
+
+    with Session(secured_db) as db:
+        host = db.query(User).filter_by(email=HOST).one()
+        today = date.today()
+        trip = Trip(host_id=host.id, title="Expense currency race", destination="Goa",
+                    start_date=today, end_date=today, trip_code="CSTEST85", trip_status="active")
+        db.add(trip)
+        db.flush()
+        db.add(TripMember(trip_id=trip.id, user_id=host.id, role=MemberRole.host))
+        trip_id, host_id = trip.id, host.id
+        db.commit()
+
+    first_checked = Event()
+    release_first = Event()
+    second_pid = Queue()
+    ledger_currencies = expenses.trip_ledger_currencies
+
+    def pause_first_currency_check(db, trip_id):
+        currencies = ledger_currencies(db, trip_id)
+        if not first_checked.is_set():
+            first_checked.set()
+            assert release_first.wait(10), "First expense was never released"
+        return currencies
+
+    def record(currency):
+        with Session(secured_db) as db:
+            if currency == "USD":
+                second_pid.put(db.execute(text("select pg_backend_pid()")).scalar_one())
+            expense = ExpenseCreate(title=currency, amount="100", currency=currency,
+                                    payer_id=host_id, member_ids=[host_id])
+            try:
+                return expenses.record_expense(db, trip_id, expense, db.get(User, host_id)).currency
+            except HTTPException as exc:
+                return exc.status_code
+
+    monkeypatch.setattr(expenses, "trip_ledger_currencies", pause_first_currency_check)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(record, "INR")
+        try:
+            assert first_checked.wait(5), "First expense did not reach the currency check"
+            second = pool.submit(record, "USD")
+            pid = second_pid.get(timeout=5)
+            deadline = monotonic() + 5
+            with secured_db.connect() as connection:
+                while not connection.execute(text("select pg_blocking_pids(:pid)"), {"pid": pid}).scalar_one():
+                    assert monotonic() < deadline, "Second expense did not wait on the trip lock"
+                    sleep(0.02)
+        finally:
+            release_first.set()
+        assert first.result(timeout=5) == "INR"
+        assert second.result(timeout=5) == 409
+
+    with Session(secured_db) as db:
+        assert [row.currency for row in db.query(Expense).filter_by(trip_id=trip_id)] == ["INR"]

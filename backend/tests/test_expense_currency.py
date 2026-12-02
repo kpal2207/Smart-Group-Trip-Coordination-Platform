@@ -1,10 +1,11 @@
 """Regression: balances must never add amounts in different currencies."""
 
 from datetime import date, timedelta
+from decimal import Decimal
 
 import pytest
 
-from app.models.expense import Expense
+from app.models.expense import Expense, ExpenseSplit, ExpenseStatus, Notification, Settlement
 
 
 @pytest.fixture
@@ -51,12 +52,39 @@ def test_settlements_use_the_trip_currency(client, auth_header, auth_header_seco
     assert {settlement["currency"] for settlement in board["settlements"]} == {"EUR"}
 
 
-def test_legacy_mixed_currency_trips_are_flagged(client, db, auth_header, test_user, second_user, trip):
+def test_legacy_mixed_expenses_hide_balances_and_block_payments_and_reminders(
+    client, db, auth_header, auth_header_second, test_user, second_user, trip
+):
     ids = [test_user.id, second_user.id]
-    _add(client, auth_header, trip, test_user.id, ids, "100.00", "INR")
-    legacy = db.query(Expense).first()
-    db.add(Expense(trip_id=trip["id"], payer_id=test_user.id, title="Old", amount=legacy.amount,
-                   currency="USD", category="Other", status=legacy.status))
+    assert _add(client, auth_header, trip, test_user.id, ids, "200.00", "INR").status_code == 201
+    legacy = Expense(trip_id=trip["id"], payer_id=test_user.id, title="Old", amount=Decimal("50"),
+                     currency="USD", category="Other", status=ExpenseStatus.accepted)
+    db.add(legacy)
+    db.flush()
+    db.add(ExpenseSplit(expense_id=legacy.id, user_id=second_user.id,
+                        share_amount=Decimal("50"), is_accepted=True))
     db.commit()
+
     board = client.get(f"/trips/{trip['id']}/expenses/dashboard", headers=auth_header).json()
     assert board["mixed_currencies"] is True and board["currency"] == "INR"
+    assert {expense["currency"] for expense in board["expenses"]} == {"INR", "USD"}
+    assert board["total_expenses"] is None
+    assert board["pending_balance_amount"] is None
+    assert board["all_balances_cleared"] is False
+    assert board["who_owes_whom"] == board["member_balances"] == []
+
+    paid = client.post(f"/trips/{trip['id']}/settlements", headers=auth_header_second,
+                       json={"payee_id": test_user.id, "amount": "150.00"})
+    nudge = client.post(f"/trips/{trip['id']}/expenses/nudge", headers=auth_header)
+    assert paid.status_code == nudge.status_code == 409
+    assert db.query(Settlement).filter_by(trip_id=trip["id"]).count() == 0
+    assert db.query(Notification).filter_by(trip_id=trip["id"], notification_type="payment_nudge").count() == 0
+
+
+def test_payment_nudge_formats_the_expense_currency(client, db, auth_header, test_user, second_user, trip):
+    ids = [test_user.id, second_user.id]
+    assert _add(client, auth_header, trip, test_user.id, ids, "200.00", "INR").status_code == 201
+    response = client.post(f"/trips/{trip['id']}/expenses/nudge", headers=auth_header)
+    assert response.status_code == 200
+    nudge = db.query(Notification).filter_by(trip_id=trip["id"], notification_type="payment_nudge").one()
+    assert "INR 100.00" in nudge.message

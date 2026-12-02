@@ -240,9 +240,9 @@ class TripLedgerDashboard(BaseModel):
     # True only for legacy trips whose expenses use several currencies; their
     # totals cannot be netted and the client warns instead of showing a sum.
     mixed_currencies: bool = False
-    total_expenses: Decimal
+    total_expenses: Decimal | None
     all_balances_cleared: bool
-    pending_balance_amount: Decimal
+    pending_balance_amount: Decimal | None
     expenses: list[ExpenseResponse]
     who_owes_whom: list[WhoOwesWhomItem]
     member_balances: list[MemberBalanceItem]

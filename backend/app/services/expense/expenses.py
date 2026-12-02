@@ -141,7 +141,8 @@ def record_expense(db: Session, trip_id: int, expense_data: ExpenseCreate, curre
     Matches activity diagram:
       Validate -> Calculate shares -> Record in trip ledger -> Update 'WHO OWES WHOM' -> Notify Affected Members
     """
-    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user)
+    # Serialize the currency choice and insert across expense writers for this trip.
+    get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
 
     # Verify payer belongs to trip
     payer_membership = db.query(TripMember).filter(

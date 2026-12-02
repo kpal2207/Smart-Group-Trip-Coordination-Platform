@@ -2,6 +2,7 @@
 Shared helpers for trip membership verification, settlement state, and member projections.
 """
 
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.dependencies.trip_access import require_trip, require_trip_member
@@ -11,8 +12,10 @@ from app.models.expense import TripSettlementState, TripSettlementStatus
 from app.schemas.expense import TripMemberItem
 
 
-def get_trip_and_verify_membership(db: Session, trip_id: int, current_user: User) -> tuple[Trip, TripMember]:
-    trip = require_trip(db, trip_id)
+def get_trip_and_verify_membership(
+    db: Session, trip_id: int, current_user: User, *, for_update: bool = False
+) -> tuple[Trip, TripMember]:
+    trip = require_trip(db, trip_id, for_update=for_update)
     membership = require_trip_member(
         db, trip_id, current_user.id, missing_detail="You are not a member of this trip."
     )
@@ -81,6 +84,11 @@ def trip_ledger_currencies(db, trip_id: int) -> list[str]:
     return seen
 
 
-def trip_ledger_currency(db, trip_id: int) -> str:
+def require_single_ledger_currency(db: Session, trip_id: int) -> str:
     currencies = trip_ledger_currencies(db, trip_id)
+    if len(currencies) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Settle payments and send reminders only after the trip's expenses use one currency.",
+        )
     return currencies[0] if currencies else DEFAULT_LEDGER_CURRENCY
