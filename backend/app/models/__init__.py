@@ -12,6 +12,7 @@ from app.models.transport import TripTransport
 from app.models.checklist import TripChecklistItem
 from app.models.collaboration import TripPoll, TripPollVote, TripPost
 from app.models.journal import TripJournalEntry
+from app.models.costs import TripSpendingCap
 from app.models.trip_file import TripFile
 
 __all__ = [
@@ -43,4 +44,5 @@ __all__ = [
     "TripPost",
     "TripFile",
     "TripJournalEntry",
+    "TripSpendingCap",
 ]
