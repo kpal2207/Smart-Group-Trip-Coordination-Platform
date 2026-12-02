@@ -30,11 +30,16 @@ const NotificationCenter = () => {
     return () => { supabase.removeChannel(channel); };
   }, [user?.id, queryClient]);
 
-  // Click outside to close
+  // Close on outside click or Escape
   useEffect(() => {
     const handleClick = (e) => containerRef.current && !containerRef.current.contains(e.target) && setIsOpen(false);
+    const handleKey = (e) => { if (e.key === 'Escape') setIsOpen(false); };
     document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
   }, []);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
@@ -60,53 +65,43 @@ const NotificationCenter = () => {
     <div className="notification-container" ref={containerRef}>
       <button
         type="button"
-        className="btn btn-secondary btn-sm"
-        style={{ position: 'relative', padding: '6px 10px', display: 'inline-flex', alignItems: 'center' }}
+        className="btn btn-ghost btn-sm btn-icon notif-trigger"
         onClick={handleToggle}
-        title="Notifications"
+        aria-haspopup="true"
+        aria-expanded={isOpen}
+        aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
       >
-        <Bell size={16} />
-        {unreadCount > 0 && <span className="notif-badge">{unreadCount}</span>}
+        <Bell size={18} aria-hidden="true" />
+        {unreadCount > 0 && <span className="notif-badge" aria-hidden="true">{unreadCount > 9 ? '9+' : unreadCount}</span>}
       </button>
 
       {isOpen && (
-        <div className="notif-dropdown">
+        <div className="notif-dropdown" role="region" aria-label="Notifications">
           <div className="notif-header">
-            <span>Notifications ({unreadCount} new)</span>
+            <strong>Notifications</strong>
             {unreadCount > 0 && (
-              <button
-                type="button"
-                className="btn btn-text"
-                style={{ fontSize: '0.75rem', padding: '2px 4px', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
-                onClick={handleMarkAllRead}
-              >
-                <CheckCheck size={13} /> Mark all read
+              <button type="button" className="btn btn-ghost btn-sm" onClick={handleMarkAllRead}>
+                <CheckCheck size={14} aria-hidden="true" /> Mark all read
               </button>
             )}
           </div>
-
-          <div style={{ maxHeight: '320px', overflowY: 'auto' }}>
-            {notifications.length === 0 ? (
-              <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                No notifications yet.
-              </div>
-            ) : (
-              notifications.map((n) => (
-                <div
-                  key={n.id}
-                  className={`notif-item ${!n.is_read ? 'unread' : ''}`}
-                  onClick={() => handleItemClick(n)}
-                  style={{ cursor: 'pointer' }}
-                >
-                  <p style={{ margin: 0, lineHeight: 1.3 }}>{n.message}</p>
-                  <div className="notif-time">
-                    {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} &bull;{' '}
-                    {new Date(n.created_at).toLocaleDateString()}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
+          {notifications.length === 0 ? (
+            <p className="notif-empty">You’re all caught up.</p>
+          ) : (
+            <ul className="notif-list">
+              {notifications.map((n) => (
+                <li key={n.id}>
+                  <button type="button" className={`notif-item ${!n.is_read ? 'unread' : ''}`} onClick={() => handleItemClick(n)}>
+                    {!n.is_read && <span className="notif-unread-dot" aria-label="Unread" />}
+                    <span className="notif-message">{n.message}</span>
+                    <span className="notif-time">
+                      {new Date(n.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </div>

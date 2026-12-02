@@ -11,8 +11,8 @@
     "minimal-ui"
   ],
   "orientation": "portrait-primary",
-  "background_color": "#060b14",
-  "theme_color": "#0056b3",
+  "background_color": "#f6f4ef",
+  "theme_color": "#0e6b63",
   "icons": [
     {
       "src": "/icons/convoysync-192.png",

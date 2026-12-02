@@ -36,7 +36,7 @@ const Login = () => {
         <div className="auth-form-panel">
           <div className="auth-modern-card" style={{ textAlign: 'center', padding: '60px 40px' }}>
             <div className="live-pulse-dot" style={{ margin: '0 auto 16px auto', width: '12px', height: '12px' }} />
-            <p style={{ color: '#64748b', fontSize: '0.95rem' }}>Loading session...</p>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem' }}>Loading session...</p>
           </div>
         </div>
       </div>
@@ -114,7 +114,7 @@ const Login = () => {
       <div className="auth-form-panel">
         <div className="auth-modern-card">
           <div className="auth-header-block">
-            <h2 className="auth-main-title">Sign In</h2>
+            <h1 className="auth-main-title">Sign In</h1>
             <p className="auth-sub-title">Welcome back</p>
           </div>
 
@@ -247,7 +247,7 @@ const Login = () => {
           {/* Inline Forgot Password Box */}
           {showForgot && (
             <div className="forgot-password-box">
-              <p style={{ margin: '0 0 10px 0', fontSize: '0.88rem', color: '#475569' }}>
+              <p style={{ margin: '0 0 10px 0', fontSize: '0.88rem', color: 'var(--color-text-2)' }}>
                 Enter your email address to receive a secure password recovery link:
               </p>
               <input

@@ -3,7 +3,6 @@
 from datetime import date, timedelta
 
 from app.models.user import User
-from app.services.auth import hash_password
 from tests.conftest import bearer_header_for
 
 
@@ -27,7 +26,8 @@ def _create_trip(client, auth_header, *, start=None, end=None):
 
 
 def _create_user_and_header(db, *, name, email):
-    user = User(name=name, email=email, password_hash=hash_password("Test1234!"))
+    # Sign-in is Supabase-only; tests use server-signed tokens like conftest.
+    user = User(name=name, email=email, password_hash="supabase_managed")
     db.add(user)
     db.commit()
     db.refresh(user)

@@ -1,5 +1,8 @@
+import re
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.database import get_db
@@ -23,6 +26,17 @@ def _extract_verified_email(payload: dict) -> str | None:
         if isinstance(value, str) and "@" in value and len(value) <= 255:
             return value
 
+    return None
+
+
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def _extract_auth_subject(payload: dict) -> str | None:
+    """Supabase Auth's user id (a UUID in ``sub``); server-issued tokens have none."""
+    value = payload.get("sub")
+    if isinstance(value, str) and _UUID.match(value.lower()):
+        return value.lower()
     return None
 
 
@@ -60,34 +74,76 @@ def get_current_user(
     if email is None:
         raise credentials_exception
 
-    # Look up user in DB
-    user = db.query(User).filter(User.email == email).first()
-    if user is None:
-        # Auto-provision user from Supabase authenticated token (e.g. Google Login)
-        metadata = payload.get("user_metadata")
-        if not isinstance(metadata, dict):
-            metadata = {}
-        name = metadata.get("name") or metadata.get("full_name")
-        if not isinstance(name, str) or not name.strip():
-            name = email.split("@")[0]
-        name = name.strip()[:100]  # users.name is VARCHAR(100)
-        user = User(
-            name=name,
-            email=email,
-            password_hash="supabase_managed",
-        )
-        db.add(user)
+    return _resolve_account(db, email, _extract_auth_subject(payload), payload)
+
+
+def _find_user_by_email(db: Session, email: str) -> User | None:
+    """Case-insensitive match, preferring an exact one (mirrors the RLS helper)."""
+    return (
+        db.query(User)
+        .filter(func.lower(User.email) == email.lower())
+        .order_by((User.email == email).desc(), User.id)
+        .first()
+    )
+
+
+def _resolve_account(db: Session, email: str, subject: str | None, payload: dict) -> User:
+    """Map verified token claims to exactly one account.
+
+    Supabase tokens carry an immutable user id (``sub``). The first Supabase
+    sign-in binds it to the account with the same email; from then on only
+    that Supabase user can use the account, even if someone else later
+    registers the same address. Server-issued tokens have no Supabase id and
+    match by email.
+    """
+    if subject is not None:
+        user = db.query(User).filter(User.auth_subject == subject).first()
+        if user is not None:
+            return user
+
+    user = _find_user_by_email(db, email)
+    if user is not None:
+        if subject is None or user.auth_subject == subject:
+            return user
+        if user.auth_subject is not None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This email address is linked to a different sign-in account.",
+            )
+        user.auth_subject = subject
         try:
             db.commit()
         except IntegrityError:
             db.rollback()
-            # Another request may have created this account after our lookup.
-            user = db.query(User).filter(User.email == email).first()
-            if user is None:
-                raise
-        else:
-            db.refresh(user)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Your account is being linked by another request. Please try again.",
+            ) from None
+        db.refresh(user)
+        return user
 
+    # Auto-provision user from Supabase authenticated token (e.g. Google Login)
+    metadata = payload.get("user_metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
+    name = metadata.get("name") or metadata.get("full_name")
+    if not isinstance(name, str) or not name.strip():
+        name = email.split("@")[0]
+    name = name.strip()[:100]  # users.name is VARCHAR(100)
+    user = User(name=name, email=email, password_hash="supabase_managed", auth_subject=subject)
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        # Another request may have created this account after our lookup.
+        user = (
+            db.query(User).filter(User.auth_subject == subject).first() if subject else None
+        ) or _find_user_by_email(db, email)
+        if user is None or (subject is not None and user.auth_subject not in (None, subject)):
+            raise
+    else:
+        db.refresh(user)
     return user
 
 
@@ -122,8 +178,9 @@ def require_admin(
             detail="Admin privileges require a verified identity claim",
         )
 
-    user = db.query(User).filter(User.email == verified_email).first()
-    if user is None or not user.is_admin:
+    # Same account rule as every other request, including the Supabase id binding.
+    user = _resolve_account(db, verified_email, _extract_auth_subject(payload), payload)
+    if not user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin privileges required",

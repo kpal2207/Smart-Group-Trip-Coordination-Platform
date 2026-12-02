@@ -39,9 +39,9 @@
 
 /* Status Banners */
 .settlement-banner-complete {
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid #10b981;
-  color: #34d399;
+  background: var(--color-live-soft);
+  border: 1px solid var(--color-live);
+  color: var(--success-color);
   padding: 16px 20px;
   border-radius: 8px;
   margin-bottom: 24px;
@@ -51,9 +51,9 @@
 }
 
 .settlement-banner-pending {
-  background: rgba(245, 158, 11, 0.12);
-  border: 1px solid #f59e0b;
-  color: #fbbf24;
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning);
+  color: var(--warning-color);
   padding: 14px 18px;
   border-radius: 8px;
   margin-bottom: 24px;
@@ -101,14 +101,14 @@
 }
 
 .owes-arrow {
-  color: #f87171;
+  color: var(--error-color);
   font-weight: bold;
 }
 
 .owes-amount {
   font-weight: 700;
   font-size: 1.1rem;
-  color: #f87171;
+  color: var(--error-color);
 }
 
 /* Member Balance Chips */
@@ -130,12 +130,12 @@
 }
 
 .balance-positive {
-  color: #34d399;
+  color: var(--success-color);
   font-weight: 600;
 }
 
 .balance-negative {
-  color: #f87171;
+  color: var(--error-color);
   font-weight: 600;
 }
 
@@ -164,8 +164,8 @@
 }
 
 .expense-item-card.disputed {
-  border-color: #ef4444;
-  background: rgba(239, 68, 68, 0.05);
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
 }
 
 .expense-card-top {
@@ -223,21 +223,21 @@
 }
 
 .split-pill.accepted {
-  border-color: rgba(52, 211, 153, 0.4);
+  border-color: color-mix(in srgb, var(--color-live) 40%, transparent);
 }
 
 /* Dispute Box inside Expense Card */
 .dispute-alert-box {
   margin-top: 14px;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid #ef4444;
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger);
   border-radius: 6px;
   padding: 12px 14px;
   font-size: 0.9rem;
 }
 
 .dispute-alert-box h4 {
-  color: #f87171;
+  color: var(--error-color);
   margin-bottom: 4px;
   font-size: 0.92rem;
 }
@@ -285,68 +285,62 @@
 }
 
 /* Notification Drawer / Dropdown */
-.notification-container {
-  position: relative;
-  display: inline-block;
-}
-
+.notification-container { position: relative; }
+.notif-trigger { position: relative; }
 .notif-badge {
   position: absolute;
-  top: -4px;
-  right: -4px;
-  background: #ef4444;
-  color: white;
-  font-size: 0.7rem;
-  font-weight: bold;
-  height: 18px;
-  min-width: 18px;
-  border-radius: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  top: 2px;
+  right: 2px;
+  min-width: 17px;
+  height: 17px;
   padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--color-danger-strong);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  border: 2px solid var(--color-bg);
 }
-
 .notif-dropdown {
   position: absolute;
   right: 0;
-  top: 36px;
-  width: 320px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  box-shadow: var(--shadow);
-  z-index: 200;
-  max-height: 400px;
-  overflow-y: auto;
+  top: calc(100% + 8px);
+  z-index: 1100;
+  width: min(360px, calc(100vw - 24px));
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
 }
-
-.notif-header {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border-color);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
+.notif-header { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border); font-size: var(--text-sm); }
+.notif-empty { padding: var(--space-8) var(--space-4); text-align: center; color: var(--color-text-3); font-size: var(--text-sm); }
+.notif-list { max-height: 360px; overflow-y: auto; list-style: none; }
 .notif-item {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border-color);
-  font-size: 0.85rem;
-  color: var(--text-color);
+  display: grid;
+  grid-template-columns: 8px 1fr;
+  gap: 2px var(--space-3);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font-size: var(--text-sm);
 }
+.notif-item:hover { background: var(--color-surface-2); }
+.notif-item.unread { background: var(--color-accent-soft); }
+.notif-unread-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--color-accent); grid-row: span 2; }
+.notif-item:not(.unread) .notif-message { grid-column: 2; }
+.notif-message { grid-column: 2; color: var(--color-text); line-height: 1.4; }
+.notif-time { grid-column: 2; color: var(--color-text-3); font-size: var(--text-xs); }
+@media (max-width: 760px) { .notif-dropdown { position: fixed; left: 12px; right: 12px; top: calc(var(--nav-height) + 4px); width: auto; } }
 
-.notif-item.unread {
-  background: rgba(99, 102, 241, 0.08);
-}
-
-.notif-time {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  margin-top: 4px;
-}
+/* Money never breaks between its sign, symbol and digits. */
+.balance-positive, .balance-negative, .balance-zero, .stat-card-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* Currency aware spending totals and caps */
 .trip-costs-panel {
@@ -477,7 +471,7 @@
 }
 
 .trip-cost-cap-label .over-cap {
-  color: #dc2626;
+  color: var(--color-danger);
 }
 
 .trip-cost-progress {
@@ -496,7 +490,7 @@
 }
 
 .trip-cost-progress.over-cap span {
-  background: #dc2626;
+  background: var(--color-danger-strong);
 }
 
 .trip-cost-remove-cap {
@@ -541,15 +535,8 @@
   color: var(--text-muted);
 }
 
-:root[data-theme="dark"] .trip-page-container :is(.stat-card, .expense-item-card, .modal-content, .notif-dropdown) {
-  background-color: var(--card-bg);
-  color: var(--text-color);
-}
-
-:root[data-theme="dark"] .trip-page-container :is(input, select, textarea) {
-  background-color: #0f1929;
-  border-color: var(--border-color);
-  color: var(--text-color);
+.trip-costs-feedback.error-text {
+  color: var(--color-danger);
 }
 
 @media (max-width: 600px) {

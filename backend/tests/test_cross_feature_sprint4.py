@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.models.user import User
-from app.services import trip_join_rate_limit
+from app.services import rate_limits, trip_join_rate_limit
 from app.services.auth import create_access_token, hash_password
 from app.services.trip_join_rate_limit import SlidingWindowRateLimiter
 
@@ -38,11 +38,7 @@ def test_cross_feature_rsvp_join_limit_meeting_point_ghost_sos_and_trip_end(
 ):
     """Verify Sprint 2/3/4 security boundaries and state transitions together."""
     now = [10_000.0]
-    monkeypatch.setattr(
-        trip_join_rate_limit,
-        "_join_attempt_limiter",
-        SlidingWindowRateLimiter(max_attempts=2, window_seconds=60, clock=lambda: now[0]),
-    )
+    monkeypatch.setitem(rate_limits._local, "join", SlidingWindowRateLimiter(max_attempts=2, window_seconds=60, clock=lambda: now[0]))
 
     host, host_hdr = _register_and_login(client, db, "qa_host@example.com", "QA Host")
     member, member_hdr = _register_and_login(client, db, "qa_member@example.com", "QA Member")

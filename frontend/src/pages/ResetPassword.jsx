@@ -57,7 +57,7 @@ const ResetPassword = () => {
       <div className="auth-form-panel">
         <div className="auth-modern-card">
           <div className="auth-header-block">
-            <h2 className="auth-main-title">Set New Password</h2>
+            <h1 className="auth-main-title">Set New Password</h1>
             <p className="auth-sub-title">Create a strong password for your account</p>
           </div>
 

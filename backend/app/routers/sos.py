@@ -12,8 +12,15 @@ from app.models.sos import SOSAlert, SOSStatus
 from app.models.trip import Trip, TripMember
 from app.models.user import User
 from app.schemas.sos import SOSCreate, SOSResponse
+from app.services.rate_limits import enforce_rate_limit
+from app.services.realtime import publish, sos_topic
 
 router = APIRouter(prefix="/trips", tags=["Emergency SOS"])
+
+
+def _publish_sos_event(db: Session, alert: SOSAlert, event: str) -> None:
+    """Signal members to refetch SOS alerts; the payload never carries location or notes."""
+    publish(db, sos_topic(alert.trip_id), event, {"alert_id": alert.id, "event": event})
 
 
 def _build_sos_response(alert: SOSAlert, user: User | None = None) -> SOSResponse:
@@ -148,6 +155,7 @@ def create_sos_alert(
 ) -> SOSResponse:
     """Trigger an emergency SOS alert and notify all other trip members."""
     require_trip_and_member(db, trip_id, current_user.id)
+    enforce_rate_limit("sos", current_user.id)
 
     now = datetime.now(timezone.utc)
     cleaned_message = payload.message.strip() if payload.message else None
@@ -182,6 +190,8 @@ def create_sos_alert(
             )
         )
 
+    db.flush()
+    _publish_sos_event(db, alert, "sos_triggered")
     db.commit()
     db.refresh(alert)
 
@@ -249,6 +259,7 @@ def _host_transition_sos_alert(
         notification_message,
     )
 
+    _publish_sos_event(db, alert, notification_type)
     db.commit()
     db.expire(alert)
     db.refresh(alert)
@@ -353,6 +364,7 @@ def cancel_sos_alert(
         update_resolved_at=True,
     )
 
+    _publish_sos_event(db, alert, "sos_cancelled")
     db.commit()
     db.expire(alert)
     db.refresh(alert)

@@ -2,8 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Trash2 } from 'lucide-react';
 import { exportTripExpenses, getTripCosts, removeTripSpendingCap, setTripSpendingCap } from '../api/costs';
 import { downloadBlob } from '../utils/downloadBlob';
+import { formatMoney } from '../utils/money';
 
-const amountLabel = (currency, value) => `${currency} ${Number(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const amountLabel = (currency, value) => formatMoney(value, currency);
 
 export default function TripCostsPanel({ tripId, userId, canEdit }) {
   const queryClient = useQueryClient();

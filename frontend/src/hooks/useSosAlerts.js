@@ -8,7 +8,6 @@ import {
   acknowledgeSosAlert,
 } from '../api/sos';
 import { supabase } from '../utils/supabase';
-import { SOS_REALTIME_EVENTS } from '../utils/sosSender';
 import {
   getSosQueryKey,
   deduplicateSosAlerts,
@@ -100,7 +99,6 @@ export function useSosAlerts(tripId, { isTripEnded = false } = {}) {
     },
     onSuccess: async (updated) => {
       queryClient.setQueryData(queryKey, (prev) => removeSosAlertById(prev, updated.id));
-      await controllerRef.current?.publishEvent(SOS_REALTIME_EVENTS.RESOLVED, updated);
     },
     onError: (err) => {
       setActionError(err?.response?.data?.detail || 'Failed to resolve SOS alert.');
@@ -119,7 +117,6 @@ export function useSosAlerts(tripId, { isTripEnded = false } = {}) {
     },
     onSuccess: async (updated) => {
       queryClient.setQueryData(queryKey, (prev) => removeSosAlertById(prev, updated.id));
-      await controllerRef.current?.publishEvent(SOS_REALTIME_EVENTS.CANCELLED, updated);
     },
     onError: (err) => {
       setActionError(err?.response?.data?.detail || 'Failed to cancel SOS alert.');
@@ -137,7 +134,6 @@ export function useSosAlerts(tripId, { isTripEnded = false } = {}) {
     },
     onSuccess: async (updated) => {
       queryClient.setQueryData(queryKey, (prev) => upsertSosAlert(prev, updated));
-      await controllerRef.current?.publishEvent(SOS_REALTIME_EVENTS.ACKNOWLEDGED, updated);
     },
     onError: (err) => {
       setActionError(err?.response?.data?.detail || 'Failed to acknowledge SOS alert.');

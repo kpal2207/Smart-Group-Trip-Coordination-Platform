@@ -1,0 +1,190 @@
+/*
+ * ConvoySync design tokens
+ * ------------------------------------------------------------------------
+ * One design language built from three approved directions:
+ *   A  Modern SaaS        — the foundation: neutral surfaces, restrained
+ *                            accent, a strict type and spacing scale.
+ *   C  Mobility           — functional colour: a live/route teal and an
+ *                            unmistakable status palette (live, stale, SOS).
+ *   D  Premium travel     — personality: a warm paper light theme, an
+ *                            editorial serif for destinations and headings,
+ *                            and destination artwork on trip surfaces.
+ *
+ * Components must use these semantic tokens, never raw colours. The legacy
+ * variable names at the bottom map older stylesheets onto the system.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Typography ---------------------------------------------------------- */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Fraunces", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;     /* 12 — captions, meta */
+  --text-sm: 0.8125rem;   /* 13 — secondary UI text */
+  --text-base: 0.9375rem; /* 15 — body */
+  --text-md: 1.0625rem;   /* 17 — emphasised body */
+  --text-lg: 1.25rem;     /* 20 — section titles */
+  --text-xl: 1.625rem;    /* 26 — page titles */
+  --text-2xl: 2.25rem;    /* 36 — hero */
+  --text-3xl: 3rem;       /* 48 — display */
+  --leading-tight: 1.2;
+  --leading-normal: 1.55;
+  --tracking-tight: -0.015em;
+  --tracking-caps: 0.08em;
+
+  /* Spacing (4px grid) ----------------------------------------------------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Shape ------------------------------------------------------------------ */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 999px;
+
+  /* Layout ----------------------------------------------------------------- */
+  --container: 1200px;
+  --container-wide: 1440px;
+  --nav-height: 64px;
+  --tap-target: 44px;
+
+  /* Motion ----------------------------------------------------------------- */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration: 200ms;
+
+  /* Light theme: warm paper, ink, deep teal -------------------------------- */
+  --color-bg: #f6f4ef;
+  --color-bg-subtle: #efebe3;
+  --color-surface: #ffffff;
+  --color-surface-2: #faf8f4;
+  --color-surface-3: #f1ede6;
+  --color-surface-inverse: #1a1d1f;
+  --color-border: #e3ded4;
+  --color-border-strong: #cfc8bb;
+
+  --color-text: #1b1d1f;
+  --color-text-2: #4d5256;
+  --color-text-3: #6f747a;
+  --color-text-inverse: #f4f2ee;
+
+  --color-accent: #0e6b63;         /* primary actions, links, the route */
+  --color-accent-hover: #0a5952;
+  --color-accent-soft: #e2f1ee;
+  --color-accent-text: #0b5f58;
+  --color-on-accent: #ffffff;
+
+  --color-highlight: #c25a32;      /* sparing travel warmth: badges, hero marks */
+  --color-highlight-soft: #fbeae2;
+
+  --color-live: #12804c;           /* live GPS, success */
+  --color-live-soft: #e3f4ea;
+  --color-warning: #9a5b0b;        /* stale data, caution */
+  --color-warning-soft: #fcf0dc;
+  --color-danger: #b4291c;         /* SOS, destructive */
+  --color-danger-soft: #fbe7e4;
+  --color-danger-strong: #c8281a;
+  --color-info: #23629f;
+  --color-info-soft: #e6eff8;
+  --color-ghost: #6b4fa3;          /* ghost mode / hidden location */
+  --color-ghost-soft: #efe9f8;
+
+  --color-focus: #0e6b63;
+  --color-overlay: rgb(18 20 22 / 50%);
+  --color-map: #e8e4dc;
+
+  --shadow-xs: 0 1px 1px rgb(27 29 31 / 4%);
+  --shadow-sm: 0 1px 2px rgb(27 29 31 / 6%), 0 1px 1px rgb(27 29 31 / 3%);
+  --shadow-md: 0 4px 12px rgb(27 29 31 / 7%), 0 1px 3px rgb(27 29 31 / 5%);
+  --shadow-lg: 0 18px 40px rgb(27 29 31 / 12%), 0 4px 10px rgb(27 29 31 / 6%);
+}
+
+/* Dark theme: graphite surfaces, softened ink, luminous teal ------------------ */
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+
+    --color-bg: #0d1012;
+    --color-bg-subtle: #111518;
+    --color-surface: #15191c;
+    --color-surface-2: #1a1f23;
+    --color-surface-3: #20262b;
+    --color-surface-inverse: #f1efea;
+    --color-border: #262d32;
+    --color-border-strong: #363f46;
+
+    --color-text: #eceff1;
+    --color-text-2: #b2bbc1;
+    --color-text-3: #8a949b;
+    --color-text-inverse: #15191c;
+
+    --color-accent: #3dbfae;
+    --color-accent-hover: #5dd0c0;
+    --color-accent-soft: #12302c;
+    --color-accent-text: #6fd6c7;
+    --color-on-accent: #04201c;
+
+    --color-highlight: #f0926b;
+    --color-highlight-soft: #3a2219;
+
+    --color-live: #4fd18b;
+    --color-live-soft: #12301f;
+    --color-warning: #f1b45a;
+    --color-warning-soft: #33250f;
+    --color-danger: #ff8a7c;
+    --color-danger-soft: #3a1714;
+    --color-danger-strong: #e2402f;
+    --color-info: #7fb6ec;
+    --color-info-soft: #142639;
+    --color-ghost: #b9a1ec;
+    --color-ghost-soft: #261d3a;
+
+    --color-focus: #6fd6c7;
+    --color-overlay: rgb(0 0 0 / 62%);
+    --color-map: #1c2226;
+
+    --shadow-xs: 0 1px 1px rgb(0 0 0 / 30%);
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-md: 0 6px 16px rgb(0 0 0 / 40%), 0 1px 3px rgb(0 0 0 / 30%);
+    --shadow-lg: 0 20px 44px rgb(0 0 0 / 55%), 0 4px 12px rgb(0 0 0 / 35%);
+  }
+}
+
+/* Legacy variable names → design tokens (older stylesheets keep working). ------ */
+:root {
+  --primary-fill: var(--color-accent);
+  --primary-color: var(--color-accent-text);
+  --primary-hover: var(--color-accent-hover);
+  --secondary-color: var(--color-surface-3);
+  --secondary-hover: var(--color-border);
+  --text-color: var(--color-text);
+  --text-muted: var(--color-text-3);
+  --bg-color: var(--color-bg);
+  --card-bg: var(--color-surface);
+  --bg-card: var(--color-surface);
+  --shadow: var(--shadow-sm);
+  --error-color: var(--color-danger);
+  --success-color: var(--color-live);
+  --border-color: var(--color-border);
+  --danger-bg: var(--color-danger-soft);
+  --danger-border: color-mix(in srgb, var(--color-danger) 35%, transparent);
+  --success-bg: var(--color-live-soft);
+  --success-border: color-mix(in srgb, var(--color-live) 35%, transparent);
+  --info-bg: var(--color-info-soft);
+  --info-border: color-mix(in srgb, var(--color-info) 35%, transparent);
+  --warning-color: var(--color-warning);
+  --map-bg: var(--color-map);
+}

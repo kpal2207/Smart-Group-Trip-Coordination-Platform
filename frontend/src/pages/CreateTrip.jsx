@@ -1,4 +1,7 @@
 import React, { useState } from 'react';
+import { ArrowLeft, CalendarDays, MapPin } from 'lucide-react';
+import DestinationArt from '../components/ui/DestinationArt';
+import { formatTripDates } from '../utils/tripTiming';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { createTrip } from '../api/trip';
@@ -124,180 +127,118 @@ const CreateTrip = () => {
 
   if (createdTrip) {
     return (
-      <div className="trip-page-container">
-        <div className="trip-success-panel">
-          <div className="success-header">
-            <h2>🎉 Trip Created Successfully!</h2>
-            <p>Your group trip is ready. Share the code or link with friends to have them join.</p>
-          </div>
+      <div className="page page--narrow">
+        <div className="created-trip card card--flush">
+          <div className="created-trip__art"><DestinationArt destination={createdTrip.destination} title={createdTrip.title} /></div>
+          <div className="created-trip__body">
+            <span className="badge badge--live">Trip created</span>
+            <h1 className="page-title">{createdTrip.title}</h1>
+            <p className="page-subtitle">{createdTrip.destination} · {formatTripDates(createdTrip)}</p>
 
-          <div className="trip-meta-section">
-            <div className="trip-meta-item">
-              <label>Trip Title</label>
-              <p>{createdTrip.title}</p>
+            <div className="trip-share-box">
+              <h2 className="card-title">Invite your crew</h2>
+              <p className="card-subtitle">Friends join with this code or link. Only people you share it with can join.</p>
+              <div className="code-display-row">
+                <span className="trip-code-large">{createdTrip.trip_code}</span>
+                <button type="button" onClick={handleCopyCode} className="btn btn-secondary btn-sm">
+                  {copyCodeSuccess ? 'Copied' : 'Copy code'}
+                </button>
+              </div>
+              <label className="field-label" htmlFor="share-link">Invite link</label>
+              <div className="share-link-row">
+                <input id="share-link" type="text" readOnly value={shareableUrl} className="share-link-input input" />
+                <button type="button" onClick={handleCopyLink} className="btn btn-primary btn-sm">
+                  {copyLinkSuccess ? 'Link copied' : 'Copy link'}
+                </button>
+              </div>
+              <p className="sr-only" role="status">{copyLinkSuccess ? 'Link copied to clipboard' : copyCodeSuccess ? 'Code copied to clipboard' : ''}</p>
             </div>
-            <div className="trip-meta-item">
-              <label>Destination</label>
-              <p>{createdTrip.destination}</p>
-            </div>
-            <div className="trip-meta-item">
-              <label>Dates</label>
-              <p>{createdTrip.start_date} to {createdTrip.end_date}</p>
-            </div>
-          </div>
 
-          <div className="trip-share-box">
-            <h3>Trip Code</h3>
-            <div className="code-display-row">
-              <span className="trip-code-large">{createdTrip.trip_code}</span>
-              <button type="button" onClick={handleCopyCode} className="btn btn-secondary btn-sm">
-                {copyCodeSuccess ? 'Copied!' : 'Copy Code'}
+            <div className="btn-group">
+              <button type="button" onClick={() => navigate(`/trips/${createdTrip.id}?tab=plan`)} className="btn btn-primary">
+                Start planning
               </button>
+              <button type="button" onClick={() => navigate('/trips')} className="btn btn-secondary">All trips</button>
             </div>
-
-            <h3>Shareable Link</h3>
-            <div className="share-link-row">
-              <input
-                type="text"
-                readOnly
-                value={shareableUrl}
-                className="share-link-input"
-              />
-              <button type="button" onClick={handleCopyLink} className="btn btn-primary btn-sm">
-                {copyLinkSuccess ? 'Link Copied!' : 'Copy Link'}
-              </button>
-            </div>
-            {copyLinkSuccess && <div className="copy-feedback">Link copied to clipboard!</div>}
-          </div>
-
-          <div className="btn-group" style={{ marginTop: '25px', justifyContent: 'center' }}>
-            <button
-              type="button"
-              onClick={() => navigate(`/trips/${createdTrip.id}`)}
-              className="btn btn-primary"
-            >
-              View Trip Details
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/trips')}
-              className="btn btn-secondary"
-            >
-              Go to My Trips
-            </button>
           </div>
         </div>
       </div>
     );
   }
 
+  const preview = {
+    title: formData.title || 'Your next trip',
+    destination: formData.destination || 'Somewhere new',
+    start_date: formData.start_date,
+    end_date: formData.end_date || formData.start_date,
+  };
+
   return (
-    <div className="trip-page-container">
-      <div className="page-header">
-        <h1>Create a New Trip</h1>
-        <Link to="/trips" className="btn btn-secondary btn-sm">
-          &larr; Back to My Trips
-        </Link>
-      </div>
+    <div className="page">
+      <header className="page-header">
+        <div>
+          <Link to="/trips" className="trip-workspace-back"><ArrowLeft size={15} aria-hidden="true" /> All trips</Link>
+          <h1 className="page-title">Plan a new trip</h1>
+          <p className="page-subtitle">Start with the basics. You can add the itinerary, bookings and lists with your group afterwards.</p>
+        </div>
+      </header>
 
-      <div className="trip-detail-card" style={{ maxWidth: '650px', margin: '0 auto' }}>
-        {apiError && <div className="alert alert-error">{apiError}</div>}
-
-        <form onSubmit={handleSubmit}>
+      <div className="create-trip">
+        <form onSubmit={handleSubmit} className="card create-trip__form" noValidate>
+          {apiError && <div className="alert alert-error" role="alert">{apiError}</div>}
           <div className="form-group">
-            <label htmlFor="title">Trip Title *</label>
-            <input
-              id="title"
-              name="title"
-              type="text"
-              maxLength={200}
-              placeholder="e.g., Summer in Europe"
-              value={formData.title}
-              onChange={handleChange}
-            />
-            {errors.title && <span className="error-text">{errors.title}</span>}
+            <label htmlFor="title">Trip name</label>
+            <input id="title" name="title" type="text" value={formData.title} onChange={handleChange}
+              aria-invalid={Boolean(errors.title)} aria-describedby={errors.title ? 'title-error' : undefined} maxLength={200} placeholder="e.g. Konkan coast road trip" autoComplete="off" />
+            {errors.title && <span id="title-error" className="error-text" role="alert">{errors.title}</span>}
           </div>
-
           <div className="form-group">
-            <label htmlFor="destination">Destination *</label>
-            <input
-              id="destination"
-              name="destination"
-              type="text"
-              maxLength={200}
-              placeholder="e.g., Paris, France"
-              value={formData.destination}
-              onChange={handleChange}
-            />
-            {errors.destination && <span className="error-text">{errors.destination}</span>}
+            <label htmlFor="destination">Destination</label>
+            <input id="destination" name="destination" type="text" value={formData.destination} onChange={handleChange}
+              aria-invalid={Boolean(errors.destination)} aria-describedby={errors.destination ? 'destination-error' : undefined} maxLength={200} placeholder="e.g. Goa, India" />
+            {errors.destination && <span id="destination-error" className="error-text" role="alert">{errors.destination}</span>}
           </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
-            <div className="form-group">
-              <label htmlFor="start_date">Start Date *</label>
-              <input
-                id="start_date"
-                name="start_date"
-                type="date"
-                value={formData.start_date}
-                onChange={handleChange}
-              />
-              {errors.start_date && <span className="error-text">{errors.start_date}</span>}
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="end_date">End Date *</label>
-              <input
-                id="end_date"
-                name="end_date"
-                type="date"
-                value={formData.end_date}
-                onChange={handleChange}
-              />
-              {errors.end_date && <span className="error-text">{errors.end_date}</span>}
-            </div>
-          </div>
-
+          <div className="form-row">
           <div className="form-group">
-            <label htmlFor="rsvp_deadline">RSVP Deadline (optional)</label>
-            <input
-              id="rsvp_deadline"
-              name="rsvp_deadline"
-              type="datetime-local"
-              value={formData.rsvp_deadline}
-              onChange={handleChange}
-            />
+            <label htmlFor="start_date">Start date</label>
+            <input id="start_date" name="start_date" type="date" value={formData.start_date} onChange={handleChange}
+              aria-invalid={Boolean(errors.start_date)} aria-describedby={errors.start_date ? 'start_date-error' : undefined} />
+            {errors.start_date && <span id="start_date-error" className="error-text" role="alert">{errors.start_date}</span>}
           </div>
-
           <div className="form-group">
-            <label htmlFor="description">Description (optional)</label>
-            <textarea
-              id="description"
-              name="description"
-              rows={4}
-              placeholder="Add details, itinerary notes, or travel plans..."
-              value={formData.description}
-              onChange={handleChange}
-              style={{
-                width: '100%',
-                padding: '10px',
-                border: '1px solid var(--border-color)',
-                borderRadius: '4px',
-                fontFamily: 'inherit',
-                fontSize: '1rem',
-              }}
-            />
+            <label htmlFor="end_date">End date</label>
+            <input id="end_date" name="end_date" type="date" value={formData.end_date} onChange={handleChange}
+              aria-invalid={Boolean(errors.end_date)} aria-describedby={errors.end_date ? 'end_date-error' : undefined} min={formData.start_date || undefined} />
+            {errors.end_date && <span id="end_date-error" className="error-text" role="alert">{errors.end_date}</span>}
           </div>
-
-          <button
-            type="submit"
-            className="btn btn-primary btn-block"
-            disabled={isSubmitting}
-            style={{ marginTop: '10px' }}
-          >
-            {isSubmitting ? 'Creating Trip...' : 'Create Trip'}
+          </div>
+          <div className="form-group">
+            <label htmlFor="rsvp_deadline">RSVP deadline <span className="field-hint">(optional)</span></label>
+            <input id="rsvp_deadline" name="rsvp_deadline" type="datetime-local" value={formData.rsvp_deadline} onChange={handleChange} />
+            <span className="field-hint">After this, members can no longer change whether they’re coming.</span>
+          </div>
+          <div className="form-group">
+            <label htmlFor="description">Description <span className="field-hint">(optional)</span></label>
+            <textarea id="description" name="description" rows={4} placeholder="What’s the plan? Who’s driving?"
+              value={formData.description} onChange={handleChange} />
+          </div>
+          <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={isSubmitting}>
+            {isSubmitting ? 'Creating trip…' : 'Create trip'}
           </button>
         </form>
+
+        <aside className="create-trip__preview" aria-label="Preview">
+          <span className="eyebrow">Preview</span>
+          <article className="trip-tile">
+            <div className="trip-tile__media"><DestinationArt destination={preview.destination} title={preview.title} /></div>
+            <div className="trip-tile__body">
+              <h2 className="trip-tile__title">{preview.title}</h2>
+              <p className="trip-tile__meta"><MapPin size={14} aria-hidden="true" />{preview.destination}</p>
+              <p className="trip-tile__meta"><CalendarDays size={14} aria-hidden="true" />{preview.start_date ? formatTripDates(preview) : 'Pick your dates'}</p>
+            </div>
+          </article>
+          <p className="field-hint">Artwork is chosen from the destination: coastlines, mountains, cities and more.</p>
+        </aside>
       </div>
     </div>
   );

@@ -58,10 +58,10 @@ const MeetingPointPicker = ({ latitude, longitude, onPick, disabled = false }) =
         marginTop: '12px',
         borderRadius: '10px',
         overflow: 'hidden',
-        border: '1px solid rgba(148, 163, 184, 0.35)',
+        border: '1px solid var(--color-border)',
       }}
     >
-      <div style={{ padding: '6px 10px', fontSize: '0.78rem', background: 'rgba(15, 23, 42, 0.06)', color: 'var(--text-muted)' }}>
+      <div style={{ padding: '6px 10px', fontSize: '0.78rem', background: 'var(--color-surface-2)', color: 'var(--color-text-3)' }}>
         Click anywhere on the map to pick meeting-point coordinates.
       </div>
       <div style={{ height: '220px', width: '100%', pointerEvents: disabled ? 'none' : 'auto', opacity: disabled ? 0.6 : 1 }}>

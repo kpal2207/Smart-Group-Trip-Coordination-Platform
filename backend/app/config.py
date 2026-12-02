@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AnyHttpUrl, Field
+from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,12 +29,26 @@ class Settings(BaseSettings):
     FRONTEND_DIST_DIR: str = ""
     OVERPASS_API_URL: AnyHttpUrl = AnyHttpUrl("https://overpass-api.de/api/interpreter")
     OSRM_BASE_URL: AnyHttpUrl = AnyHttpUrl("https://router.project-osrm.org")
+    # Where new trip files are stored. "database" keeps the original PostgreSQL
+    # storage; "supabase" stores them in a private Supabase Storage bucket and
+    # needs SUPABASE_URL plus the server-only service-role (secret) key.
+    TRIP_FILE_STORAGE: Literal["database", "supabase"] = "database"
+    SUPABASE_SERVICE_ROLE_KEY: SecretStr = SecretStr("")
+    SUPABASE_STORAGE_BUCKET: str = Field(default="trip-files", pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parent.parent / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def require_storage_credentials(self):
+        if self.TRIP_FILE_STORAGE == "supabase" and not (
+            self.SUPABASE_URL.strip() and self.SUPABASE_SERVICE_ROLE_KEY.get_secret_value().strip()
+        ):
+            raise ValueError("TRIP_FILE_STORAGE=supabase requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.")
+        return self
 
     def get_cors_origins(self) -> list[str]:
         origins: list[str] = []

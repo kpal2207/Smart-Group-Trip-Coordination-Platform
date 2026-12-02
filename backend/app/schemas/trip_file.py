@@ -12,3 +12,8 @@ class TripFileResponse(BaseModel):
     size_bytes: int
     is_journal_photo: bool
     uploaded_at: datetime
+
+
+class TripFileLinkResponse(BaseModel):
+    url: str
+    expires_in: int

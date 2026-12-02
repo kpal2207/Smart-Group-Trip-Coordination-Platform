@@ -3,6 +3,7 @@ import { MapContainer, TileLayer, Marker, Popup, Tooltip, Polyline, useMap } fro
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { formatDistance } from '../utils/geolocation';
+import { OSM_ATTRIBUTION, OSM_TILE_URL } from '../utils/mapTiles';
 import {
   buildMapEntries,
   getNextStaleAt,
@@ -25,9 +26,6 @@ import { buildSosMapMarkers } from '../utils/sosReceiver';
  *  - staleAfterMs a ping older than this is shown as Stale (default 60 s)
  */
 
-const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-
 // Shown only when there is nothing to plot (no marker is ever placed here): India overview.
 const EMPTY_VIEW = { center: [20.5937, 78.9629], zoom: 5 };
 const SINGLE_VEHICLE_ZOOM = 15;
@@ -44,7 +42,7 @@ const STATUS_LABEL = {
 const PIN_COLORS = {
   [MARKER_STATUS.FRESH]: { fill: '#22c55e', stroke: '#14532d' },
   [MARKER_STATUS.STALE]: { fill: '#facc15', stroke: '#854d0e' },
-  [MARKER_STATUS.UNAVAILABLE]: { fill: '#e2e8f0', stroke: '#64748b' },
+  [MARKER_STATUS.UNAVAILABLE]: { fill: 'var(--color-text)', stroke: 'var(--color-text-3)' },
 };
 
 /* ---------------------------------------------------------------- icons */
@@ -474,14 +472,14 @@ export default function ConvoyMap({
   const routePathOptions = useMemo(() => {
     if (route?.source === 'straight_line') {
       return {
-        color: '#f59e0b',
+        color: 'var(--color-warning)',
         weight: 4,
         opacity: 0.9,
         dashArray: '10 8',
       };
     }
     return {
-      color: '#38bdf8',
+      color: 'var(--color-accent-text)',
       weight: 5,
       opacity: 0.9,
     };
@@ -657,7 +655,7 @@ export default function ConvoyMap({
           <span>Stale ({counts.stale})</span>
         </div>
         <div className="legend-item">
-          <span className="legend-dot" style={{ background: '#e2e8f0', border: '1px solid #64748b' }} />
+          <span className="legend-dot" style={{ background: 'var(--color-text)', border: '1px solid #64748b' }} />
           <span>Unavailable ({counts.unavailable})</span>
         </div>
         <div className="legend-item">

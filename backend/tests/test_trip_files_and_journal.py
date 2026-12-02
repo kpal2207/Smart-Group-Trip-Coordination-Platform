@@ -8,6 +8,11 @@ from app.routers import trip_files
 from tests.conftest import bearer_header_for
 
 
+
+# Uploads are checked against their file signature, so photos need a real PNG header.
+PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"pngbytes"
+WEBP_BYTES = b"RIFF\x0c\x00\x00\x00WEBPVP8 " + b"webp"
+
 def _create_trip(client, headers, start, end):
     response = client.post(
         "/trips/",
@@ -34,9 +39,9 @@ def active_trip(client, auth_header):
 
 def _create_third_user_header(db):
     from app.models.user import User
-    from app.services.auth import hash_password
 
-    user = User(name="Third User", email="third@example.com", password_hash=hash_password("Test1234!"))
+    # Sign-in is Supabase-only; tests use server-signed tokens like conftest.
+    user = User(name="Third User", email="third@example.com", password_hash="supabase_managed")
     db.add(user)
     db.commit()
     return bearer_header_for(user)
@@ -84,7 +89,7 @@ def test_trip_files_membership_download_and_delete_authorization(client, db, aut
     assert client.delete(f"{files_url}/{member_file['id']}", headers=auth_header_second).status_code == 204
 
     # Host can delete another member's file.
-    member_upload_2 = client.post(files_url, headers=auth_header_second, params={"filename": "map.webp"}, content=b"webp")
+    member_upload_2 = client.post(files_url, headers=auth_header_second, params={"filename": "map.webp"}, content=WEBP_BYTES)
     assert member_upload_2.status_code == 201
     assert client.delete(f"{files_url}/{member_upload_2.json()['id']}", headers=auth_header).status_code == 204
 
@@ -101,6 +106,9 @@ def test_trip_files_membership_download_and_delete_authorization(client, db, aut
 
 def test_trip_files_validation_and_limits(client, auth_header, active_trip, monkeypatch):
     trip, _, _ = active_trip
+    # This test is about per-trip file counts; the per-user upload rate limit
+    # is covered separately in test_realtime_publishing.py.
+    monkeypatch.setattr(trip_files, "enforce_rate_limit", lambda scope, user_id: None)
     files_url = f"/trips/{trip['id']}/files"
 
     assert client.post(files_url, headers=auth_header, params={"filename": "bad.exe"}, content=b"x").status_code == 422
@@ -120,14 +128,14 @@ def test_trip_files_validation_and_limits(client, auth_header, active_trip, monk
     monkeypatch.setattr(trip_files, "MAX_JOURNAL_PHOTOS_PER_TRIP", 1)
     first_photo = client.post(
         files_url, headers=auth_header,
-        params={"filename": "recap.png", "journal_photo": True}, content=b"pngbytes",
+        params={"filename": "recap.png", "journal_photo": True}, content=PNG_BYTES,
     )
     assert first_photo.status_code == 201, first_photo.text
     assert first_photo.json()["is_journal_photo"] is True
 
     second_photo = client.post(
         files_url, headers=auth_header,
-        params={"filename": "another.png", "journal_photo": True}, content=b"pngbytes",
+        params={"filename": "another.png", "journal_photo": True}, content=PNG_BYTES,
     )
     assert second_photo.status_code == 409
     assert "journal photos" in second_photo.json()["detail"]
@@ -145,7 +153,7 @@ def test_post_trip_journal_supports_host_photos_and_member_reads(client, auth_he
 
     # Cannot edit journal or upload journal photo before trip ends.
     assert client.post(journal_url, headers=auth_header, json=payload).status_code == 409
-    assert client.post(f"{prefix}/files", headers=auth_header, params=photo_params, content=b"pngbytes").status_code == 409
+    assert client.post(f"{prefix}/files", headers=auth_header, params=photo_params, content=PNG_BYTES).status_code == 409
 
     # Upload a non-photo document while trip is active to verify non-photo rejection later.
     doc = client.post(f"{prefix}/files", headers=auth_header, params={"filename": "receipt.txt"}, content=b"receipt")
@@ -156,7 +164,7 @@ def test_post_trip_journal_supports_host_photos_and_member_reads(client, auth_he
     assert client.post(f"{prefix}/end", headers=auth_header).status_code == 200
 
     # Non-host member cannot upload journal photo or create journal entries.
-    assert client.post(f"{prefix}/files", headers=auth_header_second, params=photo_params, content=b"pngbytes").status_code == 403
+    assert client.post(f"{prefix}/files", headers=auth_header_second, params=photo_params, content=PNG_BYTES).status_code == 403
     assert client.post(journal_url, headers=auth_header_second, json=payload).status_code == 403
 
     # Host cannot upload non-photo with journal_photo=True.
@@ -165,7 +173,7 @@ def test_post_trip_journal_supports_host_photos_and_member_reads(client, auth_he
     ).status_code == 422
 
     # Host uploads a journal photo and creates a journal entry with it.
-    photo = client.post(f"{prefix}/files", headers=auth_header, params=photo_params, content=b"pngbytes")
+    photo = client.post(f"{prefix}/files", headers=auth_header, params=photo_params, content=PNG_BYTES)
     assert photo.status_code == 201, photo.text
     photo_id = photo.json()["id"]
 
@@ -185,7 +193,7 @@ def test_post_trip_journal_supports_host_photos_and_member_reads(client, auth_he
     assert client.get(journal_url, headers=auth_header_second).json() == [entry]
     photo_dl = client.get(f"{prefix}/files/{photo_id}/download", headers=auth_header_second)
     assert photo_dl.status_code == 200
-    assert photo_dl.content == b"pngbytes"
+    assert photo_dl.content == PNG_BYTES
 
     # Non-host member cannot update/delete; host can update/delete.
     entry_url = f"{journal_url}/{entry['id']}"

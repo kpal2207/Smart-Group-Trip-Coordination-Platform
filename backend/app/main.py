@@ -9,6 +9,8 @@ from fastapi.staticfiles import StaticFiles
 
 import app.models  # Register all SQLAlchemy models.
 from app.config import settings
+from app.dependencies.realtime import install_change_announcements
+from app.http_hardening import install_http_hardening
 from app.routers import (
     admin, auth, bookings, checklists, collaboration, costs, expense, itinerary,
     journal, sos, telemetry, transports, trip, trip_files,
@@ -44,18 +46,30 @@ def configure_static_frontend(target_app: FastAPI, dist_path: Path) -> None:
         return FileResponse(index_file)
 
 
+IS_PRODUCTION = settings.ENVIRONMENT == "production"
+
 app = FastAPI(
-    title="Trip Management System API",
-    description="Backend API for trips, expenses, and authenticated convoy telemetry.",
-    version="1.1.0",
+    title="ConvoySync API",
+    description="Backend API for group trips: planning, expenses, convoy GPS, files and SOS.",
+    version="1.2.0",
+    # The interactive docs list every endpoint; keep them off in production.
+    docs_url=None if IS_PRODUCTION else "/docs",
+    redoc_url=None if IS_PRODUCTION else "/redoc",
+    openapi_url=None if IS_PRODUCTION else "/openapi.json",
 )
 
+# Middleware added later wraps earlier middleware, so CORS (added last) is the
+# outermost layer and every response, including generic 500s, gets CORS headers.
+install_change_announcements(app)
+install_http_hardening(app, production=IS_PRODUCTION)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.get_cors_origins(),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    # The API authenticates with Bearer tokens, never cookies.
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+    max_age=600,
 )
 
 app.include_router(auth.router)
@@ -63,9 +77,9 @@ app.include_router(trip.router)
 app.include_router(itinerary.router)
 app.include_router(bookings.router)
 app.include_router(transports.router)
+app.include_router(trip_files.router)
 app.include_router(checklists.router)
 app.include_router(collaboration.router)
-app.include_router(trip_files.router)
 app.include_router(journal.router)
 app.include_router(expense.router)
 app.include_router(costs.router)
@@ -93,7 +107,4 @@ else:
     @app.get("/", tags=["Health"])
     def root():
         """Health-check / info endpoint."""
-        return {
-            "message": "Trip Management System API",
-            "docs": "/docs",
-        }
+        return {"message": "ConvoySync API", "docs": None if IS_PRODUCTION else "/docs"}

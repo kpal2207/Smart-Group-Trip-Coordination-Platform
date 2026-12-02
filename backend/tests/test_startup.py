@@ -18,7 +18,7 @@ def test_fastapi_startup_does_not_create_database_tables(monkeypatch):
         response = client.get("/")
 
     assert response.status_code == 200
-    assert response.json()["message"] == "Trip Management System API"
+    assert response.json()["message"] == "ConvoySync API"
 
 
 @pytest.mark.parametrize("secret", [None, "", "short-secret"])

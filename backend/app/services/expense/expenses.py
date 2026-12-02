@@ -14,6 +14,7 @@ from app.models.expense import (
 )
 from app.schemas.expense import ExpenseCreate, CustomSplitItem, PercentageSplitItem
 from app.services.expense.common import (
+    trip_ledger_currencies,
     get_trip_and_verify_membership,
     get_or_create_settlement_state,
 )
@@ -140,7 +141,8 @@ def record_expense(db: Session, trip_id: int, expense_data: ExpenseCreate, curre
     Matches activity diagram:
       Validate -> Calculate shares -> Record in trip ledger -> Update 'WHO OWES WHOM' -> Notify Affected Members
     """
-    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user)
+    # Serialize the currency choice and insert across expense writers for this trip.
+    get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
 
     # Verify payer belongs to trip
     payer_membership = db.query(TripMember).filter(
@@ -151,6 +153,19 @@ def record_expense(db: Session, trip_id: int, expense_data: ExpenseCreate, curre
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The specified payer is not an enrolled member of this trip."
+        )
+
+    # Balances are netted in one currency per trip; mixing would add, for
+    # example, rupees to dollars. The first expense sets the trip currency.
+    currencies = trip_ledger_currencies(db, trip_id)
+    requested_currency = expense_data.currency.upper()
+    if currencies and requested_currency != currencies[0]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"This trip's expenses are recorded in {currencies[0]}. "
+                f"Enter this expense in {currencies[0]} so everyone's balance stays correct."
+            ),
         )
 
     # Compute shares
@@ -174,7 +189,7 @@ def record_expense(db: Session, trip_id: int, expense_data: ExpenseCreate, curre
         payer_id=expense_data.payer_id,
         title=expense_data.title,
         amount=expense_data.amount,
-        currency=expense_data.currency,
+        currency=requested_currency,
         category=expense_data.category,
         description=expense_data.description,
         status=initial_status,
