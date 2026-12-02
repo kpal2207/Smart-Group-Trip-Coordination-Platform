@@ -20,7 +20,7 @@ from app.dependencies.trip_access import (
     require_trip_member,
     require_visible_trip_membership,
 )
-from app.models.expense import Notification
+from app.models.itinerary import TripNextStop
 from app.models.trip import MemberRole, Trip, TripMember
 from app.models.user import User
 from app.schemas.routing import RoutePoint, RouteRequest, RouteResponse
@@ -41,6 +41,7 @@ from app.schemas.trip import (
     TripRSVPSummaryResponse,
 )
 from app.services.routing import get_driving_route
+from app.services.meeting_point import set_meeting_point
 from app.services.smart_stops import find_smart_stops
 from app.services.trip import (
     create_trip,
@@ -192,28 +193,13 @@ def update_meeting_point(
     if trip_end_reason(trip.trip_status, trip.end_date, today=datetime.now(timezone.utc).date()):
         raise HTTPException(status_code=409, detail="This trip has ended. Meeting point updates are closed.")
 
-    trip.meeting_point_name = payload.meeting_point_name
-    trip.meeting_point_lat = payload.meeting_point_lat
-    trip.meeting_point_lng = payload.meeting_point_lng
-
-    members = (
-        db.query(TripMember)
-        .filter(
-            TripMember.trip_id == trip_id,
-            TripMember.user_id != current_user.id,
-        )
-        .all()
+    linked_stop = db.get(TripNextStop, trip_id)
+    if linked_stop is not None:
+        db.delete(linked_stop)
+    set_meeting_point(
+        db, trip, name=payload.meeting_point_name,
+        latitude=payload.meeting_point_lat, longitude=payload.meeting_point_lng,
     )
-
-    for member in members:
-        db.add(
-            Notification(
-                user_id=member.user_id,
-                trip_id=trip_id,
-                message=f"Meeting point updated to {payload.meeting_point_name}.",
-                notification_type="meeting_point_updated",
-            )
-        )
 
     db.commit()
     db.refresh(trip)
