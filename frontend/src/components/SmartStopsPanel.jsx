@@ -10,7 +10,7 @@ const CATEGORY_LABELS = {
 };
 
 export default function SmartStopsPanel({
-  tripId, origin, originLabel, canSetMeetingPoint, isSaving, onSelect,
+  tripId, origin, originLabel, canSetMeetingPoint, isSaving, onSelect, onSave,
 }) {
   const lookup = useMutation({
     mutationFn: ({ latitude, longitude }) =>
@@ -60,6 +60,17 @@ export default function SmartStopsPanel({
                       onClick={() => onSelect(stop)}
                     >
                       Set as meeting point
+                    </button>
+                  )}
+                  {onSave && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={isSaving}
+                      aria-label={`Save ${stop.name} to places`}
+                      onClick={() => onSave(stop)}
+                    >
+                      Save place
                     </button>
                   )}
                 </li>
