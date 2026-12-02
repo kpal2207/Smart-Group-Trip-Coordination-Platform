@@ -16,7 +16,6 @@ import {
   getFreshSosCoordinates,
   buildSosSmsDraft,
   dispatchServerConfirmedSos,
-  publishSosRealtimeEvent,
   createSosSiren,
   createSosTriggerController,
 } from './sosSender.js';
@@ -234,14 +233,9 @@ describe('Offline SOS SMS draft and coordinate extraction', () => {
 });
 
 describe('Server-confirmed SOS dispatch & siren helper', () => {
-  it('configures a private SOS Realtime channel with server broadcast ack and postgres_changes filter', () => {
+  it('configures a private, receive-only SOS channel and an RLS-checked postgres_changes filter', () => {
     assert.equal(getSosChannelTopic(42), 'sos-alerts:42');
-    assert.deepEqual(buildSosChannelConfig(), {
-      config: {
-        private: true,
-        broadcast: { ack: true, self: false },
-      },
-    });
+    assert.deepEqual(buildSosChannelConfig(), { config: { private: true } });
     assert.deepEqual(buildSosPostgresChangesConfig(42), {
       event: '*',
       schema: 'public',
@@ -250,15 +244,15 @@ describe('Server-confirmed SOS dispatch & siren helper', () => {
     });
   });
 
-  it('formats accurate dispatch confirmation reflecting API save vs server ack only', () => {
-    const ackMsg = formatSosDispatchFeedback(99, true);
-    assert.match(ackMsg, /SOS #99 saved/);
-    assert.match(ackMsg, /acknowledged by server/i);
-    assert.doesNotMatch(ackMsg, /members notified/i);
+  it('confirms only what the server guarantees', () => {
+    const live = formatSosDispatchFeedback(99, true);
+    assert.match(live, /SOS #99 saved/);
+    assert.match(live, /alerted live and in their notifications/);
+    assert.doesNotMatch(live, /received|delivered/i);
 
-    const skippedMsg = formatSosDispatchFeedback(99, false);
-    assert.match(skippedMsg, /SOS #99 saved/);
-    assert.match(skippedMsg, /failed or was skipped/i);
+    const offline = formatSosDispatchFeedback(99, false);
+    assert.match(offline, /SOS #99 saved/);
+    assert.match(offline, /notifications; your live connection is offline/);
   });
 
   it('syncs Supabase Realtime auth token safely', async () => {
@@ -276,67 +270,30 @@ describe('Server-confirmed SOS dispatch & siren helper', () => {
     assert.equal(await syncRealtimeAuthFromSupabase(null), false);
   });
 
-  it('broadcasts ONLY alert_id and event over private Realtime after backend accepts and confirms delivery', async () => {
-    const sentEvents = [];
-    const channel = {
-      send: async (msg) => {
-        sentEvents.push(msg);
-        return 'ok';
-      },
-    };
-
+  it('saves the SOS through the API and never broadcasts from the browser', async () => {
+    let submitted = null;
     const result = await dispatchServerConfirmedSos({
       tripId: 42,
       payload: { latitude: 15.3, longitude: 74.12, message: 'Sensitive emergency note' },
-      submitSosApi: async () => ({
-        data: {
-          id: 99,
-          trip_id: 42,
-          user_id: 5,
-          user_name: 'Ruhan',
-          status: 'active',
-          latitude: 15.3,
-          longitude: 74.12,
-          message: 'Sensitive emergency note',
-        },
-      }),
-      channel,
-      isRealtimeConnected: true,
+      submitSosApi: async (tripId, payload) => {
+        submitted = { tripId, payload };
+        return { data: { id: 99, trip_id: 42, status: 'active' } };
+      },
+      channel: { send: () => { throw new Error('must not broadcast'); } },
     });
-
     assert.equal(result.alert.id, 99);
-    assert.equal(result.broadcastConfirmed, true);
-    assert.equal(sentEvents.length, 1);
-    assert.equal(sentEvents[0].event, SOS_REALTIME_EVENTS.TRIGGERED);
-    assert.deepEqual(sentEvents[0].payload, {
-      alert_id: 99,
-      event: SOS_REALTIME_EVENTS.TRIGGERED,
+    assert.deepEqual(Object.keys(result), ['alert']);
+    assert.deepEqual(submitted, {
+      tripId: 42,
+      payload: { latitude: 15.3, longitude: 74.12, message: 'Sensitive emergency note' },
     });
-    assert.equal('latitude' in sentEvents[0].payload, false);
-    assert.equal('longitude' in sentEvents[0].payload, false);
-    assert.equal('message' in sentEvents[0].payload, false);
   });
 
-  it('marks broadcastConfirmed=false when Realtime is disconnected or send fails/times out', async () => {
-    const disconnectedResult = await dispatchServerConfirmedSos({
-      tripId: 42,
-      payload: { message: 'Need help' },
-      submitSosApi: async () => ({ data: { id: 101, trip_id: 42, user_id: 5, status: 'active' } }),
-      channel: { send: async () => 'ok' },
-      isRealtimeConnected: false,
-    });
-    assert.equal(disconnectedResult.alert.id, 101);
-    assert.equal(disconnectedResult.broadcastConfirmed, false);
-
-    const timedOutResult = await dispatchServerConfirmedSos({
-      tripId: 42,
-      payload: { message: 'Need help' },
-      submitSosApi: async () => ({ data: { id: 102, trip_id: 42, user_id: 5, status: 'active' } }),
-      channel: { send: async () => 'timed out' },
-      isRealtimeConnected: true,
-    });
-    assert.equal(timedOutResult.alert.id, 102);
-    assert.equal(timedOutResult.broadcastConfirmed, false);
+  it('rejects an API response without a saved alert', async () => {
+    await assert.rejects(
+      dispatchServerConfirmedSos({ tripId: 42, submitSosApi: async () => ({ data: {} }) }),
+      /valid SOS alert record/
+    );
   });
 
   it('fetches authorized alert details on minimal broadcast receipt instead of trusting payload data', async () => {
@@ -372,15 +329,7 @@ describe('Server-confirmed SOS dispatch & siren helper', () => {
     assert.equal(unknownEvent.fetched, false);
   });
 
-  it('never broadcasts if backend rejects or fails', async () => {
-    const sentEvents = [];
-    const channel = {
-      send: async (msg) => {
-        sentEvents.push(msg);
-        return 'ok';
-      },
-    };
-
+  it('surfaces API failures so the offline SMS fallback can open', async () => {
     await assert.rejects(() =>
       dispatchServerConfirmedSos({
         tripId: 42,
@@ -388,13 +337,9 @@ describe('Server-confirmed SOS dispatch & siren helper', () => {
         submitSosApi: async () => {
           throw new Error('Network Error');
         },
-        channel,
-        isRealtimeConnected: true,
-      })
+      }),
+      /Network Error/
     );
-
-    assert.equal(sentEvents.length, 0);
-    assert.equal(await publishSosRealtimeEvent(channel, SOS_REALTIME_EVENTS.CANCELLED, { id: 1 }, false), false);
   });
 
   it('starts and stops Web Audio siren cleanly and tolerates missing AudioContext', () => {

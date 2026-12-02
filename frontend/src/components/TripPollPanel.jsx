@@ -7,7 +7,7 @@ export default function TripPollPanel({ tripId, userId, canWrite, isHost }) {
   const queryKey = ['trip-polls', tripId, userId];
   const [showForm, setShowForm] = useState(false);
   const polls = useQuery({
-    queryKey, staleTime: 0, refetchInterval: 10_000,
+    queryKey, staleTime: 0, refetchInterval: 60_000, // votes arrive via server change signals
     queryFn: ({ signal }) => getPolls(tripId, { signal }).then(({ data }) => data),
   });
   const change = useMutation({

@@ -63,7 +63,7 @@ export default function TripPlanWorkspace({
       user, tripId: cacheTripId, fetchPlan: getItinerarySnapshot, cache: offlineTripCache,
       getActiveUserId: () => localStorage.getItem(ACTIVE_USER_STORAGE_KEY), signal, isOnline: !isOfflineReadOnly,
     }),
-    staleTime: 0, refetchOnWindowFocus: !isOfflineReadOnly, refetchInterval: isOfflineReadOnly ? false : 15_000,
+    staleTime: 0, refetchOnWindowFocus: !isOfflineReadOnly, refetchInterval: isOfflineReadOnly ? false : 60_000,
   });
   const itinerary = plan.isSuccess ? plan.data.stops : EMPTY_STOPS;
   const nextStop = itinerary.find(({ id }) => id === plan.data?.next_stop_id);
@@ -180,7 +180,7 @@ export default function TripPlanWorkspace({
               <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} />
               <MapViewport destination={destination} pins={pins} selectedPin={selectedPin} />
               {destination && (
-                <CircleMarker center={destination.position} radius={9} pathOptions={{ color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1 }}>
+                <CircleMarker center={destination.position} radius={9} pathOptions={{ color: '#fff', weight: 3, fillColor: '#0e6b63', fillOpacity: 1 }}>
                   <Tooltip direction="top">{destination.name}</Tooltip>
                 </CircleMarker>
               )}

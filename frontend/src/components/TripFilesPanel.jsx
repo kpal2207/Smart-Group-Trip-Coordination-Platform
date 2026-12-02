@@ -1,10 +1,19 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { bookingsQueryKey, getBookings } from '../api/bookings';
-import { deleteTripFile, downloadTripFile, getTripFiles, uploadTripFile } from '../api/tripFiles';
+import { deleteTripFile, downloadTripFile, getTripFileLink, getTripFiles, uploadTripFile } from '../api/tripFiles';
 import { downloadBlob } from '../utils/downloadBlob';
+import { downloadTripFileWithBestRoute } from '../utils/tripFileDownload';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
+function openSignedLink(url) {
+  // The signed URL answers with Content-Disposition: attachment, so this downloads in place.
+  const link = document.createElement('a');
+  link.href = url;
+  link.rel = 'noopener noreferrer';
+  link.click();
+}
 
 export default function TripFilesPanel({ trip, userId, canWrite, isHost }) {
   const queryClient = useQueryClient();
@@ -27,10 +36,14 @@ export default function TripFilesPanel({ trip, userId, canWrite, isHost }) {
   });
   const download = useMutation({
     networkMode: 'always',
-    mutationFn: async (file) => {
-      const { data } = await downloadTripFile(trip.id, file.id);
-      downloadBlob(data, file.filename);
-    },
+    mutationFn: (file) => downloadTripFileWithBestRoute({
+      getLink: () => getTripFileLink(trip.id, file.id),
+      downloadThroughApi: () => downloadTripFile(trip.id, file.id),
+      openLink: openSignedLink,
+      saveBlob: downloadBlob,
+      supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
+      filename: file.filename,
+    }),
   });
 
   const upload = (event) => {

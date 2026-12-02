@@ -8,7 +8,7 @@ export default function TripNotesPanel({ tripId, userId, isHost, canWrite }) {
   const [editor, setEditor] = useState(false);
   const [deleteId, setDeleteId] = useState(null);
   const notes = useQuery({
-    queryKey, staleTime: 0, refetchInterval: 15_000,
+    queryKey, staleTime: 0, refetchInterval: 60_000, // server change signals refresh notes sooner
     queryFn: ({ signal }) => getTripNotes(tripId, { signal }).then(({ data }) => data),
   });
   const change = useMutation({

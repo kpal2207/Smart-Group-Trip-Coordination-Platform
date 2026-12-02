@@ -32,7 +32,6 @@ import {
   getFreshSosCoordinates,
   buildSosSmsDraft,
   dispatchServerConfirmedSos,
-  publishSosRealtimeEvent,
   createSosSiren,
   createSosTriggerController,
 } from '../utils/sosSender';
@@ -67,7 +66,6 @@ const SosSenderPanel = ({
 
   const controllerRef = useRef(null);
   const sirenRef = useRef(null);
-  const sosChannelRef = useRef(null);
   const sosRealtimeConnectedRef = useRef(false);
   const refreshSeqRef = useRef(0);
   const isMountedRef = useRef(true);
@@ -146,7 +144,6 @@ const SosSenderPanel = ({
           }
         });
 
-      sosChannelRef.current = channel;
     };
 
     connectPrivateChannel();
@@ -155,7 +152,6 @@ const SosSenderPanel = ({
       isCancelled = true;
       sosRealtimeConnectedRef.current = false;
       if (channel) {
-        if (sosChannelRef.current === channel) sosChannelRef.current = null;
         supabase.removeChannel(channel);
       }
     };
@@ -214,12 +210,10 @@ const SosSenderPanel = ({
     }
 
     try {
-      const { alert, broadcastConfirmed } = await dispatchServerConfirmedSos({
+      const { alert } = await dispatchServerConfirmedSos({
         tripId: activeTripId,
         payload,
         submitSosApi: createSosAlert,
-        channel: sosChannelRef.current,
-        isRealtimeConnected: sosRealtimeConnectedRef.current,
       });
 
       stopSiren();
@@ -228,7 +222,7 @@ const SosSenderPanel = ({
       setSosMessage('');
       setActiveAlerts((prev) => [alert, ...prev.filter((item) => item.id !== alert.id)]);
       controllerRef.current?.markSent(
-        formatSosDispatchFeedback(alert.id, broadcastConfirmed)
+        formatSosDispatchFeedback(alert.id, sosRealtimeConnectedRef.current)
       );
     } catch (err) {
       stopSiren();
@@ -303,19 +297,8 @@ const SosSenderPanel = ({
           ? acknowledgeSosAlert
           : resolveSosAlert;
       const res = await apiFn(tripId, alertItem.id);
+      // The server publishes the matching SOS signal to every member.
       const updated = res.data;
-
-      const eventMap = {
-        cancel: SOS_REALTIME_EVENTS.CANCELLED,
-        acknowledge: SOS_REALTIME_EVENTS.ACKNOWLEDGED,
-        resolve: SOS_REALTIME_EVENTS.RESOLVED,
-      };
-      await publishSosRealtimeEvent(
-        sosChannelRef.current,
-        eventMap[action],
-        updated,
-        sosRealtimeConnectedRef.current
-      );
 
       if (!isMountedRef.current) return;
       if (action === 'cancel' || action === 'resolve') {

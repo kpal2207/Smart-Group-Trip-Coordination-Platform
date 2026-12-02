@@ -21,6 +21,7 @@ import {
   evaluateVehicleAlertState,
   evaluateConvoyAlertRegistry,
 } from './geolocation.js';
+import { isMemberSharingLive, LIVE_SHARING_WINDOW_MS } from './geolocation.js';
 
 describe('Geolocation & GIS Utilities (Sprint 2)', () => {
   describe('Constants', () => {
@@ -738,3 +739,14 @@ describe('Geolocation & GIS Utilities (Sprint 2)', () => {
   });
 });
 
+
+it('members count as sharing live only after a recent server-relayed ping', () => {
+  const now = Date.parse('2026-01-01T12:00:00Z');
+  const at = (ms) => new Date(now - ms).toISOString();
+  assert.equal(isMemberSharingLive({ user_id: 1, recorded_at: at(10_000) }, now), true);
+  assert.equal(isMemberSharingLive({ user_id: 1, recorded_at: at(10_000), is_ghost_mode: true }, now), true);
+  assert.equal(isMemberSharingLive({ user_id: 1, recorded_at: at(LIVE_SHARING_WINDOW_MS + 1) }, now), false);
+  assert.equal(isMemberSharingLive({ user_id: 1, recorded_at: null }, now), false);
+  assert.equal(isMemberSharingLive({ user_id: 'sim-1', recorded_at: at(0), is_simulated: true }, now), false);
+  assert.equal(isMemberSharingLive({ user_id: 1, recorded_at: 'not a date' }, now), false);
+});

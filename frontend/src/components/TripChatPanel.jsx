@@ -9,7 +9,7 @@ export default function TripChatPanel({ tripId, userId, canWrite }) {
   const [earlier, setEarlier] = useState([]);
   const [hasEarlier, setHasEarlier] = useState(true);
   const recent = useQuery({
-    queryKey, staleTime: 0, refetchInterval: 5_000,
+    queryKey, staleTime: 0, refetchInterval: 30_000, // new messages arrive via server change signals
     queryFn: ({ signal }) => getTripChat(tripId, { signal }).then(({ data }) => data),
   });
   const send = useMutation({

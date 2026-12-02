@@ -7,7 +7,7 @@ import {
   DEFAULT_CONVOY_LAG_THRESHOLD_KM,
   DEFAULT_CONVOY_REGROUP_THRESHOLD_KM,
   getMemberLocationStatus,
-  buildBroadcastTelemetryPayload,
+  isMemberSharingLive,
   getValidConvoyVehicles,
   selectConvoyLeader,
   evaluateConvoyAlertRegistry,
@@ -22,6 +22,12 @@ import {
   SIMULATED_CAR_IDS,
 } from '../utils/convoySimulator';
 import { createGpsSubmissionThrottle, createGpsTelemetryPublisher } from '../utils/gpsTelemetry';
+import {
+  buildConvoyChannelConfig,
+  buildConvoySimulationChannelConfig,
+  getConvoyChannelTopic,
+  getConvoySimulationChannelTopic,
+} from '../utils/realtimeChannels';
 import ConvoyMap from './ConvoyMap';
 import SosSenderPanel from './SosSenderPanel';
 import '../styles/convoy.css';
@@ -50,6 +56,7 @@ const ConvoyTracker = ({
   onTripEnded,
   isEnded = false,
   tripStatus = 'active',
+  realtimeEpoch = 1,
   destination = null,
   route = null,
   simulateTimeout = false,
@@ -64,7 +71,6 @@ const ConvoyTracker = ({
   const [members, setMembers] = useState([]);
   // Dedicated Simulation Vehicles state: isolated from real members
   const [simulatedMembers, setSimulatedMembers] = useState([]);
-  const [onlinePresences, setOnlinePresences] = useState(new Set());
   const [isConnected, setIsConnected] = useState(false);
 
   // Active broadcasting state
@@ -92,6 +98,8 @@ const ConvoyTracker = ({
     heading: 0,
   });
 
+  // Simulation demo broadcasts go on their own member-writable channel; live GPS
+  // is receive-only and published by the server.
   const channelRef = useRef(null);
   const simTimerRef = useRef(null);
   const geoWatchRef = useRef(null);
@@ -220,62 +228,69 @@ const ConvoyTracker = ({
     if (!tripId || isTripEnded || !supabase) return clearDeviceGpsWatch;
 
     fetchLocations();
+    // Private channels admit only signed-in trip members (Realtime RLS policies).
+    if (user?.id == null) return clearDeviceGpsWatch;
 
-    // Create a dedicated Supabase Realtime Channel for this trip
-    const channel = supabase.channel(`convoy:${tripId}`, {
-      config: {
-        presence: { key: user?.id ? String(user.id) : `anon-${Math.random()}` },
-        broadcast: { self: true },
-      },
-    });
+    // Live GPS: a private, receive-only channel. Pings are published by the
+    // server after it stores them, so the sender's identity is always genuine.
+    const liveChannel = supabase.channel(getConvoyChannelTopic(tripId, realtimeEpoch), buildConvoyChannelConfig());
+    // Demo simulation: members broadcast synthetic vehicles on a separate channel.
+    const channel = supabase.channel(getConvoySimulationChannelTopic(tripId), buildConvoySimulationChannelConfig());
 
     channelRef.current = channel;
 
-    // A. Listen for sub-second broadcast location pings from REAL vehicles
-    channel.on('broadcast', { event: 'telemetry_ping' }, ({ payload }) => {
-      // Discard invalid or fake/simulated telemetry from real telemetry stream
-      if (!payload || !payload.user_id || payload.is_simulated) return;
+    // A. Server-published location pings from REAL members
+    liveChannel.on('broadcast', { event: 'telemetry_ping' }, ({ payload }) => {
+      if (!payload || payload.user_id == null) return;
 
       hasMembersUpdateRef.current = true;
       setMembers((prev) => {
         const existingIdx = prev.findIndex((m) => m.user_id === payload.user_id);
+        const isGhost = Boolean(payload.is_ghost_mode);
         const updatedItem = {
           user_id: payload.user_id,
           name: payload.name || 'Convoy Member',
-          latitude: payload.is_ghost_mode ? null : payload.latitude,
-          longitude: payload.is_ghost_mode ? null : payload.longitude,
+          latitude: isGhost ? null : payload.latitude,
+          longitude: isGhost ? null : payload.longitude,
           speed_kmh: payload.speed_kmh || 0,
-          heading: payload.heading || null,
-          is_ghost_mode: Boolean(payload.is_ghost_mode),
-          location_status: payload.is_ghost_mode ? 'hidden' : 'fresh',
+          heading: payload.heading ?? null,
+          is_ghost_mode: isGhost,
+          location_status: isGhost ? 'hidden' : 'fresh',
           is_simulated: false,
-          recorded_at: new Date().toISOString(),
+          recorded_at: payload.recorded_at || new Date().toISOString(),
         };
 
         if (existingIdx >= 0) {
           const next = [...prev];
           next[existingIdx] = { ...next[existingIdx], ...updatedItem };
           return next;
-        } else {
-          return [...prev, updatedItem];
         }
+        return [...prev, updatedItem];
       });
     });
 
-    // B. Listen for distinct simulation pings from demo runs (isolated in simulatedMembers)
+    liveChannel.subscribe((status) => {
+      const connected = status === 'SUBSCRIBED';
+      setIsConnected(connected);
+      // Catch up on anything missed while disconnected.
+      if (connected) fetchLocations();
+    });
+
+    // B. Simulation pings: always treated as simulated, whatever the payload claims
     channel.on('broadcast', { event: 'simulation_ping' }, ({ payload }) => {
       if (!payload || !payload.user_id) return;
+      const simulatedId = String(payload.user_id);
 
       setSimulatedMembers((prev) => {
-        const existingIdx = prev.findIndex((m) => m.user_id === payload.user_id);
+        const existingIdx = prev.findIndex((m) => m.user_id === simulatedId);
         const updatedItem = {
-          user_id: payload.user_id,
-          id: payload.user_id,
-          name: payload.name || 'Simulated Vehicle',
+          user_id: simulatedId,
+          id: simulatedId,
+          name: `${payload.name || 'Vehicle'} (simulated)`,
           latitude: payload.is_ghost_mode ? null : payload.latitude,
           longitude: payload.is_ghost_mode ? null : payload.longitude,
           speed_kmh: payload.speed_kmh || 0,
-          heading: payload.heading || null,
+          heading: payload.heading ?? null,
           is_ghost_mode: Boolean(payload.is_ghost_mode),
           location_status: payload.is_ghost_mode ? 'hidden' : 'fresh',
           session_id: payload.session_id || null,
@@ -287,41 +302,19 @@ const ConvoyTracker = ({
           const next = [...prev];
           next[existingIdx] = { ...next[existingIdx], ...updatedItem };
           return next;
-        } else {
-          return [...prev, updatedItem];
         }
+        return [...prev, updatedItem];
       });
     });
 
-    // C. Listen for simulation teardown to purge specific synthetic vehicles across connected clients
+    // C. Simulation teardown purges that session's synthetic vehicles
     channel.on('broadcast', { event: 'simulation_teardown' }, ({ payload }) => {
       const teardownData = payload || SIMULATED_CAR_IDS;
       setSimulatedMembers((prev) => filterTeardownMembers(prev, teardownData));
     });
 
-    // C. Listen for presence sync (who is currently connected to this convoy)
-    channel.on('presence', { event: 'sync' }, () => {
-      const presenceState = channel.presenceState();
-      const onlineIds = new Set(Object.keys(presenceState).map(Number));
-      setOnlinePresences(onlineIds);
-    });
-
-    // D. Subscribe to the channel and track presence
     channel.subscribe((status) => {
-      if (status === 'SUBSCRIBED') {
-        setIsConnected(true);
-        isConnectedRef.current = true;
-        if (user?.id) {
-          channel.track({
-            user_id: user.id,
-            name: user.name || 'Member',
-            online_at: new Date().toISOString(),
-          });
-        }
-      } else {
-        setIsConnected(false);
-        isConnectedRef.current = false;
-      }
+      isConnectedRef.current = status === 'SUBSCRIBED';
     });
 
     return () => {
@@ -335,25 +328,19 @@ const ConvoyTracker = ({
       clearDeviceGpsWatch();
       if (channelRef.current === channel) channelRef.current = null;
       supabase.removeChannel(channel);
+      supabase.removeChannel(liveChannel);
       if (simTimerRef.current) clearInterval(simTimerRef.current);
     };
-  }, [tripId, user, isTripEnded]);
+  }, [tripId, user?.id, isTripEnded, realtimeEpoch]);
 
   const emitTelemetryPing = (pingData) => {
     if (isTripEndedRef.current || !gpsWatchSessionRef.current) return;
 
-    const channel = channelRef.current;
+    // The server stores the ping and relays it to members; nothing is broadcast from here.
     return gpsPublisherRef.current.publish({
       persist: () => submitTelemetry(tripId, pingData),
-      canBroadcast: () =>
-        !isTripEndedRef.current && channel && channelRef.current === channel && isConnectedRef.current,
-      broadcast: () => {
-        channel.send({
-          type: 'broadcast',
-          event: 'telemetry_ping',
-          payload: buildBroadcastTelemetryPayload(user, pingData),
-        });
-      },
+      canBroadcast: () => false,
+      broadcast: () => {},
       onPersistenceError: (err) => {
         const status = err?.response?.status;
         const detail = String(err?.response?.data?.detail || '').toLowerCase();
@@ -589,6 +576,8 @@ const ConvoyTracker = ({
   };
 
   // 6. Active Vehicles to display: keep real convoy members and simulated vehicles completely separated in state
+  const liveMemberCount = members.filter((member) => isMemberSharingLive(member, clock)).length;
+
   const displayedMembers = useMemo(() => {
     if (isSimulating) {
       const activeSession = sessionIdRef.current;
@@ -685,7 +674,7 @@ const ConvoyTracker = ({
       <div className="convoy-header">
         <div className="convoy-title-group">
           <h2>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent-text)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <polygon points="12 2 19 21 12 17 5 21 12 2" />
             </svg>
             Live Convoy Radar
@@ -698,10 +687,10 @@ const ConvoyTracker = ({
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <span className={`convoy-status-pill ${isConnected ? '' : 'offline'}`}>
             <span className={isConnected ? 'pulse-dot-green' : ''} />
-            {isConnected ? 'SUPABASE REALTIME ACTIVE' : 'CONNECTING REALTIME...'}
+            {isConnected ? 'Live updates on' : 'Connecting to live updates…'}
           </span>
-          <span style={{ fontSize: '0.82rem', color: '#94a3b8' }}>
-            {onlinePresences.size} in Convoy
+          <span style={{ fontSize: '0.82rem', color: 'var(--color-text-3)' }}>
+            {liveMemberCount} sharing live
           </span>
         </div>
       </div>
@@ -709,7 +698,7 @@ const ConvoyTracker = ({
       {/* Convoy Lag Alert Banner (Appears if someone falls > 2.0 km behind) */}
       {laggingMembers.length > 0 && (
         <div className="convoy-lag-alert-banner" data-testid="convoy-lag-alert-banner">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ef4444" strokeWidth="2.5">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--color-danger)" strokeWidth="2.5">
             <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
             <line x1="12" y1="9" x2="12" y2="13" />
             <line x1="12" y1="17" x2="12.01" y2="17" />
@@ -726,29 +715,6 @@ const ConvoyTracker = ({
         </div>
       )}
 
-      {/* Telemetry Status Legend (Sprint 2 - Issue #4) */}
-      <div className="convoy-status-legend" role="region" aria-label="Convoy Telemetry Status Legend">
-        <div className="status-legend-title">Location Status Legend:</div>
-        <div className="status-legend-items">
-          <div className="status-legend-badge badge-fresh" title="Ping recorded within the last 60 seconds">
-            <span className="dot dot-fresh" aria-hidden="true" />
-            <span>Fresh (≤ 60s)</span>
-          </div>
-          <div className="status-legend-badge badge-stale" title="Ping recorded between 1 and 5 minutes ago">
-            <span className="dot dot-stale" aria-hidden="true" />
-            <span>Stale (1–5m)</span>
-          </div>
-          <div className="status-legend-badge badge-unavailable" title="No ping received in over 5 minutes or offline">
-            <span className="dot dot-unavailable" aria-hidden="true" />
-            <span>Unavailable (&gt; 5m)</span>
-          </div>
-          <div className="status-legend-badge badge-ghost" title="Privacy mode: coordinates are masked to null">
-            <span className="dot dot-ghost" aria-hidden="true" />
-            <span>Ghost Mode (Hidden)</span>
-          </div>
-        </div>
-      </div>
-
       {/* Informative Ended Trip Banner */}
       {isTripEnded && (
         <div
@@ -763,27 +729,110 @@ const ConvoyTracker = ({
             display: 'flex',
             alignItems: 'center',
             gap: '12px',
-            color: '#f87171',
+            color: 'var(--color-danger)',
           }}
         >
           <span style={{ fontSize: '1.25rem' }}>🏁</span>
           <div>
             <strong style={{ display: 'block', fontSize: '0.95rem' }}>Trip Concluded</strong>
-            <span style={{ fontSize: '0.85rem', color: '#cbd5e1' }}>
+            <span style={{ fontSize: '0.85rem', color: 'var(--color-text-2)' }}>
               This trip has ended. Real-time GPS tracking, telemetry broadcasting, location polling, and convoy simulation are inactive.
             </span>
           </div>
         </div>
       )}
 
-      {/* Sprint 4 Emergency SOS Dispatch Panel */}
-      <SosSenderPanel
-        tripId={tripId}
-        tripTitle={tripTitle}
-        currentUser={user}
-        isHost={isHost}
-        realGpsLocation={realGpsLocation}
-      />
+      {/* Main Body: Live Map + Convoy Member Roster */}
+      <div className="convoy-body-grid">
+        {/* Leaflet uses the tracker clock to remove expired positions. */}
+        <div className="radar-display-panel convoy-map-panel">
+          <ConvoyMap
+            members={mapMembers}
+            leaderId={leader?.user_id}
+            destination={destination}
+            route={route}
+            simulateTimeout={simulateTimeout}
+            onToggleSimulateTimeout={onToggleSimulateTimeout}
+          />
+        </div>
+
+        {/* Convoy Roster & Metrics Feed */}
+        <div className="convoy-roster-panel">
+          <div className="convoy-roster-header">
+            <span>Enrolled Vehicles ({displayedMembers.length})</span>
+            <span style={{ fontSize: '0.8rem', color: 'var(--color-accent-text)' }}>
+              Lead Speed: {leader?.speed_kmh || 0} km/h
+            </span>
+          </div>
+
+          <div style={{ overflowY: 'auto', maxHeight: '310px' }}>
+            {displayedMembers.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '30px 10px', color: 'var(--color-text-3)', fontSize: '0.88rem' }}>
+                No active telemetry pings yet. Click <strong>"Simulate Drive"</strong> or <strong>"Share GPS"</strong> to start transmitting.
+              </div>
+            ) : (
+              displayedMembers.map((member) => {
+                const isLeader = leader && leader.user_id === member.user_id;
+                const isLagging = member.distance_to_leader_km > DEFAULT_CONVOY_LAG_THRESHOLD_KM;
+                const isOnline = isMemberSharingLive(member, clock);
+
+                return (
+                  <div
+                    key={member.user_id}
+                    className={`convoy-member-card ${isLeader ? 'is-leader' : ''} ${isLagging ? 'is-lagging' : ''}`}
+                  >
+                    <div className="member-top-row">
+                      <div className="member-name-tag">
+                        <span
+                          style={{
+                            width: '8px',
+                            height: '8px',
+                            borderRadius: '50%',
+                            background: isOnline || isSimulating ? 'var(--color-live)' : 'var(--color-text-3)',
+                            display: 'inline-block',
+                          }}
+                          title={isOnline ? 'Sharing location live' : 'Not sharing right now'}
+                        />
+                        {member.name}
+                        {isLeader && <span style={{ color: 'var(--color-accent-text)', fontSize: '0.75rem' }}>(Lead Vehicle)</span>}
+                        {renderMemberStatusPill(member, clock)}
+                      </div>
+                      <div className="member-speed-badge">
+                        {member.speed_kmh != null ? `${member.speed_kmh} km/h` : '0 km/h'}
+                      </div>
+                    </div>
+
+                    <div className="member-metrics-row">
+                      <div>
+                        GPS:{' '}
+                        <span className="metric-highlight">
+                          {member.latitude != null && member.longitude != null
+                            ? `${member.latitude.toFixed(4)}, ${member.longitude.toFixed(4)}`
+                            : 'Masked / Hidden'}
+                        </span>
+                      </div>
+                      <div>
+                        Lag:{' '}
+                        <span
+                          className="metric-highlight"
+                          style={{ color: isLagging ? 'var(--color-danger)' : 'var(--color-text)' }}
+                        >
+                          {isLeader ? 'Lead (0 km)' : `${member.distance_to_leader_km || 0} km`}
+                        </span>
+                      </div>
+                      {member.heading != null && (
+                        <div>
+                          Heading: <span className="metric-highlight">{member.heading}°</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* Control Actions Bar */}
       <div className="convoy-controls-grid">
@@ -791,7 +840,7 @@ const ConvoyTracker = ({
         <div className="convoy-control-card">
           <div>
             <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>Device GPS</div>
-            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Broadcast your real location</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-3)' }}>Broadcast your real location</div>
           </div>
           <button
             type="button"
@@ -809,7 +858,7 @@ const ConvoyTracker = ({
         <div className="convoy-control-card">
           <div>
             <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>Highway Simulation</div>
-            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-3)' }}>
               {isSimulating ? `Active (Step ${(simStep % 30) + 1}/30)` : '4-Vehicle NH66 Drive'}
             </div>
           </div>
@@ -829,7 +878,7 @@ const ConvoyTracker = ({
         <div className="convoy-control-card">
           <div>
             <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>Ghost Mode</div>
-            <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Hide exact coordinates</div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-3)' }}>Hide exact coordinates</div>
           </div>
           <label style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
             <input
@@ -901,97 +950,38 @@ const ConvoyTracker = ({
         </div>
       )}
 
-      {/* Main Body: Live Map + Convoy Member Roster */}
-      <div className="convoy-body-grid">
-        {/* Leaflet uses the tracker clock to remove expired positions. */}
-        <div className="radar-display-panel convoy-map-panel">
-          <ConvoyMap
-            members={mapMembers}
-            leaderId={leader?.user_id}
-            destination={destination}
-            route={route}
-            simulateTimeout={simulateTimeout}
-            onToggleSimulateTimeout={onToggleSimulateTimeout}
-          />
-        </div>
+      {/* Sprint 4 Emergency SOS Dispatch Panel */}
+      <SosSenderPanel
+        tripId={tripId}
+        tripTitle={tripTitle}
+        currentUser={user}
+        isHost={isHost}
+        realGpsLocation={realGpsLocation}
+      />
 
-        {/* Convoy Roster & Metrics Feed */}
-        <div className="convoy-roster-panel">
-          <div className="convoy-roster-header">
-            <span>Enrolled Vehicles ({displayedMembers.length})</span>
-            <span style={{ fontSize: '0.8rem', color: '#38bdf8' }}>
-              Lead Speed: {leader?.speed_kmh || 0} km/h
-            </span>
+      {/* Telemetry Status Legend (Sprint 2 - Issue #4) */}
+      <div className="convoy-status-legend" role="region" aria-label="Convoy Telemetry Status Legend">
+        <div className="status-legend-title">Location Status Legend:</div>
+        <div className="status-legend-items">
+          <div className="status-legend-badge badge-fresh" title="Ping recorded within the last 60 seconds">
+            <span className="dot dot-fresh" aria-hidden="true" />
+            <span>Fresh (≤ 60s)</span>
           </div>
-
-          <div style={{ overflowY: 'auto', maxHeight: '310px' }}>
-            {displayedMembers.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '30px 10px', color: '#94a3b8', fontSize: '0.88rem' }}>
-                No active telemetry pings yet. Click <strong>"Simulate Drive"</strong> or <strong>"Share GPS"</strong> to start transmitting.
-              </div>
-            ) : (
-              displayedMembers.map((member) => {
-                const isLeader = leader && leader.user_id === member.user_id;
-                const isLagging = member.distance_to_leader_km > DEFAULT_CONVOY_LAG_THRESHOLD_KM;
-                const isOnline = onlinePresences.has(member.user_id);
-
-                return (
-                  <div
-                    key={member.user_id}
-                    className={`convoy-member-card ${isLeader ? 'is-leader' : ''} ${isLagging ? 'is-lagging' : ''}`}
-                  >
-                    <div className="member-top-row">
-                      <div className="member-name-tag">
-                        <span
-                          style={{
-                            width: '8px',
-                            height: '8px',
-                            borderRadius: '50%',
-                            background: isOnline || isSimulating ? '#10b981' : '#64748b',
-                            display: 'inline-block',
-                          }}
-                          title={isOnline ? 'Online in Realtime Channel' : 'Offline'}
-                        />
-                        {member.name}
-                        {isLeader && <span style={{ color: '#38bdf8', fontSize: '0.75rem' }}>(Lead Vehicle)</span>}
-                        {renderMemberStatusPill(member, clock)}
-                      </div>
-                      <div className="member-speed-badge">
-                        {member.speed_kmh != null ? `${member.speed_kmh} km/h` : '0 km/h'}
-                      </div>
-                    </div>
-
-                    <div className="member-metrics-row">
-                      <div>
-                        GPS:{' '}
-                        <span className="metric-highlight">
-                          {member.latitude != null && member.longitude != null
-                            ? `${member.latitude.toFixed(4)}, ${member.longitude.toFixed(4)}`
-                            : 'Masked / Hidden'}
-                        </span>
-                      </div>
-                      <div>
-                        Lag:{' '}
-                        <span
-                          className="metric-highlight"
-                          style={{ color: isLagging ? '#ef4444' : '#f1f5f9' }}
-                        >
-                          {isLeader ? 'Lead (0 km)' : `${member.distance_to_leader_km || 0} km`}
-                        </span>
-                      </div>
-                      {member.heading != null && (
-                        <div>
-                          Heading: <span className="metric-highlight">{member.heading}°</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
+          <div className="status-legend-badge badge-stale" title="Ping recorded between 1 and 5 minutes ago">
+            <span className="dot dot-stale" aria-hidden="true" />
+            <span>Stale (1–5m)</span>
+          </div>
+          <div className="status-legend-badge badge-unavailable" title="No ping received in over 5 minutes or offline">
+            <span className="dot dot-unavailable" aria-hidden="true" />
+            <span>Unavailable (&gt; 5m)</span>
+          </div>
+          <div className="status-legend-badge badge-ghost" title="Privacy mode: coordinates are masked to null">
+            <span className="dot dot-ghost" aria-hidden="true" />
+            <span>Ghost Mode (Hidden)</span>
           </div>
         </div>
       </div>
+
     </div>
   );
 };
