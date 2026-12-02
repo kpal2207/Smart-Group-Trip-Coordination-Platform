@@ -10,10 +10,16 @@ export default function ThemeToggle({ className = 'btn btn-secondary btn-sm', sh
   const action = `Switch to ${label.toLowerCase()} mode`;
 
   return (
-    <button type="button" className={`appearance-toggle ${className}`} onClick={toggleTheme}
-      aria-label={action} aria-pressed={isDark} title={action}>
+    <button
+      type="button"
+      className={`appearance-toggle ${className}`}
+      onClick={toggleTheme}
+      aria-label={action}
+      aria-pressed={isDark}
+      title={action}
+    >
       <Icon size={18} aria-hidden="true" />
-      {showLabel && label}
+      {showLabel && <span>{label}</span>}
     </button>
   );
 }

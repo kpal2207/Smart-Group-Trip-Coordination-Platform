@@ -340,6 +340,35 @@
   color: var(--color-on-accent);
 }
 
+.trip-page-container .page-header {
+  align-items: flex-start;
+}
+
+.trip-page-container .page-header-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.trip-tabs-bar {
+  gap: 9px;
+  padding: 0 0 12px;
+  border-bottom: 0;
+}
+
+.trip-tab-btn {
+  min-height: 44px;
+  border-radius: 999px;
+  padding: 9px 15px;
+  background: var(--card-bg);
+  box-shadow: var(--shadow-xs);
+}
+
+.trip-tab-btn:focus-visible,
+.appearance-toggle:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--primary-color) 55%, transparent);
+  outline-offset: 2px;
+}
+
 .trip-tab-badge {
   background: var(--color-warning);
   color: var(--color-text);
@@ -1124,3 +1153,40 @@
 .join-card { max-width: 520px; }
 .join-confirm-card { display: flex; flex-direction: column; gap: var(--space-4); text-align: left; padding: 0; }
 .form-group input.join-code-input { font-family: var(--font-mono); font-size: 1.35rem; letter-spacing: 0.3em; text-align: center; text-transform: uppercase; }
+
+@media (max-width: 720px) {
+  .trip-page-container {
+    width: 100%;
+    min-width: 0;
+    padding: 20px 14px;
+  }
+
+  .trip-page-container .page-header {
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .trip-page-container .page-header-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .trip-tabs-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    margin: 0 -14px 18px;
+    padding: 0 14px 10px;
+  }
+
+  .trip-tabs-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .trip-tab-btn {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+  }
+}

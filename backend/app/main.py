@@ -9,9 +9,12 @@ from fastapi.staticfiles import StaticFiles
 
 import app.models  # Register all SQLAlchemy models.
 from app.config import settings
-from app.routers import admin, auth, bookings, checklists, collaboration, costs, expense, itinerary, journal, sos, telemetry, transports, trip, trip_files
 from app.dependencies.realtime import install_change_announcements
 from app.http_hardening import install_http_hardening
+from app.routers import (
+    admin, auth, bookings, checklists, collaboration, costs, expense, itinerary,
+    journal, sos, telemetry, transports, trip, trip_files,
+)
 
 
 def configure_static_frontend(target_app: FastAPI, dist_path: Path) -> None:
@@ -77,9 +80,9 @@ app.include_router(transports.router)
 app.include_router(trip_files.router)
 app.include_router(checklists.router)
 app.include_router(collaboration.router)
-app.include_router(costs.router)
 app.include_router(journal.router)
 app.include_router(expense.router)
+app.include_router(costs.router)
 app.include_router(telemetry.router)
 app.include_router(sos.router)
 app.include_router(admin.router)

@@ -3,32 +3,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 from io import StringIO
 
-import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
-from app.database import get_db
-from app.dependencies.auth import get_current_user
 from app.models.costs import TripSpendingCap
 from app.models.expense import Expense, ExpenseStatus
 from app.models.trip import MemberRole, Trip, TripMember
 from app.models.user import User
-from app.routers.costs import router
-
-
-@pytest.fixture
-def costs_client(db, test_user):
-    app = FastAPI()
-    app.include_router(router)
-
-    def override_db():
-        yield db
-
-    app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[get_current_user] = lambda: test_user
-    with TestClient(app) as client:
-        yield client
-    app.dependency_overrides.clear()
 
 
 def _make_trip(db, host: User, *, ended: bool = False) -> Trip:
@@ -64,7 +42,7 @@ def _add_expense(db, trip: Trip, payer: User, title: str, amount: str, currency:
     return expense
 
 
-def test_spending_totals_group_by_currency_and_category(db, test_user, costs_client):
+def test_spending_totals_group_by_currency_and_category(db, test_user, client, auth_header):
     trip = _make_trip(db, test_user)
     _add_expense(db, trip, test_user, "Lunch", "800.00", "INR", "Food")
     _add_expense(db, trip, test_user, "Dinner", "450.50", "inr", "Food")
@@ -72,7 +50,7 @@ def test_spending_totals_group_by_currency_and_category(db, test_user, costs_cli
     db.add(TripSpendingCap(trip_id=trip.id, currency="EUR", amount=Decimal("500.00")))
     db.commit()
 
-    response = costs_client.get(f"/trips/{trip.id}/costs")
+    response = client.get(f"/trips/{trip.id}/costs", headers=auth_header)
 
     assert response.status_code == 200
     data = {item["currency"]: item for item in response.json()}
@@ -84,43 +62,38 @@ def test_spending_totals_group_by_currency_and_category(db, test_user, costs_cli
     assert data["EUR"]["spending_cap"] == "500.00"
 
 
-def test_host_can_set_and_remove_cap_but_non_host_cannot(db, test_user, second_user, costs_client):
+def test_host_can_set_and_remove_cap_but_non_host_cannot(db, test_user, second_user, client, auth_header, auth_header_second):
     trip = _make_trip(db, test_user)
     db.add(TripMember(trip_id=trip.id, user_id=second_user.id, role=MemberRole.member))
     db.commit()
 
-    saved = costs_client.put(f"/trips/{trip.id}/costs/caps/INR", json={"amount": "2500.00"})
+    saved = client.put(f"/trips/{trip.id}/costs/caps/INR", headers=auth_header, json={"amount": "2500.00"})
     assert saved.status_code == 204
     assert db.get(TripSpendingCap, (trip.id, "INR")).amount == Decimal("2500.00")
 
-    app = FastAPI()
-    app.include_router(router)
-    app.dependency_overrides[get_db] = lambda: db
-    app.dependency_overrides[get_current_user] = lambda: second_user
-    with TestClient(app) as member_client:
-        denied = member_client.put(f"/trips/{trip.id}/costs/caps/INR", json={"amount": "900.00"})
-        assert denied.status_code == 403
+    denied = client.put(f"/trips/{trip.id}/costs/caps/INR", headers=auth_header_second, json={"amount": "900.00"})
+    assert denied.status_code == 403
 
-    removed = costs_client.delete(f"/trips/{trip.id}/costs/caps/INR")
+    removed = client.delete(f"/trips/{trip.id}/costs/caps/INR", headers=auth_header)
     assert removed.status_code == 204
     assert db.get(TripSpendingCap, (trip.id, "INR")) is None
 
 
-def test_cap_validation_and_trip_lifecycle(db, test_user, costs_client):
+def test_cap_validation_and_trip_lifecycle(db, test_user, client, auth_header):
     trip = _make_trip(db, test_user)
-    assert costs_client.put(f"/trips/{trip.id}/costs/caps/INR", json={"amount": "0"}).status_code == 422
-    assert costs_client.put(f"/trips/{trip.id}/costs/caps/inr", json={"amount": "25"}).status_code == 422
+    assert client.put(f"/trips/{trip.id}/costs/caps/INR", headers=auth_header, json={"amount": "0"}).status_code == 422
+    assert client.put(f"/trips/{trip.id}/costs/caps/inr", headers=auth_header, json={"amount": "25"}).status_code == 422
 
     ended_trip = _make_trip(db, test_user, ended=True)
-    response = costs_client.put(f"/trips/{ended_trip.id}/costs/caps/INR", json={"amount": "25"})
+    response = client.put(f"/trips/{ended_trip.id}/costs/caps/INR", headers=auth_header, json={"amount": "25"})
     assert response.status_code == 409
 
 
-def test_csv_export_escapes_formula_like_text(db, test_user, costs_client):
+def test_csv_export_escapes_formula_like_text(db, test_user, client, auth_header):
     trip = _make_trip(db, test_user)
     _add_expense(db, trip, test_user, "=HYPERLINK(\"https://example.test\")", "25.00", "INR", "@Dinner")
 
-    response = costs_client.get(f"/trips/{trip.id}/costs/expenses.csv")
+    response = client.get(f"/trips/{trip.id}/costs/expenses.csv", headers=auth_header)
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")

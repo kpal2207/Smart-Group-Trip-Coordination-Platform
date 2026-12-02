@@ -431,7 +431,7 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .navbar-links { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
 .navbar-user { font-weight: 600; }
 
-.appearance-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.appearance-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 
 .avatar {
   display: inline-grid;

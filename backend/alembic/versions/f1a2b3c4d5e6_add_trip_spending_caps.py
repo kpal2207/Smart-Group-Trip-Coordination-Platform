@@ -19,6 +19,21 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["trip_id"], ["trips.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("trip_id", "currency"),
     )
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute("ALTER TABLE trip_spending_caps ENABLE ROW LEVEL SECURITY")
+        op.execute("REVOKE ALL PRIVILEGES ON TABLE trip_spending_caps FROM PUBLIC")
+        op.execute("""
+            DO $$
+            DECLARE api_role text;
+            BEGIN
+                FOR api_role IN
+                    SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ('anon', 'authenticated')
+                LOOP
+                    EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE trip_spending_caps FROM %I', api_role);
+                END LOOP;
+            END;
+            $$;
+        """)
 
 
 def downgrade() -> None:
