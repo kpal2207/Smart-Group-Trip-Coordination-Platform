@@ -1,21 +1,14 @@
 import React, { useContext, useState, useEffect } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
+import { ThemeContext } from '../context/ThemeContext';
+import ThemeToggle from '../components/ThemeToggle';
 import '../styles/landing.css';
 
 const Landing = () => {
   const { isAuthenticated, loading } = useContext(AuthContext);
 
-  // Theme state: dark / light mode (saved in localStorage)
-  const [theme, setTheme] = useState(() => {
-    return localStorage.getItem('convoy_theme') || 'dark';
-  });
-
-  const toggleTheme = () => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(nextTheme);
-    localStorage.setItem('convoy_theme', nextTheme);
-  };
+  const { theme } = useContext(ThemeContext);
 
   // Interactive Live Simulator State
   const [convoySpeed, setConvoySpeed] = useState(68);
@@ -100,14 +93,7 @@ const Landing = () => {
           </nav>
 
           <div className="landing-nav-actions">
-            <button
-              onClick={toggleTheme}
-              className="theme-toggle-btn"
-              title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
-              aria-label="Toggle theme"
-            >
-              {theme === 'dark' ? '☀️ Light' : '🌙 Dark'}
-            </button>
+            <ThemeToggle className="theme-toggle-btn" showLabel />
             <Link to="/login" className="btn btn-secondary btn-sm">Log In</Link>
             <Link to="/signup" className="btn btn-primary btn-sm">Get Started</Link>
           </div>

@@ -36,7 +36,7 @@ const Login = () => {
         <div className="auth-form-panel">
           <div className="auth-modern-card" style={{ textAlign: 'center', padding: '60px 40px' }}>
             <div className="live-pulse-dot" style={{ margin: '0 auto 16px auto', width: '12px', height: '12px' }} />
-            <p style={{ color: '#64748b', fontSize: '0.95rem' }}>Loading session...</p>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem' }}>Loading session...</p>
           </div>
         </div>
       </div>

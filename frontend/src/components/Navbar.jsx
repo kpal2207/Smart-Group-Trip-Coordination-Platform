@@ -4,6 +4,7 @@ import { LogOut } from 'lucide-react';
 import { AuthContext } from '../context/AuthContext';
 import { canViewAdminReports } from '../utils/adminAccess';
 import NotificationCenter from './NotificationCenter';
+import ThemeToggle from './ThemeToggle';
 
 const Navbar = () => {
   const { isAuthenticated, user, logout } = useContext(AuthContext);
@@ -25,6 +26,7 @@ const Navbar = () => {
             <>
               <Link to="/trips" className="btn btn-text">My Trips</Link>
               {canViewAdminReports(user) && <Link to="/admin" className="btn btn-text">Admin</Link>}
+              <ThemeToggle />
               <NotificationCenter />
               <span className="navbar-user">Hello, {user?.name || 'User'}</span>
               <button

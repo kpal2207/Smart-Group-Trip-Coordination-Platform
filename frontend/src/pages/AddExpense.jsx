@@ -382,7 +382,7 @@ const AddExpense = () => {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px', fontSize: '0.85rem' }}>
                 <span>Total Shares: {currentCustomTotal.toFixed(2)}</span>
-                <span style={{ color: Math.abs(currentCustomTotal - (parseFloat(amount) || 0)) < 0.05 ? '#34d399' : '#f87171' }}>
+                <span style={{ color: Math.abs(currentCustomTotal - (parseFloat(amount) || 0)) < 0.05 ? 'var(--success-color)' : 'var(--error-color)' }}>
                   Target: {(parseFloat(amount) || 0).toFixed(2)}
                 </span>
               </div>
@@ -425,7 +425,7 @@ const AddExpense = () => {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px', fontSize: '0.85rem' }}>
                 <span>Total: {currentPercentageTotal.toFixed(2)}%</span>
-                <span style={{ color: Math.abs(currentPercentageTotal - 100) < 0.01 ? '#34d399' : '#f87171' }}>
+                <span style={{ color: Math.abs(currentPercentageTotal - 100) < 0.01 ? 'var(--success-color)' : 'var(--error-color)' }}>
                   Target: 100.00%
                 </span>
               </div>

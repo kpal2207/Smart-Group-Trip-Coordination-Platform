@@ -41,7 +41,7 @@
 .settlement-banner-complete {
   background: rgba(16, 185, 129, 0.12);
   border: 1px solid #10b981;
-  color: #34d399;
+  color: var(--success-color);
   padding: 16px 20px;
   border-radius: 8px;
   margin-bottom: 24px;
@@ -53,7 +53,7 @@
 .settlement-banner-pending {
   background: rgba(245, 158, 11, 0.12);
   border: 1px solid #f59e0b;
-  color: #fbbf24;
+  color: var(--warning-color);
   padding: 14px 18px;
   border-radius: 8px;
   margin-bottom: 24px;
@@ -101,14 +101,14 @@
 }
 
 .owes-arrow {
-  color: #f87171;
+  color: var(--error-color);
   font-weight: bold;
 }
 
 .owes-amount {
   font-weight: 700;
   font-size: 1.1rem;
-  color: #f87171;
+  color: var(--error-color);
 }
 
 /* Member Balance Chips */
@@ -130,12 +130,12 @@
 }
 
 .balance-positive {
-  color: #34d399;
+  color: var(--success-color);
   font-weight: 600;
 }
 
 .balance-negative {
-  color: #f87171;
+  color: var(--error-color);
   font-weight: 600;
 }
 
@@ -237,7 +237,7 @@
 }
 
 .dispute-alert-box h4 {
-  color: #f87171;
+  color: var(--error-color);
   margin-bottom: 4px;
   font-size: 0.92rem;
 }

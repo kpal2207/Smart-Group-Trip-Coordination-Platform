@@ -153,8 +153,8 @@
 
 /* Trip Code & Share Section */
 .trip-share-box {
-  background-color: #f0f7ff;
-  border: 1px solid #cce5ff;
+  background-color: var(--info-bg);
+  border: 1px solid var(--info-border);
   border-radius: 8px;
   padding: 20px;
   margin: 25px 0;
@@ -179,8 +179,8 @@
   font-size: 1.6rem;
   font-weight: bold;
   letter-spacing: 2px;
-  background-color: #fff;
-  border: 1px solid #b8daff;
+  background-color: var(--card-bg);
+  border: 1px solid var(--info-border);
   padding: 6px 16px;
   border-radius: 6px;
   color: var(--primary-color);
@@ -200,7 +200,7 @@
   font-size: 0.95rem;
   border: 1px solid var(--border-color);
   border-radius: 4px;
-  background-color: #fff;
+  background-color: var(--card-bg);
 }
 
 .copy-feedback {
@@ -222,15 +222,15 @@
 }
 
 .badge-host {
-  background-color: #e3f2fd;
-  color: #0d47a1;
-  border: 1px solid #bbdefb;
+  background-color: var(--info-bg);
+  color: var(--primary-color);
+  border: 1px solid var(--info-border);
 }
 
 .badge-member {
-  background-color: #e8f5e9;
-  color: #1b5e20;
-  border: 1px solid #c8e6c9;
+  background-color: var(--success-bg);
+  color: var(--success-color);
+  border: 1px solid var(--success-border);
 }
 
 /* Empty State */
@@ -343,7 +343,7 @@
 }
 
 .trip-tab-btn.active {
-  background: var(--primary-color);
+  background: var(--primary-fill);
   border-color: var(--primary-color);
   color: #ffffff;
 }
@@ -639,7 +639,7 @@
   border-radius: 8px;
   background: rgba(239, 68, 68, 0.1);
   border: 1px solid rgba(239, 68, 68, 0.35);
-  color: #b91c1c;
+  color: var(--error-color);
   font-size: 0.88rem;
   margin-bottom: 16px;
 }
@@ -649,7 +649,7 @@
   border-radius: 8px;
   background: rgba(16, 185, 129, 0.12);
   border: 1px solid rgba(16, 185, 129, 0.35);
-  color: #047857;
+  color: var(--success-color);
   font-size: 0.88rem;
   font-weight: 600;
 }
@@ -743,10 +743,10 @@
   font-weight: 600;
 }
 
-.rsvp-summary-stat.stat-going .stat-num { color: #10b981; }
-.rsvp-summary-stat.stat-maybe .stat-num { color: #f59e0b; }
-.rsvp-summary-stat.stat-declined .stat-num { color: #ef4444; }
-.rsvp-summary-stat.stat-pending .stat-num { color: #64748b; }
+.rsvp-summary-stat.stat-going .stat-num { color: var(--success-color); }
+.rsvp-summary-stat.stat-maybe .stat-num { color: var(--warning-color); }
+.rsvp-summary-stat.stat-declined .stat-num { color: var(--error-color); }
+.rsvp-summary-stat.stat-pending .stat-num { color: var(--text-muted); }
 
 .rsvp-deadline-form {
   padding: 14px;
@@ -834,10 +834,10 @@
   align-items: center;
   gap: 8px;
   padding: 12px;
-  border: 1px solid #cce5ff;
+  border: 1px solid var(--info-border);
   border-radius: 8px;
-  background: #fff;
-  color: #334155;
+  background: var(--card-bg);
+  color: var(--text-color);
   font-size: 0.78rem;
   text-align: center;
 }
@@ -963,22 +963,22 @@
 }
 
 .trip-role-pill.host {
-  border-color: #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
+  border-color: var(--info-border);
+  background: var(--info-bg);
+  color: var(--primary-color);
 }
 
 .btn-remove-member {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: 1px solid #fecaca;
-  background: #fff;
-  color: #b91c1c;
+  border: 1px solid var(--danger-border);
+  background: var(--card-bg);
+  color: var(--error-color);
 }
 
 .btn-remove-member:hover:not(:disabled) {
-  background: #fef2f2;
+  background: var(--danger-bg);
 }
 
 .trip-transfer-form {
@@ -1022,15 +1022,15 @@
 }
 
 .trip-management-message.error {
-  border: 1px solid #fecaca;
-  background: #fef2f2;
-  color: #991b1b;
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  color: var(--error-color);
 }
 
 .trip-management-message.success {
-  border: 1px solid #bbf7d0;
-  background: #f0fdf4;
-  color: #166534;
+  border: 1px solid var(--success-border);
+  background: var(--success-bg);
+  color: var(--success-color);
 }
 
 .trip-members-empty {

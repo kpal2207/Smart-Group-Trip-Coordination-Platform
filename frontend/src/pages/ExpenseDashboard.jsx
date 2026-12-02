@@ -134,7 +134,7 @@ const ExpenseDashboard = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <h1>{dashboard.trip_title} — Expenses</h1>
-            <span className={`badge ${dashboard.trip_status === 'settled' ? 'badge-member' : 'badge-host'}`} style={{ backgroundColor: dashboard.trip_status === 'settled' ? '#10b981' : '#6366f1' }}>
+            <span className={`badge ${dashboard.trip_status === 'settled' ? 'badge-member' : 'badge-host'}`}>
               {dashboard.trip_status === 'settled' ? '✓ Finished & Settled' : '● Active Trip'}
             </span>
           </div>
@@ -239,7 +239,7 @@ const ExpenseDashboard = () => {
           <div className="stat-card-title">Your Net Balance</div>
           <div
             className="stat-card-value"
-            style={{ color: myNet > 0.01 ? '#34d399' : myNet < -0.01 ? '#f87171' : 'var(--text-muted)' }}
+            style={{ color: myNet > 0.01 ? 'var(--success-color)' : myNet < -0.01 ? 'var(--error-color)' : 'var(--text-muted)' }}
           >
             {myNet > 0.01
               ? `+$${myNet.toFixed(2)}`
@@ -319,7 +319,7 @@ const ExpenseDashboard = () => {
                               : isDisputed
                               ? 'rgba(239, 68, 68, 0.2)'
                               : 'rgba(245, 158, 11, 0.2)',
-                            color: isAccepted ? '#34d399' : isDisputed ? '#f87171' : '#fbbf24',
+                            color: isAccepted ? 'var(--success-color)' : isDisputed ? 'var(--error-color)' : 'var(--warning-color)',
                             border: 'none',
                           }}
                         >
@@ -343,7 +343,7 @@ const ExpenseDashboard = () => {
                         >
                           <span>{s.user_name}:</span>
                           <strong>{exp.currency} {parseFloat(s.share_amount).toFixed(2)}</strong>
-                          {s.is_accepted && <span style={{ color: '#34d399' }}>✓</span>}
+                          {s.is_accepted && <span style={{ color: 'var(--success-color)' }}>✓</span>}
                         </div>
                       ))}
                     </div>
@@ -379,7 +379,7 @@ const ExpenseDashboard = () => {
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
-                            style={{ color: '#f87171' }}
+                            style={{ color: 'var(--error-color)' }}
                             onClick={() => handleOpenDispute(exp)}
                           >
                             Dispute Split
@@ -411,7 +411,7 @@ const ExpenseDashboard = () => {
             </p>
 
             {dashboard.who_owes_whom.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '16px 0', color: '#34d399', fontSize: '0.9rem' }}>
+              <div style={{ textAlign: 'center', padding: '16px 0', color: 'var(--success-color)', fontSize: '0.9rem' }}>
                 ✓ All debts are settled!
               </div>
             ) : (
