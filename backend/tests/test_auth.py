@@ -236,6 +236,18 @@ def test_token_missing_email_rejected(client):
     assert response.status_code == 401
 
 
+def test_profile_metadata_does_not_supply_account_identity(client, monkeypatch):
+    monkeypatch.setattr(
+        auth_dependency,
+        "decode_access_token",
+        lambda _: {"sub": "external-user-id", "user_metadata": {"email": "profile@example.com"}},
+    )
+
+    response = client.get("/auth/me", headers={"Authorization": "Bearer mocked-session"})
+
+    assert response.status_code == 401
+
+
 def test_supabase_provisioning_recovers_after_concurrent_insert(db, test_user, monkeypatch):
     email = test_user.email
     existing_user_id = test_user.id

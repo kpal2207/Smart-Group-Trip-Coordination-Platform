@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './context/AuthContext';
@@ -12,11 +12,20 @@ import ProtectedRoute from './components/ProtectedRoute';
 import MyTrips from './pages/MyTrips';
 import CreateTrip from './pages/CreateTrip';
 import JoinTrip from './pages/JoinTrip';
-import TripDetails from './pages/TripDetails';
-import ExpenseDashboard from './pages/ExpenseDashboard';
-import AddExpense from './pages/AddExpense';
 import './styles/trip.css';
 import './styles/expense.css';
+
+const TripDetails = lazy(() => import('./pages/TripDetails'));
+const ExpenseDashboard = lazy(() => import('./pages/ExpenseDashboard'));
+const AddExpense = lazy(() => import('./pages/AddExpense'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+
+const pageLoading = (
+  <div className="loading-container" role="status">
+    <div className="spinner" />
+    <p>Loading page…</p>
+  </div>
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -41,6 +50,9 @@ const App = () => {
             <Route path="/reset-password" element={<ResetPassword />} />
 
             {/* Protected Routes (include Navbar here or via a layout component) */}
+            <Route element={<ProtectedRoute adminOnly />}>
+              <Route path="/admin" element={<><Navbar /><Suspense fallback={pageLoading}><AdminDashboard /></Suspense></>} />
+            </Route>
             <Route element={<ProtectedRoute />}>
               <Route path="/home" element={
                 <>
@@ -75,19 +87,19 @@ const App = () => {
               <Route path="/trips/:tripId" element={
                 <>
                   <Navbar />
-                  <TripDetails />
+                  <Suspense fallback={pageLoading}><TripDetails /></Suspense>
                 </>
               } />
               <Route path="/trips/:tripId/expenses" element={
                 <>
                   <Navbar />
-                  <ExpenseDashboard />
+                  <Suspense fallback={pageLoading}><ExpenseDashboard /></Suspense>
                 </>
               } />
               <Route path="/trips/:tripId/expenses/add" element={
                 <>
                   <Navbar />
-                  <AddExpense />
+                  <Suspense fallback={pageLoading}><AddExpense /></Suspense>
                 </>
               } />
             </Route>

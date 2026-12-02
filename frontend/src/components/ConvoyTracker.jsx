@@ -23,6 +23,7 @@ import {
 } from '../utils/convoySimulator';
 import { createGpsSubmissionThrottle, createGpsTelemetryPublisher } from '../utils/gpsTelemetry';
 import ConvoyMap from './ConvoyMap';
+import SosSenderPanel from './SosSenderPanel';
 import '../styles/convoy.css';
 
 // Helper to render accessible status pill for convoy member cards
@@ -43,6 +44,7 @@ const renderMemberStatusPill = (member, clock) => {
 const ConvoyTracker = ({
   tripId,
   tripTitle,
+  isHost = false,
   onTelemetryUpdate,
   onSeparationAlert,
   onTripEnded,
@@ -71,6 +73,7 @@ const ConvoyTracker = ({
   const [ghostMode, setGhostMode] = useState(false);
   const [simPhase, setSimPhase] = useState('auto'); // 'auto' | 'safe' | 'warning' | 'regroup'
   const [simStep, setSimStep] = useState(0);
+  const [realGpsLocation, setRealGpsLocation] = useState(null);
   // Live clock: re-evaluates ping aging every 5s without requiring page reload
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
@@ -132,6 +135,7 @@ const ConvoyTracker = ({
     }
     hasRealGpsFixRef.current = false;
     realGpsLocationRef.current = null;
+    setRealGpsLocation(null);
   };
 
   // Clean up all timers, tracking, and Realtime channels when trip ends or unmounts
@@ -396,6 +400,7 @@ const ConvoyTracker = ({
           };
           hasRealGpsFixRef.current = true;
           realGpsLocationRef.current = pingData;
+          setRealGpsLocation({ ...pingData, recordedAt: pos.timestamp });
           setMyLocation(pingData);
           if (gpsThrottleRef.current.shouldSubmit(speedKmh)) emitTelemetryPing(pingData);
         },
@@ -770,6 +775,15 @@ const ConvoyTracker = ({
           </div>
         </div>
       )}
+
+      {/* Sprint 4 Emergency SOS Dispatch Panel */}
+      <SosSenderPanel
+        tripId={tripId}
+        tripTitle={tripTitle}
+        currentUser={user}
+        isHost={isHost}
+        realGpsLocation={realGpsLocation}
+      />
 
       {/* Control Actions Bar */}
       <div className="convoy-controls-grid">

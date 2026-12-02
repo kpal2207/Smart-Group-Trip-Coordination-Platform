@@ -21,7 +21,7 @@ from app.models.expense import Notification
 from app.schemas.expense import (
     ExpenseCreate, ExpenseResponse, DisputeCreate, DisputeResponse,
     DisputeReview, SettlementCreate, SettlementResponse,
-    TripMemberItem, TripLedgerDashboard, NotificationResponse, StatusResponse,
+    TripLedgerDashboard, NotificationResponse, StatusResponse,
     NudgeResponse
 )
 from app.services import expense as expense_service
@@ -44,19 +44,6 @@ def get_trip_expense_dashboard(
     expenses, 'Who Owes Whom' breakdown, member balances, settlements, and completion state.
     """
     return expense_service.get_trip_ledger_dashboard(db, trip_id, current_user)
-
-
-@router.get("/trips/{trip_id}/members", response_model=list[TripMemberItem])
-def get_trip_members(
-    trip_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Return enrolled members of the trip for member selection in expense splitting.
-    """
-    expense_service.get_trip_and_verify_membership(db, trip_id, current_user)
-    return expense_service.get_trip_members_list(db, trip_id)
 
 
 # ---------------------------------------------------------------------------

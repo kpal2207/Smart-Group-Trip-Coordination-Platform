@@ -31,6 +31,7 @@ class UserResponse(BaseModel):
     id: int
     name: str
     email: str
+    is_admin: bool = False
     
     # Allows reading data directly from SQLAlchemy models
     model_config = ConfigDict(from_attributes=True)

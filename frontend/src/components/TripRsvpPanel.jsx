@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, HelpCircle, XCircle, Lock, Clock, Users } from 'lucide-react';
 import { submitTripRsvp, updateTripRsvpDeadline } from '../api/trip';
 import { formatRsvpDeadline } from '../utils/tripOverview';
+import { runTripRsvpWrite, OFFLINE_RSVP_READ_ONLY_MESSAGE } from '../utils/tripRsvpWriteGuard';
 
 const toLocalDatetimeInput = (isoString) => {
   if (!isoString) return '';
@@ -18,7 +19,7 @@ const STATUS_BADGE = {
   pending: { label: 'Pending', className: 'rsvp-pending' },
 };
 
-const TripRsvpPanel = ({ tripId, isHost, rsvpSummary, isLoading, onRsvpUpdated }) => {
+const TripRsvpPanel = ({ tripId, isHost, rsvpSummary, isLoading, isOfflineReadOnly = false, onRsvpUpdated }) => {
   const [submittingStatus, setSubmittingStatus] = useState(null);
   const [deadlineInput, setDeadlineInput] = useState('');
   const [savingDeadline, setSavingDeadline] = useState(false);
@@ -34,11 +35,11 @@ const TripRsvpPanel = ({ tripId, isHost, rsvpSummary, isLoading, onRsvpUpdated }
     setFeedback(null);
     setSubmittingStatus(nextStatus);
     try {
-      await submitTripRsvp(tripId, nextStatus);
+      await runTripRsvpWrite({ isReadOnly: isOfflineReadOnly, action: () => submitTripRsvp(tripId, nextStatus) });
       setFeedback(`Your RSVP has been updated to "${nextStatus.toUpperCase()}".`);
       if (onRsvpUpdated) await onRsvpUpdated();
     } catch (err) {
-      const detail = err.response?.data?.detail || 'Could not update RSVP.';
+      const detail = err.response?.data?.detail || err.message || 'Could not update RSVP.';
       setErrorMsg(detail);
     } finally {
       setSubmittingStatus(null);
@@ -52,11 +53,11 @@ const TripRsvpPanel = ({ tripId, isHost, rsvpSummary, isLoading, onRsvpUpdated }
     setSavingDeadline(true);
     try {
       const isoDeadline = deadlineInput ? new Date(deadlineInput).toISOString() : null;
-      await updateTripRsvpDeadline(tripId, isoDeadline);
+      await runTripRsvpWrite({ isReadOnly: isOfflineReadOnly, action: () => updateTripRsvpDeadline(tripId, isoDeadline) });
       setFeedback(isoDeadline ? 'RSVP deadline updated.' : 'RSVP deadline cleared.');
       if (onRsvpUpdated) await onRsvpUpdated();
     } catch (err) {
-      setErrorMsg(err.response?.data?.detail || 'Failed to update RSVP deadline.');
+      setErrorMsg(err.response?.data?.detail || err.message || 'Failed to update RSVP deadline.');
     } finally {
       setSavingDeadline(false);
     }
@@ -67,12 +68,12 @@ const TripRsvpPanel = ({ tripId, isHost, rsvpSummary, isLoading, onRsvpUpdated }
     setFeedback(null);
     setSavingDeadline(true);
     try {
-      await updateTripRsvpDeadline(tripId, null);
+      await runTripRsvpWrite({ isReadOnly: isOfflineReadOnly, action: () => updateTripRsvpDeadline(tripId, null) });
       setDeadlineInput('');
       setFeedback('RSVP deadline cleared.');
       if (onRsvpUpdated) await onRsvpUpdated();
     } catch (err) {
-      setErrorMsg(err.response?.data?.detail || 'Failed to clear RSVP deadline.');
+      setErrorMsg(err.response?.data?.detail || err.message || 'Failed to clear RSVP deadline.');
     } finally {
       setSavingDeadline(false);
     }
@@ -129,13 +130,19 @@ const TripRsvpPanel = ({ tripId, isHost, rsvpSummary, isLoading, onRsvpUpdated }
         </div>
       )}
 
+      {isOfflineReadOnly && (
+        <div className="alert alert-info" role="status">
+          {OFFLINE_RSVP_READ_ONLY_MESSAGE}
+        </div>
+      )}
+
       {/* Member RSVP Action Buttons */}
       <div className="rsvp-action-box">
         <span className="rsvp-action-label">Your Response:</span>
         <div className="rsvp-buttons-row">
           <button
             type="button"
-            disabled={isLocked || submittingStatus !== null}
+            disabled={isOfflineReadOnly || isLocked || submittingStatus !== null}
             onClick={() => handleRsvp('going')}
             className={`rsvp-choice-btn ${myStatus === 'going' ? 'active-going' : ''}`}
           >
@@ -144,7 +151,7 @@ const TripRsvpPanel = ({ tripId, isHost, rsvpSummary, isLoading, onRsvpUpdated }
           </button>
           <button
             type="button"
-            disabled={isLocked || submittingStatus !== null}
+            disabled={isOfflineReadOnly || isLocked || submittingStatus !== null}
             onClick={() => handleRsvp('maybe')}
             className={`rsvp-choice-btn ${myStatus === 'maybe' ? 'active-maybe' : ''}`}
           >
@@ -153,7 +160,7 @@ const TripRsvpPanel = ({ tripId, isHost, rsvpSummary, isLoading, onRsvpUpdated }
           </button>
           <button
             type="button"
-            disabled={isLocked || submittingStatus !== null}
+            disabled={isOfflineReadOnly || isLocked || submittingStatus !== null}
             onClick={() => handleRsvp('declined')}
             className={`rsvp-choice-btn ${myStatus === 'declined' ? 'active-declined' : ''}`}
           >
@@ -199,8 +206,9 @@ const TripRsvpPanel = ({ tripId, isHost, rsvpSummary, isLoading, onRsvpUpdated }
               type="datetime-local"
               value={deadlineInput}
               onChange={(e) => setDeadlineInput(e.target.value)}
+              disabled={isOfflineReadOnly}
             />
-            <button type="submit" className="btn btn-primary btn-sm" disabled={savingDeadline}>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={isOfflineReadOnly || savingDeadline}>
               {savingDeadline ? 'Saving...' : 'Save Deadline'}
             </button>
             {rsvpSummary?.rsvp_deadline && (
@@ -208,7 +216,7 @@ const TripRsvpPanel = ({ tripId, isHost, rsvpSummary, isLoading, onRsvpUpdated }
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={handleClearDeadline}
-                disabled={savingDeadline}
+                disabled={isOfflineReadOnly || savingDeadline}
               >
                 Clear
               </button>

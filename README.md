@@ -86,19 +86,63 @@ A collaborative trip management platform built for university group projects. Cr
 
 - Docker and Docker Compose
 
-### Start the Full Application
+### Start the Full Application (Development)
 
 ```bash
 # Copy Docker environment settings (first time)
-cp .env.docker.example .env
-# Generate a value with openssl rand -hex 32 and set SECRET_KEY in .env.
+cp .env.docker.example .env.docker
+# Generate a value with openssl rand -hex 32 and set SECRET_KEY in .env.docker.
 
 docker compose up -d
 ```
 
-Compose starts PostgreSQL, the FastAPI backend, and the Vite frontend. The backend and frontend source directories are mounted for development hot reload.
+Compose starts the FastAPI backend and the Vite frontend using `.env.docker`. The backend and frontend source directories are mounted for development hot reload.
 
-Open the frontend at http://localhost:5173, the API at http://localhost:8000, or API docs at http://localhost:8000/docs. PostgreSQL is available on localhost port 5433 by default; change `DATABASE_PUBLISHED_PORT` in `.env` if needed.
+Open the frontend at http://localhost:5173, the API at http://localhost:8000, or API docs at http://localhost:8000/docs.
+
+### Staging & Production Configurations
+
+- **Staging** (`docker-compose.staging.yml`, `.env.staging`):
+  Runs Uvicorn without `--reload` (`ENVIRONMENT=staging`) and serves the built frontend via `vite preview`.
+  ```bash
+  cp .env.staging.example .env.staging
+  # Set SECRET_KEY and staging database/Supabase credentials in .env.staging
+  docker compose -f docker-compose.staging.yml up -d --build
+  ```
+
+- **Production** (`docker-compose.prod.yml`, `backend/Dockerfile.prod`, `.env.production`):
+  Builds the Vite frontend bundle and serves it as static assets directly from FastAPI/Uvicorn (`ENVIRONMENT=production`, `SERVE_STATIC_FRONTEND=true`, `--workers 2`, no `--reload`).
+  ```bash
+  cp .env.production.example .env.production
+  # Set SECRET_KEY and production database/Supabase credentials in .env.production
+  docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build
+  ```
+  Health check endpoint: `GET /health` (returns `{"status": "ok", "environment": "..."}`).
+
+### Backup & Restore Verification
+
+Automate PostgreSQL backup (`pg_dump`) and restore verification (`pg_restore`) using a consistent source snapshot (`pg_export_snapshot()` + `pg_dump --snapshot`) and a **separate disposable** PostgreSQL restore target (never modifying or overwriting the source database):
+
+Requirements: Docker Engine/Desktop with Docker Compose V2.17 or newer (`up --wait` support), Python with `backend/requirements.txt` installed, and PostgreSQL 17 `pg_dump`/`pg_restore` client tools on `PATH`. The source, disposable target, and both client tools must use PostgreSQL 17; the verifier checks these major versions before restoring. The disposable target is the plain `postgres:17` image; no local Supabase stack is needed.
+
+From the repository root in PowerShell:
+
+```powershell
+if (-not (Test-Path backend\.env.backup-restore)) {
+    Copy-Item backend\.env.backup-restore.example backend\.env.backup-restore
+}
+# Keep the target values at 127.0.0.1:5433, user/password postgres,
+# admin database postgres; these select only the disposable local container.
+docker compose version
+docker version --format '{{.Server.Version}}'
+python backend\scripts\run_backup_restore_docker.py --trip-id 1
+```
+
+The runner reads source settings from `backend/.env` (or `DATABASE_*` environment variables) and the separate disposable-target settings from `backend/.env.backup-restore`. It starts the Compose project `tripmanager-backup-restore`, binds PostgreSQL only to `127.0.0.1:5433`, waits for the database health check, runs the verifier, then removes the disposable database, container, and volume on success or failure. It refuses to reuse or remove existing Docker resources for that project. The target config must retain the local connection values shown above; the verifier independently refuses to restore into the source database.
+
+**Supabase scope:** No Supabase roles, schemas, functions, or compatibility stubs are created on the target. For a vanilla target, the restore TOC excludes the Supabase-managed `auth` and `realtime` schemas and their entries; the `supabase_realtime` publication entries; the `public.sos_alerts` row-security marker and only its `sos_alerts_members_select` policy (the policy depends on Supabase's `auth.jwt()` and `authenticated` role); and, only when unavailable on the target, the `supabase_vault` extension plus its dedicated `vault` schema entries. Owner and privilege restoration is disabled with `--no-owner` and `--no-privileges`. Other application-schema restore errors are not filtered and fail because `pg_restore --exit-on-error` remains enabled. The excluded policy and Supabase-managed objects are **not** functionally verified.
+
+The verifier confirms a successful application-schema/data restore, matching counts for `users`, `trips`, `trip_members`, `sos_alerts`, `expenses`, `expense_splits`, and `settlements`, and a selected trip's ID, code, title, and related member/SOS/expense counts against the same read-only `REPEATABLE READ` source snapshot used by `pg_dump --snapshot`. This is an application-data restore check, **not** a full Supabase disaster-recovery test.
 
 ### Common Docker Commands
 
@@ -174,6 +218,17 @@ All **46 tests** across 3 modules should pass:
 | `GET` | `/notifications` | Yes | Get all notifications for the current user |
 | `POST` | `/notifications/{notification_id}/read` | Yes | Mark a single notification as read |
 | `POST` | `/notifications/read-all` | Yes | Mark all notifications as read |
+
+### Admin Reporting (`/admin/reports`, requires `is_admin=true`)
+
+| Method | URL | Auth | Description |
+|--------|-----|------|-------------|
+| `GET` | `/admin/reports/overview` | Admin | Aggregate overview (trips, group sizes, SOS counts, expense volume) |
+| `GET` | `/admin/reports/active-trips` | Admin | Active trip counts and summaries (no member coordinates) |
+| `GET` | `/admin/reports/group-sizes` | Admin | Group size stats (avg/min/max) and per-trip member counts |
+| `GET` | `/admin/reports/sos` | Admin | Aggregate SOS counts by status (no coordinates) |
+| `GET` | `/admin/reports/expenses` | Admin | Aggregate expense volume by currency, status, and trip |
+| `GET` | `/admin/reports/trips` | Admin | Per-trip aggregate metrics (`?status=active\|ended`) |
 
 Full interactive API documentation available at http://localhost:8000/docs when the backend is running.
 

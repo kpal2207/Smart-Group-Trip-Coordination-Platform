@@ -6,6 +6,8 @@ code produced on creation can be shared as a link or entered manually; both
 flows resolve to the same join endpoint.
 """
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -21,7 +23,8 @@ from app.dependencies.trip_access import (
 from app.models.expense import Notification
 from app.models.trip import MemberRole, Trip, TripMember
 from app.models.user import User
-from app.schemas.routing import RouteRequest, RouteResponse
+from app.schemas.routing import RoutePoint, RouteRequest, RouteResponse
+from app.schemas.smart_stops import SmartStopsResponse
 from app.schemas.trip import (
 
     HostTransferRequest,
@@ -38,6 +41,7 @@ from app.schemas.trip import (
     TripRSVPSummaryResponse,
 )
 from app.services.routing import get_driving_route
+from app.services.smart_stops import find_smart_stops
 from app.services.trip import (
     create_trip,
     get_trip_rsvp_summary,
@@ -45,6 +49,7 @@ from app.services.trip import (
     submit_rsvp,
     update_rsvp_deadline,
 )
+from app.trip_lifecycle import trip_end_reason
 
 router = APIRouter(prefix="/trips", tags=["Trips"])
 
@@ -164,6 +169,12 @@ async def get_trip_route(payload: RouteRequest) -> RouteResponse:
     return await get_driving_route(payload)
 
 
+@router.post("/{trip_id}/smart-stops", response_model=SmartStopsResponse, dependencies=[Depends(get_trip)])
+async def get_trip_smart_stops(origin: RoutePoint) -> SmartStopsResponse:
+    """Find nearby stops for an authenticated trip member."""
+    return await find_smart_stops(origin)
+
+
 # ---------------------------------------------------------------------------
 # PATCH /trips/{trip_id}/meeting-point — host-only meeting point update
 # ---------------------------------------------------------------------------
@@ -176,8 +187,10 @@ def update_meeting_point(
     current_user: User = Depends(get_current_user),
 ):
     """Update the meeting point and notify every other trip member."""
-    trip = require_trip(db, trip_id)
+    trip = require_trip(db, trip_id, for_update=True)
     require_trip_host(trip, current_user.id, detail="Only the trip host can update the meeting point.")
+    if trip_end_reason(trip.trip_status, trip.end_date, today=datetime.now(timezone.utc).date()):
+        raise HTTPException(status_code=409, detail="This trip has ended. Meeting point updates are closed.")
 
     trip.meeting_point_name = payload.meeting_point_name
     trip.meeting_point_lat = payload.meeting_point_lat
@@ -218,7 +231,7 @@ def end_trip(
     current_user: User = Depends(get_current_user),
 ):
     """End a trip early; only its host may change its lifecycle status."""
-    trip = require_trip(db, trip_id)
+    trip = require_trip(db, trip_id, for_update=True)
     require_trip_host(trip, current_user.id, detail="Only the trip host can end this trip.")
 
     trip.trip_status = "ended"
