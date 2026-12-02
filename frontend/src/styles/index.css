@@ -335,3 +335,40 @@ input, select, textarea { max-width: 100%; }
   .navbar-links { flex-wrap: wrap; gap: 8px; }
   .btn { padding: 11px 16px; }
 }
+
+/* Shown while a request waits for the (possibly sleeping) backend. */
+.server-wake-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #1f2937;
+  color: #fff;
+  font-size: 0.9rem;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.server-wake-notice__spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: server-wake-spin 0.8s linear infinite;
+}
+
+@keyframes server-wake-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .server-wake-notice__spinner { animation: none; }
+}

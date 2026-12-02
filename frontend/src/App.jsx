@@ -9,6 +9,7 @@ import Signup from './pages/Signup';
 import ResetPassword from './pages/ResetPassword';
 import Home from './pages/Home';
 import ProtectedRoute from './components/ProtectedRoute';
+import ServerWakeNotice from './components/ServerWakeNotice';
 import MyTrips from './pages/MyTrips';
 import CreateTrip from './pages/CreateTrip';
 import JoinTrip from './pages/JoinTrip';
@@ -42,6 +43,7 @@ const App = () => {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <div className="app-layout">
+          <ServerWakeNotice />
           <Routes>
             {/* Public Routes without Navbar */}
             <Route path="/" element={<Landing />} />

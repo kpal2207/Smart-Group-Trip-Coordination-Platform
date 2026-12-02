@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 from app.models.user import User
 from app.services.auth import hash_password
+from tests.conftest import bearer_header_for
 
 
 def _create_trip(client, auth_header, *, start=None, end=None):
@@ -25,14 +26,12 @@ def _create_trip(client, auth_header, *, start=None, end=None):
     return response.json()
 
 
-def _create_user_and_header(client, db, *, name, email):
+def _create_user_and_header(db, *, name, email):
     user = User(name=name, email=email, password_hash=hash_password("Test1234!"))
     db.add(user)
     db.commit()
     db.refresh(user)
-    login = client.post("/auth/login", json={"email": email, "password": "Test1234!"})
-    assert login.status_code == 200, login.text
-    return user, {"Authorization": f"Bearer {login.json()['access_token']}"}
+    return user, bearer_header_for(user)
 
 
 def _join_trip(client, auth_header, trip_code):
@@ -54,7 +53,7 @@ def test_task_assignment_completion_and_access_control(client, db, auth_header, 
 
     # Second user and third user join the trip.
     _join_trip(client, auth_header_second, trip["trip_code"])
-    third_user, auth_header_third = _create_user_and_header(client, db, name="Third User", email="third@example.com")
+    third_user, auth_header_third = _create_user_and_header(db, name="Third User", email="third@example.com")
     _join_trip(client, auth_header_third, trip["trip_code"])
 
     # Non-host member cannot create tasks.
@@ -179,7 +178,7 @@ def test_shared_notes_and_links_are_trip_scoped(client, db, auth_header, auth_he
     assert client.post(path, headers=auth_header_second, json=note).status_code == 404
 
     _join_trip(client, auth_header_second, trip["trip_code"])
-    _, auth_header_third = _create_user_and_header(client, db, name="Third User", email="third-notes@example.com")
+    _, auth_header_third = _create_user_and_header(db, name="Third User", email="third-notes@example.com")
     _join_trip(client, auth_header_third, trip["trip_code"])
 
     # Note requires body or URL, and rejects credentialed URLs.

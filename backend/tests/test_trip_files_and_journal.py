@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.routers import trip_files
+from tests.conftest import bearer_header_for
 
 
 def _create_trip(client, headers, start, end):
@@ -31,16 +32,14 @@ def active_trip(client, auth_header):
     return trip, start, end
 
 
-def _create_third_user_header(client, db):
+def _create_third_user_header(db):
     from app.models.user import User
     from app.services.auth import hash_password
 
     user = User(name="Third User", email="third@example.com", password_hash=hash_password("Test1234!"))
     db.add(user)
     db.commit()
-    response = client.post("/auth/login", json={"email": "third@example.com", "password": "Test1234!"})
-    assert response.status_code == 200
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+    return bearer_header_for(user)
 
 
 def test_trip_files_membership_download_and_delete_authorization(client, db, auth_header, auth_header_second, active_trip):
@@ -77,7 +76,7 @@ def test_trip_files_membership_download_and_delete_authorization(client, db, aut
     member_file = member_upload.json()
 
     # Third member (also joined) cannot delete second user's file.
-    auth_header_third = _create_third_user_header(client, db)
+    auth_header_third = _create_third_user_header(db)
     assert client.post("/trips/join", headers=auth_header_third, json={"trip_code": trip["trip_code"]}).status_code == 200
     assert client.delete(f"{files_url}/{member_file['id']}", headers=auth_header_third).status_code == 403
 
