@@ -27,6 +27,9 @@ from app.schemas.expense import (
     TripLedgerDashboard,
 )
 from app.services.expense.common import (
+    DEFAULT_LEDGER_CURRENCY,
+    trip_ledger_currencies,
+    trip_ledger_currency,
     get_trip_and_verify_membership,
     get_or_create_settlement_state,
     get_trip_members_list,
@@ -48,6 +51,8 @@ def calculate_balances_and_simplify_debt(
         .filter(TripMember.trip_id == trip_id)
         .all()
     )
+
+    ledger_currency = trip_ledger_currency(db, trip_id)
 
     # Track paid and share for each user
     user_totals: dict[int, dict] = {
@@ -136,7 +141,7 @@ def calculate_balances_and_simplify_debt(
                     to_user_id=creditor[0],
                     to_user_name=creditor[1],
                     amount=round(amount, 2),
-                    currency="USD",
+                    currency=ledger_currency,
                 )
             )
 
@@ -193,7 +198,7 @@ def record_settlement_payment(
         payer_id=current_user.id,
         payee_id=settlement_data.payee_id,
         amount=settlement_data.amount,
-        currency="USD",
+        currency=trip_ledger_currency(db, trip_id),
         notes=settlement_data.notes,
     )
     db.add(settlement)
@@ -263,6 +268,7 @@ def get_trip_ledger_dashboard(
         .order_by(Expense.created_at.desc())
         .all()
     )
+    currencies = trip_ledger_currencies(db, trip_id)
     total_trip_expenses = sum((exp.amount for exp in expenses), Decimal("0.00"))
     expense_responses = [ExpenseResponse.model_validate(exp) for exp in expenses]
 
@@ -285,7 +291,8 @@ def get_trip_ledger_dashboard(
         trip_title=trip.title,
         trip_status=trip_state.status.value,
         is_host=(trip.host_id == current_user.id),
-        currency="USD",
+        currency=currencies[0] if currencies else DEFAULT_LEDGER_CURRENCY,
+        mixed_currencies=len(currencies) > 1,
         total_expenses=total_trip_expenses,
         all_balances_cleared=all_cleared,
         pending_balance_amount=pending_debt,

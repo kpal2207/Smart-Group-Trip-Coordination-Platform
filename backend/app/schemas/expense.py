@@ -237,6 +237,9 @@ class TripLedgerDashboard(BaseModel):
     trip_status: str  # 'active' or 'settled'
     is_host: bool
     currency: str
+    # True only for legacy trips whose expenses use several currencies; their
+    # totals cannot be netted and the client warns instead of showing a sum.
+    mixed_currencies: bool = False
     total_expenses: Decimal
     all_balances_cleared: bool
     pending_balance_amount: Decimal

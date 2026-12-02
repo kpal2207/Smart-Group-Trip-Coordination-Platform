@@ -54,3 +54,33 @@ def get_trip_members_list(db: Session, trip_id: int) -> list[TripMemberItem]:
         )
         for tm, u in members
     ]
+
+
+DEFAULT_LEDGER_CURRENCY = "USD"
+
+
+def trip_ledger_currencies(db, trip_id: int) -> list[str]:
+    """Currencies used by a trip's expenses, earliest first.
+
+    A trip's balances are kept in one currency (set by its first expense);
+    more than one means legacy data that cannot be netted correctly.
+    """
+    from app.models.expense import Expense
+
+    rows = (
+        db.query(Expense.currency)
+        .filter(Expense.trip_id == trip_id)
+        .order_by(Expense.created_at.asc(), Expense.id.asc())
+        .all()
+    )
+    seen: list[str] = []
+    for (currency,) in rows:
+        code = (currency or DEFAULT_LEDGER_CURRENCY).upper()
+        if code not in seen:
+            seen.append(code)
+    return seen
+
+
+def trip_ledger_currency(db, trip_id: int) -> str:
+    currencies = trip_ledger_currencies(db, trip_id)
+    return currencies[0] if currencies else DEFAULT_LEDGER_CURRENCY

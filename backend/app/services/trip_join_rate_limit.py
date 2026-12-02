@@ -1,4 +1,4 @@
-"""Process-local sliding-window limiter for authenticated trip-code joins.
+"""Sliding-window limiter primitive and the trip-code join limit.
 
 Both the JSON-code endpoint and share-link endpoint call the same
 ``join_trip_by_code`` service, so a user's attempts are counted together.
@@ -72,25 +72,18 @@ class SlidingWindowRateLimiter:
             self._attempts.clear()
 
 
-_join_attempt_limiter = SlidingWindowRateLimiter()
-
-
 def enforce_trip_join_rate_limit(user_id: int) -> None:
-    """Reject excessive trip-code attempts for the authenticated account."""
-    retry_after = _join_attempt_limiter.consume(str(user_id))
-    if retry_after is None:
-        return
+    """Reject excessive trip-code attempts for the authenticated account.
 
-    raise HTTPException(
-        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-        detail=(
-            "Too many trip join attempts. "
-            f"Please try again in {retry_after} seconds."
-        ),
-        headers={"Retry-After": str(retry_after)},
-    )
+    Counts are shared across workers on PostgreSQL (see app.services.rate_limits).
+    """
+    from app.services.rate_limits import enforce_rate_limit
+
+    enforce_rate_limit("join", user_id)
 
 
 def reset_trip_join_rate_limit() -> None:
     """Reset limiter state between tests."""
-    _join_attempt_limiter.clear()
+    from app.services.rate_limits import _local
+
+    _local["join"].clear()

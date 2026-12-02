@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.services import trip_join_rate_limit
+from app.services import rate_limits, trip_join_rate_limit
 from app.services.trip_join_rate_limit import SlidingWindowRateLimiter
 
 
@@ -20,7 +20,7 @@ def test_post_and_share_link_attempts_share_one_limit(client, auth_header, monke
         window_seconds=30,
         clock=lambda: now[0],
     )
-    monkeypatch.setattr(trip_join_rate_limit, "_join_attempt_limiter", limiter)
+    monkeypatch.setitem(rate_limits._local, "join", limiter)
 
     # Invalid codes still count: this prevents repeated code guessing.
     first = client.post(
@@ -51,7 +51,7 @@ def test_join_attempt_limit_is_scoped_to_authenticated_user(
     client, auth_header, auth_header_second, monkeypatch
 ):
     limiter = SlidingWindowRateLimiter(max_attempts=1, window_seconds=60)
-    monkeypatch.setattr(trip_join_rate_limit, "_join_attempt_limiter", limiter)
+    monkeypatch.setitem(rate_limits._local, "join", limiter)
 
     first_user_first_attempt = client.post(
         "/trips/join", json={"trip_code": "MISS1001"}, headers=auth_header
