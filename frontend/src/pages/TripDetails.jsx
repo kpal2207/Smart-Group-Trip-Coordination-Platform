@@ -8,6 +8,8 @@ import {
   Ticket,
   ListChecks,
   MessagesSquare,
+  FileText,
+  BookOpen,
   DollarSign,
   ArrowLeft,
   Copy,
@@ -46,6 +48,8 @@ import TripPlanWorkspace from '../components/TripPlanWorkspace';
 import TripRecordsPanel from '../components/TripRecordsPanel';
 import TripListsPanel from '../components/TripListsPanel';
 import TripCollaborationPanel from '../components/TripCollaborationPanel';
+import TripFilesPanel from '../components/TripFilesPanel';
+import TripJournalPanel from '../components/TripJournalPanel';
 import {
   buildRouteRenderState,
   buildSimulatedTimeoutRouteResponse,
@@ -63,6 +67,8 @@ const TRIP_TABS = [
   { id: 'bookings', label: 'Bookings', Icon: Ticket, panelId: 'trip-section-bookings' },
   { id: 'lists', label: 'Lists', Icon: ListChecks, panelId: 'trip-section-lists' },
   { id: 'collaboration', label: 'Collaboration', Icon: MessagesSquare, panelId: 'trip-section-collaboration' },
+  { id: 'files', label: 'Files', Icon: FileText, panelId: 'trip-section-files' },
+  { id: 'journal', label: 'Journal', Icon: BookOpen, panelId: 'trip-section-journal' },
   { id: 'expenses', label: 'Expenses', Icon: DollarSign },
 ];
 
@@ -809,6 +815,20 @@ const TripDetails = () => {
           id="trip-section-collaboration" aria-labelledby="trip-tab-collaboration">
           <TripCollaborationPanel key={`${trip.id}:${user.id}`} tripId={trip.id} userId={user.id}
             isHost={isHost} canWrite={!isTripEnded} />
+        </div>
+      )}
+
+      {activeTab === 'files' && !isOfflineReadOnly && (
+        <div className="trip-tab-panel" role="tabpanel" id="trip-section-files" aria-labelledby="trip-tab-files">
+          <TripFilesPanel key={`${trip.id}:${user.id}`} trip={trip} userId={user.id}
+            isHost={isHost} canWrite={!isTripEnded} />
+        </div>
+      )}
+
+      {activeTab === 'journal' && !isOfflineReadOnly && (
+        <div className="trip-tab-panel" role="tabpanel" id="trip-section-journal" aria-labelledby="trip-tab-journal">
+          <TripJournalPanel key={`${trip.id}:${user.id}`} trip={trip} userId={user.id}
+            canEdit={isHost && isTripEnded} />
         </div>
       )}
 
