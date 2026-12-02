@@ -1,6 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { getTripSmartStops } from '../api/trip';
+
+const CATEGORY_OPTIONS = [
+  { value: 'fuel', label: 'Fuel' },
+  { value: 'ev', label: 'EV charging' },
+  { value: 'food', label: 'Food' },
+  { value: 'rest', label: 'Rest stops' },
+];
 
 const CATEGORY_LABELS = {
   fuel: 'Fuel',
@@ -9,39 +16,83 @@ const CATEGORY_LABELS = {
   rest: 'Rest stop',
 };
 
+const SEARCH_LABELS = {
+  fuel: 'fuel stops',
+  ev: 'EV charging stops',
+  food: 'food stops',
+  rest: 'rest stops',
+};
+
 export default function SmartStopsPanel({
   tripId, origin, originLabel, canSetMeetingPoint, isSaving, onSelect, onSave,
 }) {
+  const [category, setCategory] = useState('fuel');
   const lookup = useMutation({
-    mutationFn: ({ latitude, longitude }) =>
-      getTripSmartStops(tripId, { latitude, longitude }).then((response) => response.data),
+    mutationFn: ({ latitude, longitude, category: stopCategory }) =>
+      getTripSmartStops(tripId, { latitude, longitude, category: stopCategory }).then((response) => response.data),
   });
   const result = lookup.isSuccess ? lookup.data : null;
+  const hasStopsResult = !lookup.isPending && (result?.source === 'overpass' || result?.source === 'cache');
+  const isUnavailable = !lookup.isPending && (lookup.isError || result?.source === 'unavailable');
+  const searchedCategory = lookup.variables?.category;
+  const searchedLabel = SEARCH_LABELS[searchedCategory] || 'stops';
+  const activeSearchLabel = SEARCH_LABELS[category] || 'stops';
 
   return (
     <section className="smart-stops" aria-labelledby="smart-stops-heading">
       <div className="smart-stops-header">
         <h3 id="smart-stops-heading">Smart Stops</h3>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          disabled={!origin || lookup.isPending}
-          onClick={() => lookup.mutate({ ...origin, label: originLabel })}
-        >
-          {lookup.isPending ? 'Searching…' : 'Find nearby stops'}
-        </button>
+        <div className="smart-stops-controls">
+          <label className="smart-stops-category">
+            <span>Category</span>
+            <select
+              value={category}
+              disabled={lookup.isPending}
+              onChange={(event) => setCategory(event.target.value)}
+            >
+              {CATEGORY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={!origin || lookup.isPending}
+            onClick={() => lookup.mutate({ ...origin, category, label: originLabel })}
+          >
+            {lookup.isPending ? 'Searching…' : 'Find nearby stops'}
+          </button>
+        </div>
       </div>
-      {!origin && <p>Search is available when you have a live location or the trip has a meeting point.</p>}
-      {origin && !result && <p>Search near {originLabel} for fuel, EV charging, food, and rest stops.</p>}
-      {(lookup.isError || result?.source === 'unavailable') && (
+      {!origin && (
+        <p role="status">Search is available when you have a live location or the trip has a meeting point.</p>
+      )}
+      {origin && lookup.isPending && (
+        <p role="status">
+          Searching for {SEARCH_LABELS[lookup.variables?.category] || activeSearchLabel} near{' '}
+          {lookup.variables?.label || originLabel}…
+        </p>
+      )}
+      {origin && !lookup.isPending && !result && !lookup.isError && (
+        <p>Search near {originLabel} by category (2 km first, expanding to 5 km if needed).</p>
+      )}
+      {isUnavailable && (
         <p role="status">Smart Stops is temporarily unavailable. Try again in a moment.</p>
       )}
-      {result?.source === 'overpass' && (
+      {hasStopsResult && (
         <>
-          <p role="status">
-            {result.stops.length
-              ? `Stops near ${lookup.variables.label}, ranked by straight-line distance.`
-              : `No stops found within ${result.radius_m / 1000} km of ${lookup.variables.label}.`}
+          <p role="status" className="smart-stops-status">
+            {result.source === 'cache' && (
+              <>
+                <span className="smart-stops-cache-badge">Cached results</span>{' '}
+              </>
+            )}
+            {result.stops.length > 0
+              ? result.source === 'cache'
+                ? `Showing recent cached ${searchedLabel} near ${lookup.variables.label}, ranked by straight-line distance (within ${result.radius_m / 1000} km).`
+                : `Showing ${searchedLabel} within ${result.radius_m / 1000} km of ${lookup.variables.label}, ranked by straight-line distance.`
+              : `No ${searchedLabel} found within ${result.radius_m / 1000} km of ${lookup.variables.label}.`}
           </p>
           {result.stops.length > 0 && (
             <ol className="smart-stops-list">

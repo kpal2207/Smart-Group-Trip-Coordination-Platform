@@ -1112,12 +1112,30 @@
 }
 
 .smart-stops-header,
+.smart-stops-controls,
 .smart-stops-list li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
+}
+
+.smart-stops-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.smart-stops-cache-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background: var(--surface-muted, rgba(128, 128, 128, 0.16));
+  border: 1px solid var(--border-color);
 }
 
 .smart-stops-list {
