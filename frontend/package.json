@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build && node scripts/generate-sw-precache.mjs",
     "preview": "vite preview",
-    "test": "node --test src/utils/apiUrl.test.js src/utils/geolocation.test.js src/utils/gpsTelemetry.test.js src/utils/sosSender.test.js src/utils/convoySimulator.test.js src/utils/convoyMapUtils.test.js src/utils/tripOverview.test.js src/utils/tripRouteUtils.test.js scripts/pwa-offline.test.mjs src/utils/offlineTripCache.test.js src/utils/authIdentityTransition.test.js src/utils/offlineAuthProfile.test.js src/utils/backendApiAccess.test.js src/utils/offlineTripQueries.test.js src/utils/tripRealtime.test.js src/utils/tripRsvpWriteGuard.test.js"
+    "test": "node --test src/utils/apiUrl.test.js src/utils/geolocation.test.js src/utils/gpsTelemetry.test.js src/utils/sosSender.test.js src/utils/convoySimulator.test.js src/utils/convoyMapUtils.test.js src/utils/tripOverview.test.js src/utils/tripRouteUtils.test.js src/utils/itineraryDrive.test.js src/utils/itineraryCalendar.test.js scripts/pwa-offline.test.mjs src/utils/offlineTripCache.test.js src/utils/authIdentityTransition.test.js src/utils/offlineAuthProfile.test.js src/utils/backendApiAccess.test.js src/utils/offlineTripQueries.test.js src/utils/tripRealtime.test.js src/utils/tripRsvpWriteGuard.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

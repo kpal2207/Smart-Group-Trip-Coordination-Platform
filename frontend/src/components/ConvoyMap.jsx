@@ -3,6 +3,7 @@ import { MapContainer, TileLayer, Marker, Popup, Tooltip, Polyline, useMap } fro
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { formatDistance } from '../utils/geolocation';
+import { OSM_ATTRIBUTION, OSM_TILE_URL } from '../utils/mapTiles';
 import {
   buildMapEntries,
   getNextStaleAt,
@@ -23,9 +24,6 @@ import {
  *  - leaderId     id of the lead vehicle as computed by ConvoyTracker (optional, falls back to member.is_lead)
  *  - staleAfterMs a ping older than this is shown as Stale (default 60 s)
  */
-
-const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-const OSM_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 // Shown only when there is nothing to plot (no marker is ever placed here): India overview.
 const EMPTY_VIEW = { center: [20.5937, 78.9629], zoom: 5 };
