@@ -7,6 +7,8 @@ import { AuthContext } from '../context/AuthContext';
 import DisputeModal from '../components/DisputeModal';
 import SettleUpModal from '../components/SettleUpModal';
 import '../styles/expense.css';
+import { formatMoney, formatSignedMoney } from '../utils/money';
+import { useFeedback } from '../components/ui/FeedbackProvider';
 
 /**
  * ExpenseDashboard Page
@@ -20,6 +22,7 @@ import '../styles/expense.css';
  */
 const ExpenseDashboard = () => {
   const { tripId } = useParams();
+  const { notify } = useFeedback();
   const { user } = useContext(AuthContext);
   const queryClient = useQueryClient();
 
@@ -50,7 +53,7 @@ const ExpenseDashboard = () => {
       queryClient.invalidateQueries({ queryKey: ['expenseDashboard', tripId] });
       setTimeout(() => setActionSuccessMsg(''), 3000);
     } catch (err) {
-      alert(err.response?.data?.detail || 'Failed to accept expense.');
+      notify(err.response?.data?.detail || 'Could not accept this expense. Please try again.', 'error');
     }
   };
 
@@ -126,6 +129,7 @@ const ExpenseDashboard = () => {
   // Calculate current user's net position
   const myBalance = dashboard.member_balances.find((b) => b.user_id === user?.id);
   const myNet = myBalance ? parseFloat(myBalance.net_balance) : 0;
+  const money = dashboard.currency;
 
   return (
     <div className="trip-page-container">
@@ -187,6 +191,13 @@ const ExpenseDashboard = () => {
       {actionSuccessMsg && <div className="alert alert-success" style={{ marginBottom: '16px' }}>{actionSuccessMsg}</div>}
       {nudgeErrorMsg && <div className="alert alert-error" style={{ marginBottom: '16px' }}>{nudgeErrorMsg}</div>}
 
+      {dashboard.mixed_currencies && (
+        <div className="alert alert-warning" role="status">
+          This trip has expenses in more than one currency, so balances can’t be combined accurately.
+          New expenses must use {dashboard.currency}; ask the host to re-enter older ones in {dashboard.currency}.
+        </div>
+      )}
+
       {/* Completion & Pending Status Banners */}
       {dashboard.all_balances_cleared ? (
         <div className="settlement-banner-complete">
@@ -198,8 +209,7 @@ const ExpenseDashboard = () => {
       ) : (
         <div className="settlement-banner-pending">
           <div>
-            <strong>Pending Balances Remaining:</strong> Total of {dashboard.currency}{' '}
-            {parseFloat(dashboard.pending_balance_amount).toFixed(2)} in outstanding debts needs to be settled.
+            <strong>Still to settle:</strong> {formatMoney(dashboard.pending_balance_amount, money)} across the group.
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
             {dashboard.is_host && (
@@ -230,7 +240,7 @@ const ExpenseDashboard = () => {
         <div className="stat-card">
           <div className="stat-card-title">Total Trip Expenses</div>
           <div className="stat-card-value">
-            ${parseFloat(dashboard.total_expenses).toFixed(2)}
+            {dashboard.mixed_currencies ? 'Mixed currencies' : formatMoney(dashboard.total_expenses, money)}
           </div>
           <div className="stat-card-subtitle">{dashboard.expenses.length} ledger entries</div>
         </div>
@@ -241,11 +251,7 @@ const ExpenseDashboard = () => {
             className="stat-card-value"
             style={{ color: myNet > 0.01 ? 'var(--success-color)' : myNet < -0.01 ? 'var(--error-color)' : 'var(--text-muted)' }}
           >
-            {myNet > 0.01
-              ? `+$${myNet.toFixed(2)}`
-              : myNet < -0.01
-              ? `-$${Math.abs(myNet).toFixed(2)}`
-              : '$0.00'}
+            {formatSignedMoney(myNet, money)}
           </div>
           <div className="stat-card-subtitle">
             {myNet > 0.01 ? 'You are owed money' : myNet < -0.01 ? 'You owe money' : 'You are settled up'}
@@ -305,7 +311,7 @@ const ExpenseDashboard = () => {
 
                       <div className="expense-amount-badge">
                         <div className="amount">
-                          {exp.currency} {parseFloat(exp.amount).toFixed(2)}
+                          {formatMoney(exp.amount, exp.currency)}
                         </div>
                         <span
                           className={`badge ${
@@ -315,10 +321,10 @@ const ExpenseDashboard = () => {
                             fontSize: '0.75rem',
                             marginTop: '4px',
                             background: isAccepted
-                              ? 'rgba(16, 185, 129, 0.2)'
+                              ? 'var(--color-live-soft)'
                               : isDisputed
-                              ? 'rgba(239, 68, 68, 0.2)'
-                              : 'rgba(245, 158, 11, 0.2)',
+                              ? 'var(--color-danger-soft)'
+                              : 'var(--color-warning-soft)',
                             color: isAccepted ? 'var(--success-color)' : isDisputed ? 'var(--error-color)' : 'var(--warning-color)',
                             border: 'none',
                           }}
@@ -342,7 +348,7 @@ const ExpenseDashboard = () => {
                           className={`split-pill ${s.is_accepted ? 'accepted' : ''}`}
                         >
                           <span>{s.user_name}:</span>
-                          <strong>{exp.currency} {parseFloat(s.share_amount).toFixed(2)}</strong>
+                          <strong>{formatMoney(s.share_amount, exp.currency)}</strong>
                           {s.is_accepted && <span style={{ color: 'var(--success-color)' }}>✓</span>}
                         </div>
                       ))}
@@ -428,7 +434,7 @@ const ExpenseDashboard = () => {
                           <strong>{item.to_user_name}</strong>
                         </div>
                         <div className="owes-amount">
-                          ${parseFloat(item.amount).toFixed(2)}
+                          {formatMoney(item.amount, item.currency || money)}
                         </div>
                       </div>
 
@@ -460,11 +466,11 @@ const ExpenseDashboard = () => {
                     <div>
                       <strong>{m.user_name}</strong>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                        Paid: ${parseFloat(m.total_paid).toFixed(2)} | Share: ${parseFloat(m.total_share).toFixed(2)}
+                        Paid {formatMoney(m.total_paid, money)} · Share {formatMoney(m.total_share, money)}
                       </div>
                     </div>
                     <div className={net > 0.01 ? 'balance-positive' : net < -0.01 ? 'balance-negative' : 'balance-zero'}>
-                      {net > 0.01 ? `+$${net.toFixed(2)}` : net < -0.01 ? `-$${Math.abs(net).toFixed(2)}` : '$0.00'}
+                      {formatSignedMoney(net, money)}
                     </div>
                   </div>
                 );
@@ -484,7 +490,7 @@ const ExpenseDashboard = () => {
                 {dashboard.settlements.map((s) => (
                   <div key={s.id} style={{ fontSize: '0.85rem', padding: '8px', background: 'var(--bg-color)', borderRadius: '4px' }}>
                     <div>
-                      <strong>{s.payer_name}</strong> paid <strong>{s.payee_name}</strong>: ${parseFloat(s.amount).toFixed(2)}
+                      <strong>{s.payer_name}</strong> paid <strong>{s.payee_name}</strong>: {formatMoney(s.amount, s.currency || money)}
                     </div>
                     {s.notes && <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Note: {s.notes}</div>}
                     <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem', marginTop: '2px' }}>

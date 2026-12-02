@@ -41,7 +41,7 @@ const STATUS_LABEL = {
 const PIN_COLORS = {
   [MARKER_STATUS.FRESH]: { fill: '#22c55e', stroke: '#14532d' },
   [MARKER_STATUS.STALE]: { fill: '#facc15', stroke: '#854d0e' },
-  [MARKER_STATUS.UNAVAILABLE]: { fill: '#e2e8f0', stroke: '#64748b' },
+  [MARKER_STATUS.UNAVAILABLE]: { fill: 'var(--color-text)', stroke: 'var(--color-text-3)' },
 };
 
 /* ---------------------------------------------------------------- icons */
@@ -414,14 +414,14 @@ export default function ConvoyMap({
   const routePathOptions = useMemo(() => {
     if (route?.source === 'straight_line') {
       return {
-        color: '#f59e0b',
+        color: 'var(--color-warning)',
         weight: 4,
         opacity: 0.9,
         dashArray: '10 8',
       };
     }
     return {
-      color: '#38bdf8',
+      color: 'var(--color-accent-text)',
       weight: 5,
       opacity: 0.9,
     };
@@ -580,7 +580,7 @@ export default function ConvoyMap({
           <span>Stale ({counts.stale})</span>
         </div>
         <div className="legend-item">
-          <span className="legend-dot" style={{ background: '#e2e8f0', border: '1px solid #64748b' }} />
+          <span className="legend-dot" style={{ background: 'var(--color-text)', border: '1px solid #64748b' }} />
           <span>Unavailable ({counts.unavailable})</span>
         </div>
         <div className="legend-item">

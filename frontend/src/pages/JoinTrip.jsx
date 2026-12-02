@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -70,71 +71,53 @@ const JoinTrip = () => {
   };
 
   return (
-    <div className="trip-page-container">
-      <div className="page-header">
-        <h1>Join a Group Trip</h1>
-        <Link to="/trips" className="btn btn-secondary btn-sm">
-          &larr; Back to My Trips
-        </Link>
-      </div>
+    <div className="page page--narrow">
+      <header className="page-header">
+        <div>
+          <Link to="/trips" className="trip-workspace-back"><ArrowLeft size={15} aria-hidden="true" /> All trips</Link>
+          <h1 className="page-title">{urlTripCode ? 'You’re invited' : 'Join a trip'}</h1>
+          <p className="page-subtitle">
+            {urlTripCode
+              ? 'Accept the invitation to see the plan, the group and the live convoy.'
+              : 'Enter the 8-character code the host shared with you.'}
+          </p>
+        </div>
+      </header>
 
-      <div className="trip-detail-card" style={{ maxWidth: '550px', margin: '0 auto' }}>
-        {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
-        {successMsg && <div className="alert alert-success">{successMsg}</div>}
+      <div className="card join-card">
+        {errorMsg && <div className="alert alert-error" role="alert">{errorMsg}</div>}
+        {successMsg && <div className="alert alert-success" role="status">{successMsg}</div>}
 
         {urlTripCode ? (
-          /* Confirmation UI for shareable link entry */
           <div className="join-confirm-card">
-            <h3>You have an invite to join a trip!</h3>
-            <p style={{ color: 'var(--text-muted)' }}>
-              Click below to accept the invitation and become a member of this trip.
-            </p>
+            <span className="field-label">Invite code</span>
             <div className="join-code-highlight">{urlTripCode.toUpperCase()}</div>
-            <div>
-              <button
-                type="button"
-                onClick={handleJoin}
-                className="btn btn-primary btn-block"
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? 'Joining Trip...' : 'Confirm & Join Trip'}
-              </button>
-            </div>
-            <p style={{ marginTop: '15px', fontSize: '0.9rem' }}>
-              Want to join a different trip?{' '}
-              <Link to="/trips/join">Enter another code</Link>
-            </p>
+            <button type="button" onClick={handleJoin} className="btn btn-primary btn-lg btn-block" disabled={isSubmitting}>
+              {isSubmitting ? 'Joining…' : 'Join this trip'}
+            </button>
+            <p className="field-hint">Not the right trip? <Link to="/trips/join">Enter a different code</Link></p>
           </div>
         ) : (
-          /* Manual code entry UI */
-          <form onSubmit={handleJoin}>
-            <p style={{ color: 'var(--text-muted)', marginBottom: '20px' }}>
-              Enter the 8-character unique code shared by the trip host.
-            </p>
+          <form onSubmit={handleJoin} noValidate>
             <div className="form-group">
-              <label htmlFor="tripCode">Trip Code</label>
+              <label htmlFor="tripCode">Trip code</label>
               <input
                 id="tripCode"
                 name="tripCode"
                 type="text"
+                inputMode="text"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
                 maxLength={8}
-                placeholder="e.g., A7B9K2M4"
+                placeholder="A7B9K2M4"
                 value={tripCode}
-                onChange={(e) => setTripCode(e.target.value.toUpperCase())}
-                style={{
-                  fontFamily: 'monospace',
-                  fontSize: '1.2rem',
-                  letterSpacing: '2px',
-                  textAlign: 'center',
-                }}
+                onChange={(e) => setTripCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                className="join-code-input"
               />
             </div>
-            <button
-              type="submit"
-              className="btn btn-primary btn-block"
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? 'Joining Trip...' : 'Join Trip'}
+            <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={isSubmitting || tripCode.length === 0}>
+              {isSubmitting ? 'Joining…' : 'Join trip'}
             </button>
           </form>
         )}

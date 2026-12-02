@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getTripMembers, addExpense } from '../api/expense';
+import { getTripMembers, addExpense, getTripExpenseDashboard } from '../api/expense';
 import { AuthContext } from '../context/AuthContext';
 import '../styles/expense.css';
 
@@ -31,6 +31,16 @@ const AddExpense = () => {
   const [category, setCategory] = useState('Food & Dining');
   const [payerId, setPayerId] = useState('');
   const [currency, setCurrency] = useState('USD');
+  // A trip's balances use one currency, set by its first expense.
+  const { data: ledger } = useQuery({
+    queryKey: ['expenseDashboard', tripId],
+    queryFn: () => getTripExpenseDashboard(tripId).then((r) => r.data),
+    enabled: !!tripId,
+  });
+  const lockedCurrency = ledger?.expenses?.length ? ledger.currency : null;
+  useEffect(() => {
+    if (lockedCurrency) setCurrency(lockedCurrency);
+  }, [lockedCurrency]);
   const [description, setDescription] = useState('');
   const [splitType, setSplitType] = useState('equal'); // 'equal' | 'custom' | 'percentage'
   const [selectedMemberIds, setSelectedMemberIds] = useState([]);
@@ -253,6 +263,8 @@ const AddExpense = () => {
                 id="expenseCurrency"
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value)}
+                disabled={Boolean(lockedCurrency)}
+                aria-describedby="expenseCurrencyHint"
               >
                 <option value="USD">USD ($)</option>
                 <option value="EUR">EUR (€)</option>
@@ -260,7 +272,15 @@ const AddExpense = () => {
                 <option value="GBP">GBP (£)</option>
                 <option value="CAD">CAD ($)</option>
                 <option value="AUD">AUD ($)</option>
+                {lockedCurrency && !['USD', 'EUR', 'INR', 'GBP', 'CAD', 'AUD'].includes(lockedCurrency) && (
+                  <option value={lockedCurrency}>{lockedCurrency}</option>
+                )}
               </select>
+              <span id="expenseCurrencyHint" className="field-hint">
+                {lockedCurrency
+                  ? `This trip’s expenses are in ${lockedCurrency}, so balances add up correctly.`
+                  : 'The first expense sets the currency for the whole trip.'}
+              </span>
             </div>
           </div>
 

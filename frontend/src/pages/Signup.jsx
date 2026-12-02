@@ -109,7 +109,7 @@ const Signup = () => {
       <div className="auth-form-panel">
         <div className="auth-modern-card">
           <div className="auth-header-block">
-            <h2 className="auth-main-title">Create Account</h2>
+            <h1 className="auth-main-title">Create Account</h1>
             <p className="auth-sub-title">Start coordinating trips collaboratively</p>
           </div>
 
@@ -166,7 +166,7 @@ const Signup = () => {
                   required
                 />
               </div>
-              {errors.name && <span style={{ color: '#dc2626', fontSize: '0.8rem', marginTop: '4px', display: 'block' }}>{errors.name}</span>}
+              {errors.name && <span style={{ color: 'var(--color-danger)', fontSize: '0.8rem', marginTop: '4px', display: 'block' }}>{errors.name}</span>}
             </div>
 
             {/* Email Address */}
@@ -187,7 +187,7 @@ const Signup = () => {
                   required
                 />
               </div>
-              {errors.email && <span style={{ color: '#dc2626', fontSize: '0.8rem', marginTop: '4px', display: 'block' }}>{errors.email}</span>}
+              {errors.email && <span style={{ color: 'var(--color-danger)', fontSize: '0.8rem', marginTop: '4px', display: 'block' }}>{errors.email}</span>}
             </div>
 
             {/* Password */}
@@ -216,7 +216,7 @@ const Signup = () => {
                   {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                 </button>
               </div>
-              {errors.password && <span style={{ color: '#dc2626', fontSize: '0.8rem', marginTop: '4px', display: 'block' }}>{errors.password}</span>}
+              {errors.password && <span style={{ color: 'var(--color-danger)', fontSize: '0.8rem', marginTop: '4px', display: 'block' }}>{errors.password}</span>}
             </div>
 
             {/* Confirm Password */}
@@ -237,7 +237,7 @@ const Signup = () => {
                   required
                 />
               </div>
-              {errors.password_confirm && <span style={{ color: '#dc2626', fontSize: '0.8rem', marginTop: '4px', display: 'block' }}>{errors.password_confirm}</span>}
+              {errors.password_confirm && <span style={{ color: 'var(--color-danger)', fontSize: '0.8rem', marginTop: '4px', display: 'block' }}>{errors.password_confirm}</span>}
             </div>
 
             <button

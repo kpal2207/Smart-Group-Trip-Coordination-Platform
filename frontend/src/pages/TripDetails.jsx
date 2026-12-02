@@ -1,4 +1,8 @@
 import React, { useState, useContext, useEffect, useMemo, useRef } from 'react';
+import DestinationArt from '../components/ui/DestinationArt';
+import { useFeedback } from '../components/ui/FeedbackProvider';
+import { initialsOf } from '../components/Navbar';
+import { formatTripDates, phaseLabel, tripPhase } from '../utils/tripTiming';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
@@ -21,6 +25,7 @@ import {
   Crown,
   UserMinus,
   Flag,
+  Wallet,
 } from 'lucide-react';
 import {
   getTripDetails,
@@ -61,7 +66,6 @@ import {
 } from '../utils/tripRouteUtils';
 
 const getRequestError = (error) => error?.response?.data?.detail || error?.message || 'Something went wrong. Please try again.';
-const tripDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
 
 const TRIP_TABS = [
   { id: 'plan', label: 'Plan', Icon: CalendarDays },
@@ -69,7 +73,7 @@ const TRIP_TABS = [
   { id: 'overview', label: 'Overview', Icon: LayoutDashboard },
   { id: 'rsvp', label: 'RSVP & Members', Icon: Users },
   { id: 'bookings', label: 'Bookings', Icon: Ticket },
-  { id: 'expenses', label: 'Expenses', Icon: DollarSign },
+  { id: 'expenses', label: 'Expenses', Icon: Wallet },
   { id: 'files', label: 'Files', Icon: FileText },
   { id: 'lists', label: 'Lists', Icon: ListChecks },
   { id: 'collaboration', label: 'Collaboration', Icon: MessagesSquare },
@@ -78,6 +82,7 @@ const TRIP_TABS = [
 
 const TripDetails = () => {
   const { tripId } = useParams();
+  const { confirm } = useFeedback();
   const { user } = useContext(AuthContext);
   const queryClient = useQueryClient();
 
@@ -104,7 +109,6 @@ const TripDetails = () => {
   const [meetingActionNotice, setMeetingActionNotice] = useState('');
   const [tripActionError, setTripActionError] = useState('');
   const [tripActionNotice, setTripActionNotice] = useState('');
-  const lifecycleChannelRef = useRef(null);
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
 
   useEffect(() => {
@@ -144,10 +148,10 @@ const TripDetails = () => {
       signal,
       isOnline,
     }),
-    // Realtime is primary; 15-second polling is a bounded recovery path if a
-    // subscription is reconnecting or the browser resumes from a network loss.
+    // Server-published lifecycle signals are primary (and every re-subscribe
+    // refetches); this slow poll only bounds staleness if Realtime is down.
     refetchInterval: (query) =>
-      isOnline && !user?.__offlineProfile && !query.state.data?.__offlineSnapshot && query.state.data?.trip_status !== 'ended' ? 15_000 : false,
+      isOnline && !user?.__offlineProfile && !query.state.data?.__offlineSnapshot && query.state.data?.trip_status !== 'ended' ? 60_000 : false,
     refetchOnReconnect: true,
   });
   const isOfflineSnapshot = Boolean(trip?.__offlineSnapshot);
@@ -176,9 +180,8 @@ const TripDetails = () => {
 
   useEffect(() => {
     if (!tripId || !user?.id || !supabase || isOfflineReadOnly) return undefined;
-    const cleanup = subscribeToTripRealtime({ supabase, tripId, userId: user.id, queryClient });
-    lifecycleChannelRef.current = cleanup.channel;
-    return () => { lifecycleChannelRef.current = null; cleanup(); };
+    // The server announces the end of the trip (and other changes) to every member.
+    return subscribeToTripRealtime({ supabase, tripId, userId: user.id, queryClient });
   }, [tripId, user?.id, queryClient, isOnline, isOfflineReadOnly]);
 
   useEffect(() => {
@@ -210,13 +213,6 @@ const TripDetails = () => {
     onSuccess: async () => {
       setTripActionError('');
       setTripActionNotice('Trip marked as ended. Live GPS pings are now stopped.');
-      if (lifecycleChannelRef.current) {
-        lifecycleChannelRef.current.send({
-          type: 'broadcast',
-          event: 'trip_ended',
-          payload: { trip_id: trip.id, ended_at: new Date().toISOString() },
-        });
-      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['trip', tripId, user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['myTrips', user?.id] }),
@@ -250,8 +246,13 @@ const TripDetails = () => {
     });
   };
 
-  const handleEndTrip = () => {
-    if (window.confirm('End this trip now? Live GPS pings and simulation will be permanently stopped.')) {
+  const handleEndTrip = async () => {
+    if (await confirm({
+      title: 'End this trip for everyone?',
+      body: 'Live GPS sharing stops for all members and the trip becomes read-only. This can’t be undone.',
+      confirmLabel: 'End trip',
+      tone: 'danger',
+    })) {
       endTripMutation.mutate();
     }
   };
@@ -291,7 +292,7 @@ const TripDetails = () => {
     queryKey: ['convoyLocations', tripId, user?.id],
     queryFn: ({ signal }) => getConvoyLocations(tripId, { signal }).then((res) => res.data || []),
     enabled: Boolean(tripId && trip && !isOfflineReadOnly),
-    refetchInterval: activeTab === 'overview' || activeTab === 'plan' || (activeTab === 'convoy' && !liveConvoyMembers) ? 15000 : false,
+    refetchInterval: activeTab === 'overview' || activeTab === 'plan' || (activeTab === 'convoy' && !liveConvoyMembers) ? 30_000 : false,
   });
 
   const convoyMembers = liveConvoyMembers || fetchedConvoyMembers;
@@ -302,7 +303,7 @@ const TripDetails = () => {
     queryFn: ({ signal }) => getNextStop(trip.id, { signal }).then((res) => res.data),
     enabled: Boolean(trip?.id && !isOfflineReadOnly && activeTab === 'convoy'),
     staleTime: 0,
-    refetchInterval: 15_000,
+    refetchInterval: 60_000, // itinerary change signals refresh it sooner
   });
   const refreshPlanMeetingPoint = () => Promise.all([
     queryClient.invalidateQueries({ queryKey: ['trip', tripId, user?.id] }),
@@ -425,39 +426,50 @@ const TripDetails = () => {
     }
   };
 
-  const handleTransferHost = (event) => {
+  const handleTransferHost = async (event) => {
     event.preventDefault();
     if (!selectedNewHostId || transferMutation.isPending) return;
     const target = (membersQuery.data || []).find((m) => Number(m.user_id) === Number(selectedNewHostId));
-    if (!window.confirm(`Transfer host ownership to ${target?.name || 'this member'}? You will become a regular member.`)) return;
+    if (!(await confirm({
+      title: `Make ${target?.name || 'this member'} the host?`,
+      body: 'They will manage the plan, members and trip settings. You will become a regular member.',
+      confirmLabel: 'Transfer host',
+    }))) return;
     setMemberActionError(''); setMemberActionNotice(''); transferMutation.mutate(Number(selectedNewHostId));
   };
-  const handleRemoveMember = (member) => {
-    if (removeMutation.isPending || !window.confirm(`Remove ${member.name || 'this member'} from the trip? They will lose access to this trip.`)) return;
+  const handleRemoveMember = async (member) => {
+    if (removeMutation.isPending) return;
+    if (!(await confirm({
+      title: `Remove ${member.name || 'this member'} from the trip?`,
+      body: 'They immediately lose access to the plan, chat, files and live convoy. You can invite them again later.',
+      confirmLabel: 'Remove member',
+      tone: 'danger',
+    }))) return;
     setMemberActionError(''); setMemberActionNotice(''); removeMutation.mutate(Number(member.user_id));
   };
 
   if (isLoading) {
     return (
-      <div className="trip-page-container">
-        <div className="loading-container" style={{ height: '300px' }}>
-          <div className="spinner"></div>
-          <p>Loading trip details...</p>
-        </div>
+      <div className="trip-page-container trip-workspace" aria-busy="true">
+        <div className="skeleton hero-skeleton" />
+        <div className="loading-container" role="status"><div className="spinner" aria-hidden="true" /><p>Loading trip…</p></div>
       </div>
     );
   }
 
   if (errorMsg) {
+    const noAccess = error?.response?.status === 404 || error?.response?.status === 403;
     return (
-      <div className="trip-page-container">
-        <div className="page-header">
-          <Link to="/trips" className="btn btn-secondary btn-sm">
-            &larr; Back to My Trips
-          </Link>
-        </div>
-        <div className="alert alert-error">
-          <p>{errorMsg}</p>
+      <div className="page page--narrow">
+        <div className="empty-state" role="alert">
+          <span className="empty-state__icon" aria-hidden="true"><Users size={22} /></span>
+          <h1 className="empty-state__title">{noAccess ? 'This trip isn’t available to you' : 'This trip couldn’t be loaded'}</h1>
+          <p className="empty-state__text">
+            {noAccess
+              ? 'It may have been removed, or the host may have removed you from it. Ask the host for a new invite if you think this is a mistake.'
+              : errorMsg}
+          </p>
+          <Link to="/trips" className="btn btn-primary">Back to your trips</Link>
         </div>
       </div>
     );
@@ -473,45 +485,55 @@ const TripDetails = () => {
 
   return (
     <div className="trip-page-container trip-workspace">
-      <header className="trip-workspace-header">
-        <div>
-          <Link to="/trips" className="trip-workspace-back"><ArrowLeft size={15} aria-hidden="true" /> My Trips</Link>
-          <div className="trip-workspace-title">
-            <h1>{trip.title}</h1>
-            <span className={`badge ${isHost ? 'badge-host' : 'badge-member'}`}>
-              {isHost ? 'Host' : 'Member'}
-            </span>
-            {isTripEnded && (
-              <span className="badge" style={{ backgroundColor: '#ef4444', color: '#fff' }}>
-                Ended
-              </span>
-            )}
+      <header className="trip-hero" data-phase={tripPhase(trip)}>
+        <div className="trip-hero__art"><DestinationArt destination={trip.destination} title={trip.title} /></div>
+        <div className="trip-hero__body">
+          <Link to="/trips" className="trip-workspace-back"><ArrowLeft size={15} aria-hidden="true" /> All trips</Link>
+          <div className="trip-hero__row">
+            <div className="trip-hero__heading">
+              <div className="trip-hero__badges">
+                <span className={`badge ${tripPhase(trip) === 'live' ? 'badge--live' : tripPhase(trip) === 'ended' ? '' : 'badge--accent'}`}>
+                  {tripPhase(trip) === 'live' && <span className="status-dot status-dot--live" aria-hidden="true" />}
+                  {phaseLabel(trip)}
+                </span>
+                <span className="badge">{isHost ? 'You’re the host' : 'Member'}</span>
+              </div>
+              <h1 className="trip-hero__title">{trip.title}</h1>
+              <div className="trip-workspace-meta">
+                <span><MapPin size={15} aria-hidden="true" /> {trip.destination}</span>
+                <span><CalendarDays size={15} aria-hidden="true" /> {formatTripDates(trip)}</span>
+                {members.length > 0 && (
+                  <span className="trip-hero__members">
+                    <span className="avatar-stack" aria-hidden="true">
+                      {members.slice(0, 4).map((member) => (
+                        <span key={member.user_id} className="avatar" title={member.name}>{initialsOf(member.name)}</span>
+                      ))}
+                    </span>
+                    {members.length} {members.length === 1 ? 'traveller' : 'travellers'}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="page-header-actions">
+              {!isOfflineReadOnly && (
+                <Link to={`/trips/${trip.id}/expenses`} className="btn btn-secondary btn-sm">
+                  <Wallet size={16} aria-hidden="true" />
+                  Expenses &amp; splits
+                </Link>
+              )}
+              {isHost && !isTripEnded && !isOfflineReadOnly && (
+                <button
+                  type="button"
+                  onClick={handleEndTrip}
+                  disabled={endTripMutation.isPending}
+                  className="btn btn-danger-outline btn-sm"
+                >
+                  <Flag size={16} aria-hidden="true" />
+                  {endTripMutation.isPending ? 'Ending…' : 'End trip'}
+                </button>
+              )}
+            </div>
           </div>
-          <div className="trip-workspace-meta">
-            <span><MapPin size={15} aria-hidden="true" /> {trip.destination}</span>
-            <span><CalendarDays size={15} aria-hidden="true" /> {tripDateFormat.formatRange(
-              new Date(`${trip.start_date}T00:00:00Z`), new Date(`${trip.end_date}T00:00:00Z`),
-            )}</span>
-          </div>
-        </div>
-        <div className="page-header-actions">
-          {isHost && !isTripEnded && !isOfflineReadOnly && (
-            <button
-              type="button"
-              onClick={handleEndTrip}
-              disabled={endTripMutation.isPending}
-              className="btn btn-secondary btn-sm trip-workspace-end"
-            >
-              <Flag size={14} />
-              {endTripMutation.isPending ? 'Ending...' : 'End Trip'}
-            </button>
-          )}
-          {!isOfflineReadOnly && (
-            <Link to={`/trips/${trip.id}/expenses`} className="btn btn-primary btn-sm">
-              <DollarSign size={14} style={{ marginRight: '4px' }} />
-              Expenses &amp; Splits
-            </Link>
-          )}
         </div>
       </header>
 
@@ -552,7 +574,7 @@ const TripDetails = () => {
             onClick={() => setActiveTab(id)}
             onKeyDown={(event) => handleTabKey(event, index)}
           >
-            <Icon size={15} />
+            <Icon size={16} aria-hidden="true" />
             <span>{label}</span>
             {id === 'rsvp' && rsvpSummary?.counts?.pending > 0 && (
               <span className="trip-tab-badge">{rsvpSummary.counts.pending}</span>
@@ -560,12 +582,6 @@ const TripDetails = () => {
           </button>
         ))}
       </nav>
-      <label className="trip-workspace-section-picker">
-        Trip section
-        <select value={activeTab} onChange={(event) => setActiveTab(event.target.value)}>
-          {visibleTabs.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-        </select>
-      </label>
 
       {/* Tab 1: Overview (Glance Card + Trip Info & Invite) */}
       {activeTab === 'overview' && (
@@ -721,7 +737,7 @@ const TripDetails = () => {
                     type="text"
                     readOnly
                     value={shareableUrl}
-                    className="share-link-input"
+                    className="share-link-input" aria-label="Invite link"
                   />
                   <button
                     type="button"
@@ -809,6 +825,7 @@ const TripDetails = () => {
             onTripEnded={() => queryClient.invalidateQueries({ queryKey: ['trip', tripId, user?.id] })}
             isEnded={isTripEnded}
             tripStatus={trip.status || (isTripEnded ? 'ended' : 'active')}
+            realtimeEpoch={trip.realtime_epoch ?? 1}
             destination={routeDestination}
             route={routeRenderState}
             simulateTimeout={isDevSimulateTimeout}

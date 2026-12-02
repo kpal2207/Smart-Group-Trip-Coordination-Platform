@@ -3,12 +3,12 @@
    ========================================================================== */
 
 .convoy-tracker-container {
-  background: #0f172a;
-  color: #f8fafc;
+  background: var(--color-surface);
+  color: var(--color-text);
   border-radius: 16px;
   padding: 24px;
   margin-top: 24px;
-  border: 1px solid rgba(56, 189, 248, 0.2);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   position: relative;
   overflow: hidden;
@@ -23,14 +23,14 @@
   flex-wrap: wrap;
   gap: 16px;
   margin-bottom: 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid var(--color-border);
   padding-bottom: 16px;
 }
 
 .convoy-title-group h2 {
   font-size: 1.4rem;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--color-text);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -39,7 +39,7 @@
 
 .convoy-sub {
   font-size: 0.85rem;
-  color: #94a3b8;
+  color: var(--color-text-3);
   margin: 0;
 }
 
@@ -47,9 +47,9 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: rgba(16, 185, 129, 0.15);
-  border: 1px solid #10b981;
-  color: #34d399;
+  background: var(--color-live-soft);
+  border: 1px solid --color-live;
+  color: var(--color-live);
   padding: 6px 14px;
   border-radius: 9999px;
   font-size: 0.82rem;
@@ -58,17 +58,17 @@
 }
 
 .convoy-status-pill.offline {
-  background: rgba(148, 163, 184, 0.15);
-  border-color: #64748b;
-  color: #cbd5e1;
+  background: var(--color-surface-3);
+  border-color: var(--color-border-strong);
+  color: var(--color-text-2);
 }
 
 .pulse-dot-green {
   width: 8px;
   height: 8px;
-  background-color: #10b981;
+  background-color: var(--color-live);
   border-radius: 50%;
-  box-shadow: 0 0 10px #10b981;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-live) 35%, transparent);
   animation: pulse-ring 2s infinite ease-in-out;
 }
 
@@ -85,9 +85,9 @@
 
 /* Lag Warning Alert Banner */
 .convoy-lag-alert-banner {
-  background: rgba(239, 68, 68, 0.15);
-  border: 1.5px solid #ef4444;
-  color: #fca5a5;
+  background: var(--color-danger-soft);
+  border: 1.5px solid --color-danger;
+  color: var(--color-danger);
   padding: 14px 18px;
   border-radius: 12px;
   margin-bottom: 20px;
@@ -98,19 +98,19 @@
 }
 
 @keyframes alert-fade {
-  from { box-shadow: 0 0 0 rgba(239, 68, 68, 0.2); }
-  to { box-shadow: 0 0 20px rgba(239, 68, 68, 0.4); }
+  from { box-shadow: 0 0 0 color-mix(in srgb, var(--color-danger) 20%, transparent); }
+  to { box-shadow: 0 0 20px color-mix(in srgb, var(--color-danger) 35%, transparent); }
 }
 
 .convoy-lag-alert-title {
   font-weight: 700;
-  color: #fee2e2;
+  color: var(--color-danger);
   font-size: 0.95rem;
 }
 
 .convoy-lag-alert-desc {
   font-size: 0.85rem;
-  color: #fca5a5;
+  color: var(--color-danger);
   margin-top: 2px;
 }
 
@@ -123,8 +123,8 @@
 }
 
 .convoy-control-card {
-  background: rgba(30, 41, 59, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 14px 16px;
   display: flex;
@@ -147,31 +147,31 @@
 }
 
 .convoy-btn-primary {
-  background: #0284c7;
-  color: #ffffff;
+  background: var(--color-accent);
+  color: #fff;
 }
 
 .convoy-btn-primary:hover {
-  background: #0369a1;
+  background: var(--color-accent);
 }
 
 .convoy-btn-danger {
-  background: #dc2626;
-  color: #ffffff;
+  background: var(--color-danger-strong);
+  color: #fff;
 }
 
 .convoy-btn-danger:hover {
-  background: #b91c1c;
+  background: var(--color-danger-strong);
 }
 
 .convoy-btn-secondary {
-  background: rgba(255, 255, 255, 0.08);
-  color: #e2e8f0;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: var(--color-surface-3);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
 }
 
 .convoy-btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--color-surface-3);
 }
 
 /* Radar & Telemetry Layout */
@@ -189,8 +189,8 @@
 
 /* Radar Canvas Container */
 .radar-display-panel {
-  background: radial-gradient(circle at center, #0f172a 0%, #030712 100%);
-  border: 1px solid rgba(56, 189, 248, 0.2);
+  background: radial-gradient(circle at center, var(--color-surface) 0%, var(--color-bg-subtle) 100%);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
   border-radius: 14px;
   padding: 20px;
   display: flex;
@@ -223,7 +223,7 @@
   gap: 16px;
   margin-top: 14px;
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: var(--color-text-3);
   flex-wrap: wrap;
   justify-content: center;
 }
@@ -242,8 +242,8 @@
 
 /* Convoy Roster & Telemetry Feed */
 .convoy-roster-panel {
-  background: rgba(30, 41, 59, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
   border-radius: 14px;
   padding: 18px;
   display: flex;
@@ -253,7 +253,7 @@
 .convoy-roster-header {
   font-size: 0.95rem;
   font-weight: 700;
-  color: #e2e8f0;
+  color: var(--color-text);
   margin-bottom: 12px;
   display: flex;
   justify-content: space-between;
@@ -261,8 +261,8 @@
 }
 
 .convoy-member-card {
-  background: rgba(15, 23, 42, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   padding: 12px 14px;
   margin-bottom: 10px;
@@ -270,13 +270,13 @@
 }
 
 .convoy-member-card.is-leader {
-  border-color: rgba(56, 189, 248, 0.5);
-  background: rgba(14, 165, 233, 0.08);
+  border-color: color-mix(in srgb, var(--color-accent) 50%, transparent);
+  background: var(--color-accent-soft);
 }
 
 .convoy-member-card.is-lagging {
-  border-color: rgba(239, 68, 68, 0.6);
-  background: rgba(239, 68, 68, 0.08);
+  border-color: color-mix(in srgb, var(--color-danger) 60%, transparent);
+  background: var(--color-danger-soft);
 }
 
 .member-top-row {
@@ -289,7 +289,7 @@
 .member-name-tag {
   font-size: 0.9rem;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--color-text);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -299,8 +299,8 @@
   font-size: 0.85rem;
   font-family: monospace;
   font-weight: 700;
-  color: #38bdf8;
-  background: rgba(56, 189, 248, 0.15);
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
   padding: 2px 8px;
   border-radius: 6px;
 }
@@ -312,8 +312,8 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  background: rgba(30, 41, 59, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   padding: 10px 16px;
   margin-bottom: 20px;
@@ -322,7 +322,7 @@
 
 .status-legend-title {
   font-weight: 600;
-  color: #94a3b8;
+  color: var(--color-text-3);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   font-size: 0.74rem;
@@ -346,27 +346,27 @@
 }
 
 .status-legend-badge.badge-fresh {
-  background: rgba(16, 185, 129, 0.12);
-  color: #34d399;
-  border: 1px solid rgba(16, 185, 129, 0.3);
+  background: var(--color-live-soft);
+  color: var(--color-live);
+  border: 1px solid color-mix(in srgb, var(--color-live) 35%, transparent);
 }
 
 .status-legend-badge.badge-stale {
-  background: rgba(245, 158, 11, 0.12);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
 }
 
 .status-legend-badge.badge-unavailable {
-  background: rgba(148, 163, 184, 0.12);
-  color: #cbd5e1;
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: var(--color-surface-3);
+  color: var(--color-text-2);
+  border: 1px solid var(--color-border-strong);
 }
 
 .status-legend-badge.badge-ghost {
-  background: rgba(168, 85, 247, 0.12);
-  color: #c084fc;
-  border: 1px solid rgba(168, 85, 247, 0.3);
+  background: color-mix(in srgb, var(--color-ghost) 12%, transparent);
+  color: var(--color-ghost);
+  border: 1px solid color-mix(in srgb, var(--color-ghost) 30%, transparent);
 }
 
 .status-legend-badge .dot {
@@ -375,10 +375,10 @@
   border-radius: 50%;
 }
 
-.dot-fresh { background: #10b981; }
-.dot-stale { background: #f59e0b; }
-.dot-unavailable { background: #94a3b8; }
-.dot-ghost { background: #a855f7; }
+.dot-fresh { background: var(--color-live); }
+.dot-stale { background: var(--color-warning); }
+.dot-unavailable { background: var(--color-surface-3); }
+.dot-ghost { background: var(--color-ghost); }
 
 /* Member Card Status Pills */
 .member-status-pill {
@@ -392,24 +392,24 @@
 }
 
 .member-status-pill.pill-fresh {
-  background: rgba(16, 185, 129, 0.15);
-  color: #34d399;
+  background: var(--color-live-soft);
+  color: var(--color-live);
 }
 
 .member-status-pill.pill-stale {
-  background: rgba(245, 158, 11, 0.15);
-  color: #fbbf24;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
 .member-status-pill.pill-unavailable {
-  background: rgba(148, 163, 184, 0.15);
-  color: #94a3b8;
+  background: var(--color-surface-3);
+  color: var(--color-text-3);
 }
 
 .member-status-pill.pill-ghost {
-  background: rgba(168, 85, 247, 0.18);
-  color: #c084fc;
-  border: 1px solid rgba(168, 85, 247, 0.4);
+  background: color-mix(in srgb, var(--color-ghost) 18%, transparent);
+  color: var(--color-ghost);
+  border: 1px solid color-mix(in srgb, var(--color-ghost) 40%, transparent);
 }
 
 .member-metrics-row {
@@ -417,18 +417,18 @@
   align-items: center;
   gap: 14px;
   font-size: 0.78rem;
-  color: #94a3b8;
+  color: var(--color-text-3);
 }
 
 .metric-highlight {
-  color: #f1f5f9;
+  color: var(--color-text);
   font-weight: 500;
 }
 
 /* 4-Car Convoy Highway Simulation Controls (Sprint 2 Issue #3) */
 .convoy-sim-scenario-bar {
-  background: rgba(15, 23, 42, 0.9);
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: var(--color-surface);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
   border-radius: 12px;
   padding: 12px 16px;
   margin-bottom: 20px;
@@ -447,9 +447,9 @@
 }
 
 .sim-badge {
-  background: rgba(56, 189, 248, 0.15);
-  border: 1px solid #38bdf8;
-  color: #38bdf8;
+  background: var(--color-accent-soft);
+  border: 1px solid --color-accent;
+  color: var(--color-accent);
   padding: 3px 8px;
   border-radius: 6px;
   font-size: 0.72rem;
@@ -459,7 +459,7 @@
 
 .sim-route-text {
   font-size: 0.8rem;
-  color: #cbd5e1;
+  color: var(--color-text-2);
 }
 
 .convoy-sim-scenario-buttons {
@@ -470,9 +470,9 @@
 }
 
 .sim-phase-btn {
-  background: rgba(30, 41, 59, 0.8);
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  color: #cbd5e1;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text-2);
   padding: 6px 12px;
   border-radius: 8px;
   font-size: 0.78rem;
@@ -482,16 +482,16 @@
 }
 
 .sim-phase-btn:hover {
-  background: rgba(51, 65, 85, 0.9);
-  color: #ffffff;
-  border-color: rgba(56, 189, 248, 0.5);
+  background: var(--color-surface-3);
+  color: var(--color-text);
+  border-color: color-mix(in srgb, var(--color-accent) 50%, transparent);
 }
 
 .sim-phase-btn.active {
-  background: #0284c7;
-  border-color: #38bdf8;
-  color: #ffffff;
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.4);
+  background: var(--color-accent);
+  border-color: --color-accent;
+  color: #fff;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
 
 /* ==========================================================================
@@ -521,8 +521,8 @@
   height: 340px; /* explicit height: Leaflet renders nothing without one */
   border-radius: 10px;
   overflow: hidden;
-  border: 1px solid rgba(56, 189, 248, 0.25);
-  background: #0b1220;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
+  background: var(--color-bg-subtle);
 }
 
 @media (max-width: 600px) {
@@ -534,7 +534,7 @@
 .convoy-map.leaflet-container {
   width: 100%;
   height: 100%;
-  background: #0b1220;
+  background: var(--color-bg-subtle);
   font-family: inherit;
 }
 
@@ -549,9 +549,9 @@
   gap: 6px;
   padding: 6px 10px;
   border-radius: 8px;
-  border: 1px solid rgba(56, 189, 248, 0.5);
-  background: rgba(15, 23, 42, 0.92);
-  color: #e2e8f0;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 50%, transparent);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
@@ -559,9 +559,9 @@
 }
 
 .convoy-map-fit:hover:not(:disabled) {
-  background: #0284c7;
-  border-color: #38bdf8;
-  color: #ffffff;
+  background: var(--color-accent);
+  border-color: --color-accent;
+  color: #fff;
 }
 
 .convoy-map-fit:disabled {
@@ -581,8 +581,8 @@
   gap: 4px;
   padding: 16px;
   text-align: center;
-  background: rgba(3, 7, 18, 0.55);
-  color: #e2e8f0;
+  background: var(--color-overlay);
+  color: var(--color-text);
   font-size: 0.82rem;
   pointer-events: none; /* map stays pannable underneath */
 }
@@ -592,7 +592,7 @@
 }
 
 .convoy-map-empty span {
-  color: #94a3b8;
+  color: var(--color-text-3);
 }
 
 /* Marker pins */
@@ -612,9 +612,9 @@
 
 /* Permanent name labels */
 .leaflet-tooltip.convoy-map-label {
-  background: rgba(15, 23, 42, 0.92);
-  color: #f8fafc;
-  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
   border-radius: 6px;
   padding: 2px 6px;
   font-size: 0.7rem;
@@ -624,14 +624,14 @@
 }
 
 .leaflet-tooltip-top.convoy-map-label::before {
-  border-top-color: rgba(15, 23, 42, 0.92);
+  border-top-color: var(--color-border);
 }
 
 /* Popups, themed for the dark dashboard */
 .convoy-map-popup .leaflet-popup-content-wrapper {
-  background: #0f172a;
-  color: #f8fafc;
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
   border-radius: 10px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
@@ -643,16 +643,16 @@
 }
 
 .convoy-map-popup .leaflet-popup-tip {
-  background: #0f172a;
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: var(--color-surface);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
 
 .convoy-map-popup a.leaflet-popup-close-button {
-  color: #94a3b8;
+  color: var(--color-text-3);
 }
 
 .convoy-map-popup a.leaflet-popup-close-button:hover {
-  color: #ffffff;
+  color: var(--color-text);
 }
 
 .cm-popup-title {
@@ -669,8 +669,8 @@
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.05em;
-  color: #38bdf8;
-  border: 1px solid #38bdf8;
+  color: var(--color-accent);
+  border: 1px solid --color-accent;
   border-radius: 4px;
   padding: 1px 5px;
 }
@@ -686,33 +686,33 @@
 }
 
 .cm-badge--fresh {
-  color: #34d399;
-  background: rgba(16, 185, 129, 0.15);
-  border-color: #10b981;
+  color: var(--color-live);
+  background: var(--color-live-soft);
+  border-color: --color-live;
 }
 
 .cm-badge--stale {
-  color: #fde047;
-  background: rgba(234, 179, 8, 0.15);
-  border-color: #eab308;
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+  border-color: var(--color-warning);
 }
 
 .cm-badge--unavailable {
-  color: #e2e8f0;
-  background: rgba(148, 163, 184, 0.15);
-  border-color: #94a3b8;
+  color: var(--color-text);
+  background: var(--color-surface-3);
+  border-color: var(--color-border-strong);
 }
 
 .cm-badge--ghost {
-  color: #c4b5fd;
-  background: rgba(139, 92, 246, 0.15);
-  border-color: #8b5cf6;
+  color: var(--color-ghost);
+  background: var(--color-ghost-soft);
+  border-color: --color-ghost;
 }
 
 .cm-popup-note {
   margin: 8px 0 0;
   font-size: 0.72rem;
-  color: #c4b5fd;
+  color: var(--color-ghost);
 }
 
 .cm-rows {
@@ -723,12 +723,12 @@
 }
 
 .cm-rows dt {
-  color: #94a3b8;
+  color: var(--color-text-3);
 }
 
 .cm-rows dd {
   margin: 0;
-  color: #f1f5f9;
+  color: var(--color-text);
   font-weight: 500;
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -741,7 +741,7 @@
 .convoy-map-note {
   margin-top: 8px;
   font-size: 0.74rem;
-  color: #94a3b8;
+  color: var(--color-text-3);
   text-align: center;
 }
 
@@ -756,27 +756,27 @@
   margin-bottom: 10px;
   border-radius: 10px;
   font-size: 0.78rem;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(15, 23, 42, 0.85);
-  color: #e2e8f0;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
 }
 
 .convoy-route-banner--osrm {
-  border-color: rgba(56, 189, 248, 0.4);
-  background: rgba(14, 165, 233, 0.1);
+  border-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+  background: var(--color-accent-soft);
 }
 
 .convoy-route-banner--straight_line {
-  border-color: rgba(245, 158, 11, 0.55);
-  background: rgba(245, 158, 11, 0.14);
-  color: #fef3c7;
+  border-color: color-mix(in srgb, var(--color-warning) 55%, transparent);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
 }
 
 .convoy-route-banner--error,
 .convoy-route-banner--invalid_geometry {
-  border-color: rgba(239, 68, 68, 0.5);
-  background: rgba(239, 68, 68, 0.12);
-  color: #fecaca;
+  border-color: color-mix(in srgb, var(--color-danger) 50%, transparent);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
 }
 
 .convoy-route-banner-main {
@@ -798,19 +798,19 @@
 }
 
 .convoy-route-badge--osrm {
-  background: rgba(56, 189, 248, 0.2);
-  border: 1px solid #38bdf8;
-  color: #7dd3fc;
+  background: var(--color-accent-soft);
+  border: 1px solid --color-accent;
+  color: var(--color-accent);
 }
 
 .convoy-route-badge--fallback {
-  background: rgba(245, 158, 11, 0.22);
-  border: 1px solid #f59e0b;
-  color: #fde68a;
+  background: var(--color-warning-soft);
+  border: 1px solid --color-warning;
+  color: var(--color-warning);
 }
 
 .convoy-route-meta {
-  color: #cbd5e1;
+  color: var(--color-text-2);
   font-weight: 500;
 }
 
@@ -824,15 +824,15 @@
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 6px;
-  background: rgba(15, 23, 42, 0.75);
-  border: 1px dashed rgba(251, 191, 36, 0.65);
-  color: #fcd34d;
+  background: var(--color-surface);
+  border: 1px dashed color-mix(in srgb, var(--color-warning) 65%, transparent);
+  color: var(--color-warning);
 }
 
 .convoy-route-demo-btn {
-  background: rgba(30, 41, 59, 0.9);
-  border: 1px solid rgba(148, 163, 184, 0.4);
-  color: #e2e8f0;
+  background: var(--color-surface-2);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text);
   padding: 4px 10px;
   border-radius: 7px;
   font-size: 0.72rem;
@@ -842,8 +842,8 @@
 }
 
 .convoy-route-demo-btn:hover:not(:disabled) {
-  background: rgba(51, 65, 85, 0.95);
-  border-color: #38bdf8;
+  background: var(--color-surface-3);
+  border-color: --color-accent;
 }
 
 .convoy-route-demo-btn:disabled {
@@ -852,9 +852,9 @@
 }
 
 .convoy-route-demo-btn.active {
-  background: rgba(245, 158, 11, 0.25);
-  border-color: #f59e0b;
-  color: #fde68a;
+  background: var(--color-warning-soft);
+  border-color: --color-warning;
+  color: var(--color-warning);
 }
 
 .convoy-map-hint-pill {
@@ -865,25 +865,25 @@
   z-index: 900;
   padding: 6px 10px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.88);
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  color: #cbd5e1;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text-2);
   font-size: 0.74rem;
   text-align: center;
   pointer-events: none;
 }
 
 .leaflet-tooltip.convoy-map-label--destination {
-  border-color: rgba(244, 63, 94, 0.7);
-  color: #ffe4e6;
+  border-color: var(--color-danger);
+  color: var(--color-danger-soft);
 }
 
 .cm-dest-tag {
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.05em;
-  color: #fb7185;
-  border: 1px solid #fb7185;
+  color: var(--color-danger);
+  border: 1px solid --color-danger;
   border-radius: 4px;
   padding: 1px 5px;
 }
@@ -891,16 +891,16 @@
 .cm-popup-dest-sub {
   margin: 0 0 6px;
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: var(--color-text-3);
 }
 
 .cm-popup-fallback-note {
   margin: 6px 0 8px;
   padding: 4px 8px;
   border-radius: 6px;
-  background: rgba(245, 158, 11, 0.16);
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  color: #fde68a;
+  background: var(--color-warning-soft);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+  color: var(--color-warning);
   font-size: 0.72rem;
   font-weight: 600;
 }
@@ -914,12 +914,12 @@
 
 .legend-route-line.is-osrm {
   border-top-style: solid;
-  border-top-color: #38bdf8;
+  border-top-color: --color-accent;
 }
 
 .legend-route-line.is-fallback {
   border-top-style: dashed;
-  border-top-color: #f59e0b;
+  border-top-color: --color-warning;
 }
 
 /* ==========================================================================
@@ -927,8 +927,8 @@
    ========================================================================== */
 
 .sos-sender-panel {
-  background: rgba(127, 29, 29, 0.16);
-  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: var(--color-danger-soft);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 45%, transparent);
   border-radius: 14px;
   padding: 16px;
   margin-bottom: 18px;
@@ -955,17 +955,17 @@
   margin: 0;
   font-size: 1rem;
   font-weight: 700;
-  color: #fecaca;
+  color: var(--color-danger);
 }
 
 .sos-sender-title-row p {
   margin: 2px 0 0;
   font-size: 0.78rem;
-  color: #cbd5e1;
+  color: var(--color-text-2);
 }
 
 .sos-icon-alert {
-  color: #f87171;
+  color: var(--color-danger);
   flex-shrink: 0;
   margin-top: 2px;
 }
@@ -984,17 +984,17 @@
   gap: 6px;
   padding: 6px 11px;
   border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  background: rgba(15, 23, 42, 0.75);
-  color: #e2e8f0;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
 }
 
 .sos-siren-toggle.enabled {
-  border-color: rgba(248, 113, 113, 0.55);
-  color: #fecaca;
+  border-color: color-mix(in srgb, var(--color-danger) 55%, transparent);
+  color: var(--color-danger);
 }
 
 .sos-compose-row {
@@ -1006,7 +1006,7 @@
 .sos-note-label {
   font-size: 0.75rem;
   font-weight: 600;
-  color: #cbd5e1;
+  color: var(--color-text-2);
 }
 
 .sos-note-input {
@@ -1014,9 +1014,9 @@
   box-sizing: border-box;
   padding: 9px 12px;
   border-radius: 8px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  background: rgba(15, 23, 42, 0.85);
-  color: #f8fafc;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 0.85rem;
 }
 
@@ -1032,9 +1032,9 @@
   width: 100%;
   padding: 12px 18px;
   border-radius: 10px;
-  border: 1px solid #ef4444;
-  background: linear-gradient(135deg, #b91c1c, #dc2626);
-  color: #ffffff;
+  border: 1px solid --color-danger;
+  background: linear-gradient(135deg, var(--color-danger-strong), var(--color-danger-strong));
+  color: #fff;
   font-size: 0.92rem;
   font-weight: 700;
   cursor: pointer;
@@ -1043,8 +1043,8 @@
 }
 
 .sos-hold-btn.is-holding {
-  border-color: #fca5a5;
-  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.35);
+  border-color: --color-danger;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 35%, transparent);
 }
 
 .sos-hold-progress-fill {
@@ -1052,7 +1052,7 @@
   top: 0;
   left: 0;
   bottom: 0;
-  background: rgba(254, 202, 202, 0.32);
+  background: var(--color-danger-soft);
   transition: width 80ms linear;
   pointer-events: none;
 }
@@ -1074,8 +1074,8 @@
   gap: 12px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: rgba(220, 38, 38, 0.28);
-  border: 1px solid #f87171;
+  background: var(--color-danger-soft);
+  border: 1px solid --color-danger;
 }
 
 .sos-countdown-text {
@@ -1085,12 +1085,12 @@
 }
 
 .sos-countdown-text strong {
-  color: #fee2e2;
+  color: var(--color-danger);
   font-size: 0.95rem;
 }
 
 .sos-countdown-text span {
-  color: #fecaca;
+  color: var(--color-danger);
   font-size: 0.78rem;
 }
 
@@ -1114,14 +1114,14 @@
 }
 
 .sos-cancel-window-btn {
-  background: #0f172a;
-  color: #f8fafc;
-  border: 1px solid #cbd5e1;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-strong);
 }
 
 .sos-send-now-btn {
-  background: #ef4444;
-  color: #ffffff;
+  background: var(--color-danger-strong);
+  color: #fff;
 }
 
 .sos-feedback-pill {
@@ -1132,32 +1132,32 @@
 }
 
 .sos-feedback-pill.is-info {
-  background: rgba(56, 189, 248, 0.14);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  color: #bae6fd;
+  background: var(--color-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+  color: var(--color-accent);
 }
 
 .sos-feedback-pill.is-sent {
-  background: rgba(16, 185, 129, 0.16);
-  border: 1px solid rgba(16, 185, 129, 0.45);
-  color: #a7f3d0;
+  background: var(--color-live-soft);
+  border: 1px solid color-mix(in srgb, var(--color-live) 45%, transparent);
+  color: var(--color-live);
 }
 
 .sos-feedback-pill.is-cancelled {
-  background: rgba(245, 158, 11, 0.16);
-  border: 1px solid rgba(245, 158, 11, 0.45);
-  color: #fde68a;
+  background: var(--color-warning-soft);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
+  color: var(--color-warning);
 }
 
 .sos-feedback-pill.is-error {
-  background: rgba(239, 68, 68, 0.18);
-  border: 1px solid rgba(239, 68, 68, 0.5);
-  color: #fecaca;
+  background: var(--color-danger-soft);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 50%, transparent);
+  color: var(--color-danger);
 }
 
 .sos-offline-draft-card {
-  background: rgba(15, 23, 42, 0.9);
-  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: var(--color-surface);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
   border-radius: 10px;
   padding: 12px;
 }
@@ -1168,7 +1168,7 @@
   flex-wrap: wrap;
   gap: 8px;
   font-size: 0.78rem;
-  color: #fde68a;
+  color: var(--color-warning);
   margin-bottom: 8px;
 }
 
@@ -1176,8 +1176,8 @@
   margin: 0 0 10px;
   padding: 10px;
   border-radius: 8px;
-  background: rgba(30, 41, 59, 0.9);
-  color: #f8fafc;
+  background: var(--color-surface-2);
+  color: var(--color-text);
   font-size: 0.78rem;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1194,7 +1194,7 @@
   flex-direction: column;
   gap: 8px;
   padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid var(--color-border);
 }
 
 .sos-active-list-title {
@@ -1202,7 +1202,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #fecaca;
+  color: var(--color-danger);
 }
 
 .sos-active-item {
@@ -1213,24 +1213,24 @@
   gap: 10px;
   padding: 10px 12px;
   border-radius: 10px;
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: var(--color-surface);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 35%, transparent);
 }
 
 .sos-active-item strong {
   font-size: 0.85rem;
-  color: #fee2e2;
+  color: var(--color-danger);
 }
 
 .sos-active-item p {
   margin: 3px 0;
   font-size: 0.8rem;
-  color: #cbd5e1;
+  color: var(--color-text-2);
 }
 
 .sos-active-coords {
   font-size: 0.74rem;
-  color: #7dd3fc;
+  color: var(--color-accent);
 }
 
 .sos-active-item-actions {
@@ -1252,19 +1252,19 @@
 }
 
 .sos-item-btn.cancel {
-  background: rgba(148, 163, 184, 0.18);
-  border-color: rgba(148, 163, 184, 0.4);
-  color: #e2e8f0;
+  background: var(--color-surface-3);
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
 }
 
 .sos-item-btn.ack {
-  background: rgba(245, 158, 11, 0.18);
-  border-color: rgba(245, 158, 11, 0.45);
-  color: #fde68a;
+  background: var(--color-warning-soft);
+  border-color: color-mix(in srgb, var(--color-warning) 45%, transparent);
+  color: var(--color-warning);
 }
 
 .sos-item-btn.resolve {
-  background: rgba(16, 185, 129, 0.2);
-  border-color: rgba(16, 185, 129, 0.5);
-  color: #a7f3d0;
+  background: var(--color-live-soft);
+  border-color: color-mix(in srgb, var(--color-live) 50%, transparent);
+  color: var(--color-live);
 }

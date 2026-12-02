@@ -88,11 +88,11 @@
 .admin-chart-bar {
   height: 100%;
   border-radius: inherit;
-  background: #2563eb;
+  background: var(--color-accent);
 }
 
-.admin-chart-bar--muted { background: #64748b; }
-.admin-chart-bar--alert { background: #b91c1c; }
+.admin-chart-bar--muted { background: var(--color-surface-3); }
+.admin-chart-bar--alert { background: var(--color-danger-strong); }
 
 .admin-filter {
   display: inline-flex;

@@ -127,7 +127,7 @@ const DisputeModal = ({ mode, expense, dispute, members, isOpen, onClose, onSucc
               <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
                 Cancel
               </button>
-              <button type="submit" className="btn btn-primary btn-sm" style={{ background: '#ef4444', borderColor: '#ef4444' }} disabled={isSubmitting}>
+              <button type="submit" className="btn btn-danger btn-sm" disabled={isSubmitting}>
                 {isSubmitting ? 'Submitting...' : 'Submit Dispute'}
               </button>
             </div>
@@ -135,8 +135,8 @@ const DisputeModal = ({ mode, expense, dispute, members, isOpen, onClose, onSucc
         ) : (
           <form onSubmit={handleSubmit}>
             {dispute && (
-              <div style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', borderRadius: '6px', padding: '12px', marginBottom: '16px' }}>
-                <div style={{ fontWeight: 600, color: '#f87171' }}>Disputed by: {dispute.raised_by_name}</div>
+              <div style={{ background: 'var(--color-danger-soft)', border: '1px solid var(--danger-border)', borderRadius: '6px', padding: '12px', marginBottom: '16px' }}>
+                <div style={{ fontWeight: 600, color: 'var(--color-danger)' }}>Disputed by: {dispute.raised_by_name}</div>
                 <p style={{ margin: '4px 0 0 0', fontSize: '0.9rem' }}>"{dispute.reason}"</p>
               </div>
             )}
@@ -168,7 +168,7 @@ const DisputeModal = ({ mode, expense, dispute, members, isOpen, onClose, onSucc
                     />
                   </div>
                 ))}
-                <div style={{ textAlign: 'right', marginTop: '10px', fontSize: '0.85rem', color: Math.abs(currentTotalCustom - parseFloat(expense.amount)) < 0.05 ? '#34d399' : '#f87171' }}>
+                <div style={{ textAlign: 'right', marginTop: '10px', fontSize: '0.85rem', color: Math.abs(currentTotalCustom - parseFloat(expense.amount)) < 0.05 ? 'var(--color-live)' : 'var(--color-danger)' }}>
                   Total: {currentTotalCustom.toFixed(2)} / {parseFloat(expense.amount).toFixed(2)}
                 </div>
               </div>
