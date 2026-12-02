@@ -4,7 +4,7 @@ import pytest
 
 from app.models.trip import MemberRole, TripMember
 from app.models.user import User
-from app.services.auth import hash_password
+from app.services.auth import create_access_token, hash_password
 
 
 VALID_TRIP = {
@@ -47,12 +47,7 @@ def outsider_user(db):
 
 @pytest.fixture
 def outsider_auth_header(client, outsider_user):
-    response = client.post(
-        "/auth/login",
-        json={"email": "outside@example.com", "password": "Test1234!"},
-    )
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+    return {"Authorization": f"Bearer {create_access_token({'sub': outsider_user.email})}"}
 
 
 def test_member_list_is_visible_to_members_and_contains_names(

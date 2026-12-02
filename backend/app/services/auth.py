@@ -1,11 +1,12 @@
 import json
 import urllib.request
 from datetime import datetime, timedelta, timezone
-from jose import JWTError, jwt
+from jose import jwt
+from jose.exceptions import JOSEError
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from app.config import settings
-from jose.exceptions import JWKError
+
 # Initialize password hasher with Argon2
 password_hash_manager = PasswordHash((Argon2Hasher(),))
 
@@ -33,11 +34,6 @@ def hash_password(password: str) -> str:
     return password_hash_manager.hash(password)
 
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verify a password against its hash."""
-    return password_hash_manager.verify(plain_password, hashed_password)
-
-
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     """
     Create a JWT access token. Include 'sub' (user email) and 'exp' in payload.
@@ -57,17 +53,29 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     return encoded_jwt
 
 
+# Supabase signs user access tokens with an asymmetric ES256 key published in
+# its JWKS. Accepting only ES256 there prevents algorithm-confusion attacks
+# (e.g. an HS256 token "signed" with public key material).
+SUPABASE_JWT_ALGORITHMS = ["ES256"]
+_DECODE_OPTIONS = {"require_exp": True}
+
+
 def decode_access_token(token: str) -> dict | None:
     """
-    Decode and validate a JWT token (supports Supabase ES256/HS256 tokens and local HS256).
+    Decode and validate a JWT. Returns the claims, or None for any token that is
+    malformed, expired, incorrectly signed or uses a disallowed algorithm.
+
+    1. Server-issued HS256 tokens signed with SECRET_KEY (used by the test suite).
+    2. Supabase ES256 tokens verified against the project's JWKS.
     """
-    # 1. Try local settings SECRET_KEY first (for test suite and custom JWTs)
     try:
-        return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-    except JWTError:
+        return jwt.decode(
+            token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM], options=_DECODE_OPTIONS
+        )
+    except (JOSEError, ValueError, TypeError):
+        # JOSEError covers JWTError, JWKError, ExpiredSignatureError, etc.
         pass
 
-    # 2. Try Supabase JWKS (for Supabase ECC P-256 / ES256 and HS256 tokens)
     if settings.SUPABASE_URL:
         jwks = _get_supabase_jwks(settings.SUPABASE_URL)
         if jwks:
@@ -75,11 +83,10 @@ def decode_access_token(token: str) -> dict | None:
                 return jwt.decode(
                     token,
                     jwks,
-                    algorithms=["ES256", "HS256"],
-                    options={"verify_aud": False},
+                    algorithms=SUPABASE_JWT_ALGORITHMS,
+                    options={**_DECODE_OPTIONS, "verify_aud": False},
                 )
-            except (JWTError, JWKError):
+            except (JOSEError, ValueError, TypeError):
                 pass
 
     return None
-

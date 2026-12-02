@@ -19,7 +19,8 @@ class Settings(BaseSettings):
     DATABASE_PORT: int = 5432
     DATABASE_NAME: str = "postgres"
     SUPABASE_URL: str = ""
-    SECRET_KEY: str = Field(min_length=1)
+    # Signs server-issued HS256 tokens; generate with `openssl rand -hex 32`.
+    SECRET_KEY: str = Field(min_length=32)
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     FRONTEND_URL: str = "http://localhost:5173"

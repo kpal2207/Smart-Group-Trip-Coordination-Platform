@@ -49,7 +49,7 @@ def setup_env(db_url: str):
         os.environ["DATABASE_PORT"] = str(url.port or 5432)
         os.environ["DATABASE_NAME"] = url.database or "postgres"
 
-    os.environ.setdefault("SECRET_KEY", "migration-verification-secret")
+    os.environ.setdefault("SECRET_KEY", "migration-verification-secret-0123456789")
     os.environ.setdefault("ALGORITHM", "HS256")
     os.environ.setdefault("ACCESS_TOKEN_EXPIRE_MINUTES", "60")
     os.environ.setdefault("FRONTEND_URL", "http://localhost:5173")

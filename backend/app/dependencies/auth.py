@@ -15,15 +15,13 @@ def _extract_verified_email(payload: dict) -> str | None:
     Extract an email identity from trusted top-level JWT claims only.
     - Supabase tokens place the verified address in top-level 'email'.
     - Local HS256 tokens place the user's email in 'sub'.
-    Never falls back to mutable 'user_metadata.email'.
+    Never falls back to mutable 'user_metadata.email' (users can edit it).
+    Non-string or oversized values (users.email is VARCHAR(255)) are rejected.
     """
-    top_email = payload.get("email")
-    if isinstance(top_email, str) and "@" in top_email:
-        return top_email
-
-    sub = payload.get("sub")
-    if isinstance(sub, str) and "@" in sub:
-        return sub
+    for claim in ("email", "sub"):
+        value = payload.get(claim)
+        if isinstance(value, str) and "@" in value and len(value) <= 255:
+            return value
 
     return None
 
@@ -69,7 +67,10 @@ def get_current_user(
         metadata = payload.get("user_metadata")
         if not isinstance(metadata, dict):
             metadata = {}
-        name = metadata.get("name") or metadata.get("full_name") or email.split("@")[0]
+        name = metadata.get("name") or metadata.get("full_name")
+        if not isinstance(name, str) or not name.strip():
+            name = email.split("@")[0]
+        name = name.strip()[:100]  # users.name is VARCHAR(100)
         user = User(
             name=name,
             email=email,
