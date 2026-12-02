@@ -55,13 +55,15 @@ export default function TripJournalPanel({ trip, userId, canEdit }) {
     {entries.isError && <p role="alert">Could not read the journal. <button type="button" onClick={() => entries.refetch()}>Retry</button></p>}
     {entries.isSuccess && !entries.data.length && !editor && <p className="trip-plan-empty">No journal entries yet.</p>}
     {change.isError && <p role="alert">Could not save the journal entry. Check the date, notes, and photo selection.</p>}
-    {upload.isError && <p role="alert">Could not upload the photo. Choose a JPEG, PNG, or WebP up to 5 MiB.</p>}
+    {upload.isError && <p role="alert">{typeof upload.error?.response?.data?.detail === 'string'
+      ? upload.error.response.data.detail : 'Could not upload the photo. Choose a JPEG, PNG, or WebP up to 5 MiB.'}</p>}
     {canEdit && <form className="trip-plan-actions" aria-label="Upload a journal photo" onSubmit={(event) => {
       event.preventDefault();
       upload.mutate(new FormData(event.currentTarget).get('photo'));
     }}>
       <label>Upload photo <input name="photo" type="file" accept=".jpg,.jpeg,.png,.webp" required /></label>
       <button type="submit" className="btn btn-secondary btn-sm" disabled={upload.isPending}>Upload</button>
+      <small>Up to 25 journal photos, 5 MiB each.</small>
     </form>}
     {canEdit && editor && <form className="trip-plan-editor" aria-label="Edit journal entry" onSubmit={save}>
       <fieldset disabled={change.isPending}>

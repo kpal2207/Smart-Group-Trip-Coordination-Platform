@@ -22,6 +22,7 @@ from app.trip_lifecycle import trip_end_reason
 router = APIRouter(prefix="/trips/{trip_id}/files", tags=["Trip files"])
 MAX_FILE_BYTES = 5 * 1024 * 1024
 MAX_FILES_PER_TRIP = 25
+MAX_JOURNAL_PHOTOS_PER_TRIP = 25
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".jpg", ".jpeg", ".png", ".webp"}
 
 
@@ -77,15 +78,21 @@ def _save_file(db: Session, trip_id: int, user: User, name: str, contents: bytes
         require_journal_editor(trip_id, db, user)
     else:
         _writable_trip(db, trip_id, user)
-    count = db.scalar(select(func.count(TripFile.id)).where(TripFile.trip_id == trip_id))
-    if count >= MAX_FILES_PER_TRIP:
-        raise HTTPException(status_code=409, detail="This trip already has 25 files.")
+    limit = MAX_JOURNAL_PHOTOS_PER_TRIP if journal_photo else MAX_FILES_PER_TRIP
+    count = db.scalar(select(func.count(TripFile.id)).where(
+        TripFile.trip_id == trip_id,
+        TripFile.is_journal_photo == journal_photo,
+    ))
+    if count >= limit:
+        kind = "journal photos" if journal_photo else "trip files"
+        raise HTTPException(status_code=409, detail=f"This trip already has {limit} {kind}.")
     entry = TripFile(
         trip_id=trip_id,
         uploaded_by=user.id,
         filename=name,
         size_bytes=len(contents),
         contents=contents,
+        is_journal_photo=journal_photo,
     )
     db.add(entry)
     db.flush()

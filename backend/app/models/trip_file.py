@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, ForeignKey, Integer, LargeBinary, String
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, LargeBinary, String, false
 from sqlalchemy.orm import deferred
 
 from app.database import Base
@@ -16,4 +16,5 @@ class TripFile(Base):
     filename = Column(String(200), nullable=False)
     size_bytes = Column(Integer, nullable=False)
     contents = deferred(Column(LargeBinary, nullable=False))
+    is_journal_photo = Column(Boolean, server_default=false(), nullable=False)
     uploaded_at = Column(UTCDateTime, default=lambda: datetime.now(timezone.utc), nullable=False)

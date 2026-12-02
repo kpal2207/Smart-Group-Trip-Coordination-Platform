@@ -10,4 +10,5 @@ class TripFileResponse(BaseModel):
     filename: str
     uploaded_by: int | None
     size_bytes: int
+    is_journal_photo: bool
     uploaded_at: datetime

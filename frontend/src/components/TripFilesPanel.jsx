@@ -63,7 +63,7 @@ export default function TripFilesPanel({ trip, userId, canWrite, isHost }) {
       {files.isSuccess && files.data.length > 0 && <ul className="saved-places-list">
         {files.data.map((file) => <li key={file.id}>
           <strong>{file.filename}</strong>
-          <p>{formatFileSizeKiB(file.size_bytes)} · Trip document</p>
+          <p>{formatFileSizeKiB(file.size_bytes)} · {file.is_journal_photo ? "Journal photo" : "Trip document"}</p>
           <div className="trip-plan-actions">
             <button type="button" className="btn btn-secondary btn-sm" aria-label={`Download ${file.filename}`}
               disabled={download.isPending} onClick={() => download.mutate(file)}>Download</button>

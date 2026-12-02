@@ -2,40 +2,14 @@
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 import pytest
 
-from app.database import get_db
-from app.models.journal import TripJournalEntry  # noqa: F401
-from app.models.trip_file import TripFile  # noqa: F401
-from app.routers import auth, journal, trip, trip_files
-
-
-@pytest.fixture
-def client(db):
-    """Provide a self-contained TestClient with Files and Journal routers registered."""
-    test_app = FastAPI()
-    test_app.include_router(auth.router)
-    test_app.include_router(trip.router)
-    test_app.include_router(trip_files.router)
-    test_app.include_router(journal.router)
-
-    def override_get_db():
-        try:
-            yield db
-        finally:
-            pass
-
-    test_app.dependency_overrides[get_db] = override_get_db
-    with TestClient(test_app) as c:
-        yield c
-    test_app.dependency_overrides.clear()
+from app.routers import trip_files
 
 
 def _create_trip(client, headers, start, end):
     response = client.post(
-        "/trips",
+        "/trips/",
         headers=headers,
         json={
             "title": "Mountain Drive",
@@ -126,7 +100,7 @@ def test_trip_files_membership_download_and_delete_authorization(client, db, aut
     assert client.delete(f"{files_url}/{host_file['id']}", headers=auth_header).status_code == 409
 
 
-def test_trip_files_validation_and_limits(client, auth_header, active_trip):
+def test_trip_files_validation_and_limits(client, auth_header, active_trip, monkeypatch):
     trip, _, _ = active_trip
     files_url = f"/trips/{trip['id']}/files"
 
@@ -141,6 +115,23 @@ def test_trip_files_validation_and_limits(client, auth_header, active_trip):
         res = client.post(files_url, headers=auth_header, params={"filename": f"doc_{idx}.txt"}, content=b"ok")
         assert res.status_code == 201, res.text
     assert client.post(files_url, headers=auth_header, params={"filename": "doc_26.txt"}, content=b"ok").status_code == 409
+
+    # A full library must still leave room for the host's post-trip photos.
+    assert client.post(f"/trips/{trip['id']}/end", headers=auth_header).status_code == 200
+    monkeypatch.setattr(trip_files, "MAX_JOURNAL_PHOTOS_PER_TRIP", 1)
+    first_photo = client.post(
+        files_url, headers=auth_header,
+        params={"filename": "recap.png", "journal_photo": True}, content=b"pngbytes",
+    )
+    assert first_photo.status_code == 201, first_photo.text
+    assert first_photo.json()["is_journal_photo"] is True
+
+    second_photo = client.post(
+        files_url, headers=auth_header,
+        params={"filename": "another.png", "journal_photo": True}, content=b"pngbytes",
+    )
+    assert second_photo.status_code == 409
+    assert "journal photos" in second_photo.json()["detail"]
 
 
 def test_post_trip_journal_supports_host_photos_and_member_reads(client, auth_header, auth_header_second, active_trip):
