@@ -256,7 +256,12 @@ class TestRSVPBeforeAndAfterDeadline:
             client.get(f"/trips/{trip_id}/rsvp-summary", headers=auth_header).json()["rsvp_deadline"],
         ]:
             assert raw_deadline.endswith("Z") or raw_deadline.endswith("+00:00")
-            assert datetime.fromisoformat(raw_deadline) == expected_utc
+            normalized_deadline = (
+                f"{raw_deadline[:-1]}+00:00"
+                if raw_deadline.endswith("Z")
+                else raw_deadline
+            )
+            assert datetime.fromisoformat(normalized_deadline) == expected_utc
 
         # Re-saving the unchanged returned deadline preserves the exact cutoff instant
         returned_deadline = created["rsvp_deadline"]
@@ -268,4 +273,9 @@ class TestRSVPBeforeAndAfterDeadline:
         assert patch_res.status_code == 200
         patched_deadline = patch_res.json()["rsvp_deadline"]
         assert patched_deadline.endswith("Z") or patched_deadline.endswith("+00:00")
-        assert datetime.fromisoformat(patched_deadline) == expected_utc
+        normalized_patched = (
+            f"{patched_deadline[:-1]}+00:00"
+            if patched_deadline.endswith("Z")
+            else patched_deadline
+        )
+        assert datetime.fromisoformat(normalized_patched) == expected_utc

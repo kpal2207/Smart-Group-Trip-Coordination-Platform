@@ -189,11 +189,17 @@ describe('installApiResilience with a real Axios instance', () => {
     assert.equal(seen.length, 1 + MAX_READ_RETRIES);
   });
 
-  test('a write is sent exactly once, with the long timeout', async () => {
+  test('a normal write is sent exactly once with the long timeout', async () => {
     const { instance, seen } = makeClient(['timeout', 200]);
-    await assert.rejects(instance.post('/trips/1/sos', {}));
-    assert.equal(seen.length, 1);
-    assert.equal(seen[0].timeout, WRITE_TIMEOUT_MS);
+    await assert.rejects(instance.post('/trips/1/expenses', {}));
+    assert.deepEqual(seen, [{ method: 'post', timeout: WRITE_TIMEOUT_MS }]);
+  });
+
+  test('urgent SOS requests keep their short timeout without cold-start retries', async () => {
+    const { instance, seen } = makeClient(['timeout', 'timeout', 200]);
+    await assert.rejects(instance.post('/trips/1/sos', {}, { timeout: 3000 }));
+    await assert.rejects(instance.get('/trips/1/sos/active', { timeout: 3000, retryOnWake: false }));
+    assert.deepEqual(seen, [{ method: 'post', timeout: 3000 }, { method: 'get', timeout: 3000 }]);
   });
 
   test('a 401 is returned immediately', async () => {

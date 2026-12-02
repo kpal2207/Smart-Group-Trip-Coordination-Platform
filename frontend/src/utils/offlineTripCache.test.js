@@ -15,14 +15,15 @@ function createMemoryAdapter() {
       records.set(record.key, record);
       if (visibleTripIds) {
         for (const [key, snapshot] of records) {
-          if (snapshot.userId === record.userId && snapshot.kind === 'trip' && !visibleTripIds.has(snapshot.recordId)) {
+          if (snapshot.userId === record.userId && snapshot.kind !== 'list' && !visibleTripIds.has(snapshot.recordId)) {
             records.delete(key);
           }
         }
       }
     },
-    async deleteTrip(key, listKey, tripId) {
+    async deleteTrip(key, listKey, tripId, planKey) {
       records.delete(key);
+      records.delete(planKey);
       const list = records.get(listKey);
       if (list) list.data = list.data.filter((trip) => String(trip.id) !== tripId);
     },
@@ -72,6 +73,25 @@ test('logout cleanup removes only the selected user cache', async () => {
   assert.equal(await cache.getMyTrips(17), null);
   assert.equal(await cache.getTripDetails(17, 1), null);
   assert.deepEqual(await cache.getMyTrips(18), [{ id: 2 }]);
+});
+
+test('plan snapshots exclude unexpected data and follow trip eviction and sign-out', async () => {
+  const cache = createOfflineTripCache(createMemoryAdapter());
+  const plan = { stops: [{ id: 9, title: 'Fuel stop', token: 'exclude', convoy: [] }], next_stop_id: 9, savedAt: 123 };
+  await cache.cacheTripPlan(17, 42, plan);
+  await cache.cacheTripPlan(18, 42, { ...plan, stops: [] });
+  assert.deepEqual(await cache.getTripPlan(17, 42), {
+    stops: [{ id: 9, title: 'Fuel stop' }], next_stop_id: 9, savedAt: 123,
+  });
+  assert.equal(await cache.getTripPlan(19, 42), null);
+  await cache.cacheMyTrips(17, []);
+  assert.equal(await cache.getTripPlan(17, 42), null);
+  assert.notEqual(await cache.getTripPlan(18, 42), null);
+  await cache.cacheTripPlan(17, 42, plan);
+  await cache.deleteTripDetails(17, 42);
+  assert.equal(await cache.getTripPlan(17, 42), null);
+  await cache.clearUser(18);
+  assert.equal(await cache.getTripPlan(18, 42), null);
 });
 
 test('TripResponse allowlist preserves static meeting-point coordinates and excludes nested live data', () => {
