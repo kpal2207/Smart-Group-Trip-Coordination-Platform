@@ -60,7 +60,11 @@ Everything prefixed `VITE_` is visible to anyone who loads the site. Never put a
 
 ## Applying the migrations (production)
 
-The migrations after the production revision (`d1e2f3a4b5c6`) are: Kavish’s trip-planner tables, then `e5f6a7b8c9d0` → `f6a7b8c9d0e1` → `a7b8c9d0e1f2` → `b8c9d0e1f2a3` → `c9d0e1f2a3b4` → `d0e1f2a3b4c5`.
+The migrations after the production revision (`d1e2f3a4b5c6`) form one linear chain (head `d0e1f2a3b4c5`):
+
+1. Trip planner (from `develop`): `e2f3a4b5c6d7` itinerary stops → `f3a4b5c6d7e8` saved places → `a4b5c6d7e8f9` next stops → `c2d3e4f5a6b7` activity fields → `b5c6d7e8f9a0` bookings → `c6d7e8f9a0b1` transports → `c9d0e1f2a3b4` lists and collaboration → `d7e8f9a0b1c2` files → `d3e4f5a6b7c8` journal.
+2. Costs (identical file in PR #84): `f1a2b3c4d5e6` spending caps.
+3. Production readiness: `e5f6a7b8c9d0` → `f6a7b8c9d0e1` → `a7b8c9d0e1f2` → `b8c9d0e1f2a3` → `a8c3e1f5d7b9` → `d0e1f2a3b4c5`.
 
 1. Create a backup (Supabase → Database → Backups, or `pg_dump`).
 2. Apply to the **development** project first: `alembic upgrade head` with that project's credentials, then run the checks in [testing.md](testing.md#what-needs-a-real-supabase-project).

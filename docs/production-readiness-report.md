@@ -95,10 +95,12 @@ Not executed, and why:
 | `f6a7b8c9d0e1` | `trip_files.storage_path/content_type`, one-location check, private `trip-files` bucket | Refuses while files live in Storage |
 | `a7b8c9d0e1f2` | `trips.realtime_epoch`; receive-only convoy/SOS/lifecycle policies; `convoy-sim` channel | Restores client-publish policies |
 | `b8c9d0e1f2a3` | `storage_deletion_queue` + delete trigger on `trip_files` | Drops trigger and table |
-| `c9d0e1f2a3b4` | `users.auth_subject` (unique) + policy helper prefers it; revokes public EXECUTE on `rls_auto_enable()` if present | Restores email-only helper |
+| `a8c3e1f5d7b9` | `users.auth_subject` (unique) + policy helper prefers it; revokes public EXECUTE on `rls_auto_enable()` if present | Restores email-only helper |
 | `d0e1f2a3b4c5` | `rate_limit_counters` (RLS on, no grants) | Drops table |
 
-All were tested upgrade → downgrade → upgrade on PostgreSQL; the chain also runs on SQLite. Production is at `d1e2f3a4b5c6`; Kavish's trip-planner migrations precede `e5f6a7b8c9d0`.
+All were tested upgrade → downgrade → upgrade on PostgreSQL; the chain also runs on SQLite. Production is at `d1e2f3a4b5c6`.
+
+After merging `develop` (PRs #79–#83) the full chain is 25 linear revisions: `develop`'s trip-planner migrations, then `f1a2b3c4d5e6` (spending caps, the same file as open PR #84), then the six above. The account-binding migration was renumbered from `c9d0e1f2a3b4` to `a8c3e1f5d7b9` because `develop` already uses `c9d0e1f2a3b4` for lists and collaboration.
 
 ## 6. Remaining risks and limitations
 
