@@ -46,8 +46,8 @@ export function useSosAlerts(tripId, { isTripEnded = false } = {}) {
     refetch,
   } = useQuery({
     queryKey,
-    queryFn: async () => {
-      const res = await getActiveSosAlerts(tripId);
+    queryFn: async ({ signal }) => {
+      const res = await getActiveSosAlerts(tripId, { signal });
       return deduplicateSosAlerts(res.data);
     },
     enabled: Boolean(tripId && !isTripEnded),

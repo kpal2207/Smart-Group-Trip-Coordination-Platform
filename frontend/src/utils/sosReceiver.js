@@ -20,6 +20,7 @@ export { SOS_REALTIME_EVENTS, getSosChannelTopic, buildSosChannelConfig, buildSo
 
 const VALID_SOS_EVENTS = new Set(Object.values(SOS_REALTIME_EVENTS));
 const DEFAULT_EVENT_DEDUPE_TTL_MS = 3000;
+const SOS_REFRESH_RETRY_DELAY_MS = 1000;
 
 /**
  * Normalized TanStack Query cache key for active SOS alerts of a trip (optionally user-scoped).
@@ -170,12 +171,13 @@ export function createSosRealtimeController({
   onError = () => {},
   nowFn = () => Date.now(),
   dedupeTtlMs = DEFAULT_EVENT_DEDUPE_TTL_MS,
+  refreshRetryDelayMs = SOS_REFRESH_RETRY_DELAY_MS,
 } = {}) {
   const queryKey = getSosQueryKey(tripId, userId);
   let channel = null;
   let disposed = false;
   let isConnected = false;
-  let refreshSeq = 0;
+  const refreshController = new AbortController();
   let inFlightRefresh = null;
   let pendingRefetch = false;
   const recentEventTimestamps = new Map();
@@ -217,10 +219,19 @@ export function createSosRealtimeController({
     }
 
     const runFetch = async () => {
-      const seq = ++refreshSeq;
+      const options = { signal: refreshController.signal };
       try {
-        const res = await fetchActiveSosApi(tripId);
-        if (disposed || seq !== refreshSeq) return { ok: false, alerts: [] };
+        const res = await fetchActiveSosApi(tripId, options).catch(async (error) => {
+          const status = error?.response?.status;
+          const transient = status == null || status >= 500;
+          if (disposed || error?.code === 'ERR_CANCELED' || !transient) throw error;
+
+          // Both Realtime deliveries may have been deduplicated before the read failed.
+          await new Promise((resolve) => setTimeout(resolve, refreshRetryDelayMs));
+          if (disposed) throw error;
+          return fetchActiveSosApi(tripId, options);
+        });
+        if (disposed) return { ok: false, alerts: [] };
         const raw = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
         const deduped = deduplicateSosAlerts(raw);
         queryClient?.setQueryData?.(queryKey, deduped);
@@ -321,6 +332,7 @@ export function createSosRealtimeController({
 
   const dispose = () => {
     disposed = true;
+    refreshController.abort();
     isConnected = false;
     pendingRefetch = false;
     onStatusChange(false, 'CLOSED');

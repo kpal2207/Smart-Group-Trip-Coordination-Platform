@@ -27,10 +27,12 @@ import {
   endTrip,
 } from '../api/trip';
 import { getConvoyLocations } from '../api/telemetry';
+import { offlineTripCache } from '../utils/offlineTripCache';
+import { ACTIVE_USER_STORAGE_KEY, offlineSnapshotQueryOptions, loadTripDetailsSnapshot } from '../utils/offlineTripQueries';
+import { subscribeToTripRealtime } from '../utils/tripRealtime';
 import { AuthContext } from '../context/AuthContext';
 import { supabase } from '../utils/supabase';
 import { validateMeetingPointInput } from '../utils/tripOverview';
-import { getOfflineReadOnlyMessage, isAppOffline } from '../utils/offlineCache';
 import ConvoyTracker from '../components/ConvoyTracker';
 import TripGlanceCard from '../components/TripGlanceCard';
 import TripRsvpPanel from '../components/TripRsvpPanel';
@@ -55,11 +57,7 @@ const TRIP_TABS = [
 const TripDetails = () => {
   const { tripId } = useParams();
   const { user } = useContext(AuthContext);
-  const userScopeId = user?.id ?? user?.email ?? 'anon';
   const queryClient = useQueryClient();
-
-  const [isOnline, setIsOnline] = useState(() => !isAppOffline());
-  const [showMeetingPicker, setShowMeetingPicker] = useState(false);
 
   const [activeTab, setActiveTab] = useState('overview');
   const [copyCodeSuccess, setCopyCodeSuccess] = useState(false);
@@ -70,6 +68,7 @@ const TripDetails = () => {
   const [memberActionNotice, setMemberActionNotice] = useState('');
   const [simulateRouteTimeout, setSimulateRouteTimeout] = useState(false);
   const [routeClock, setRouteClock] = useState(() => Date.now());
+  const [showMeetingPicker, setShowMeetingPicker] = useState(false);
   const [meetingName, setMeetingName] = useState('');
   const [meetingLat, setMeetingLat] = useState('');
   const [meetingLng, setMeetingLng] = useState('');
@@ -78,23 +77,16 @@ const TripDetails = () => {
   const [tripActionError, setTripActionError] = useState('');
   const [tripActionNotice, setTripActionNotice] = useState('');
   const lifecycleChannelRef = useRef(null);
+  const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
 
   useEffect(() => {
-    setSimulateRouteTimeout(false);
-    setLiveConvoyMembers(null);
-    setTripActionError('');
-    setTripActionNotice('');
-  }, [tripId]);
-
-  useEffect(() => {
-    if (activeTab !== 'convoy') return undefined;
-    setRouteClock(Date.now());
-    const timer = setInterval(() => setRouteClock(Date.now()), 15_000);
-    return () => clearInterval(timer);
-  }, [activeTab]);
-
-  useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (tripId && user?.id != null) {
+        queryClient.invalidateQueries({ queryKey: ['trip', tripId, user.id] });
+        queryClient.invalidateQueries({ queryKey: ['myTrips', user.id] });
+      }
+    };
     const handleOffline = () => setIsOnline(false);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -102,37 +94,55 @@ const TripDetails = () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, []);
-
-  const { data: trip, isLoading, error } = useQuery({
-    queryKey: ['trip', tripId, userScopeId],
-    queryFn: () => getTripDetails(tripId).then((res) => res.data),
-    enabled: Boolean(tripId && user),
-    refetchInterval: (query) => (query.state.data?.trip_status === 'ended' ? false : 15_000),
-  });
+  }, [queryClient, tripId, user?.id]);
 
   useEffect(() => {
-    if (!tripId || !supabase) return undefined;
-    const channel = supabase
-      .channel(`trip-lifecycle:${tripId}`)
-      .on('broadcast', { event: 'trip_ended' }, () => {
-        queryClient.invalidateQueries({ queryKey: ['trip', tripId, userScopeId] });
-      })
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'trips', filter: `id=eq.${tripId}` },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ['trip', tripId, userScopeId] });
-        }
-      )
-      .subscribe();
+    setShowMeetingPicker(false);
+    setSimulateRouteTimeout(false);
+    setLiveConvoyMembers(null);
+    setTripActionError('');
+    setTripActionNotice('');
+  }, [tripId]);
 
-    lifecycleChannelRef.current = channel;
-    return () => {
-      lifecycleChannelRef.current = null;
-      supabase.removeChannel(channel);
-    };
-  }, [tripId, queryClient]);
+  useEffect(() => {
+    if (activeTab !== 'convoy' && activeTab !== 'overview') return undefined;
+    setRouteClock(Date.now());
+    const timer = setInterval(() => setRouteClock(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [activeTab]);
+
+  const { data: trip, isLoading, error } = useQuery({
+    ...offlineSnapshotQueryOptions,
+    queryKey: ['trip', tripId, user?.id],
+    enabled: Boolean(tripId && user?.id),
+    queryFn: ({ signal }) => loadTripDetailsSnapshot({
+      user,
+      tripId,
+      fetchTrip: getTripDetails,
+      cache: offlineTripCache,
+      getActiveUserId: () => localStorage.getItem(ACTIVE_USER_STORAGE_KEY),
+      signal,
+      isOnline,
+    }),
+    // Realtime is primary; 15-second polling is a bounded recovery path if a
+    // subscription is reconnecting or the browser resumes from a network loss.
+    refetchInterval: (query) =>
+      isOnline && !user?.__offlineProfile && !query.state.data?.__offlineSnapshot && query.state.data?.trip_status !== 'ended' ? 15_000 : false,
+    refetchOnReconnect: true,
+  });
+  const isOfflineSnapshot = Boolean(trip?.__offlineSnapshot);
+  const isOfflineReadOnly = Boolean(user?.__offlineProfile || !isOnline || isOfflineSnapshot);
+
+  useEffect(() => {
+    if (isOfflineReadOnly) setActiveTab('overview');
+  }, [isOfflineReadOnly]);
+
+  useEffect(() => {
+    if (!tripId || !user?.id || !supabase || isOfflineReadOnly) return undefined;
+    const cleanup = subscribeToTripRealtime({ supabase, tripId, userId: user.id, queryClient });
+    lifecycleChannelRef.current = cleanup.channel;
+    return () => { lifecycleChannelRef.current = null; cleanup(); };
+  }, [tripId, user?.id, queryClient, isOnline, isOfflineReadOnly]);
 
   useEffect(() => {
     if (!trip) return;
@@ -147,7 +157,7 @@ const TripDetails = () => {
       setMeetingActionError('');
       setMeetingActionNotice('Meeting point updated and members notified.');
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['trip', tripId, userScopeId] }),
+        queryClient.invalidateQueries({ queryKey: ['trip', tripId, user?.id] }),
         queryClient.invalidateQueries({ queryKey: ['tripRoute', trip.id] }),
       ]);
     },
@@ -170,8 +180,8 @@ const TripDetails = () => {
         });
       }
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['trip', tripId, userScopeId] }),
-        queryClient.invalidateQueries({ queryKey: ['myTrips', userScopeId] }),
+        queryClient.invalidateQueries({ queryKey: ['trip', tripId, user?.id] }),
+        queryClient.invalidateQueries({ queryKey: ['myTrips', user?.id] }),
       ]);
     },
     onError: (e) => {
@@ -184,10 +194,6 @@ const TripDetails = () => {
     e.preventDefault();
     setMeetingActionError('');
     setMeetingActionNotice('');
-    if (!isOnline || isAppOffline()) {
-      setMeetingActionError(getOfflineReadOnlyMessage('Updating the meeting point'));
-      return;
-    }
     const result = validateMeetingPointInput(meetingName, meetingLat, meetingLng);
     if (!result.valid) {
       setMeetingActionError(result.error);
@@ -196,23 +202,33 @@ const TripDetails = () => {
     meetingPointMutation.mutate(result.payload);
   };
 
+  const handleSelectStop = (stop) => {
+    setMeetingActionError('');
+    setMeetingActionNotice('');
+    meetingPointMutation.mutate({
+      meeting_point_name: stop.name,
+      meeting_point_lat: stop.latitude,
+      meeting_point_lng: stop.longitude,
+    });
+  };
+
   const handleEndTrip = () => {
-    if (!isOnline || isAppOffline()) {
-      setTripActionError(getOfflineReadOnlyMessage('Ending the trip'));
-      return;
-    }
     if (window.confirm('End this trip now? Live GPS pings and simulation will be permanently stopped.')) {
       endTripMutation.mutate();
     }
   };
 
-  const membersQuery = useQuery({ queryKey: ['trip-members', tripId, userScopeId], queryFn: () => getTripMembers(tripId).then((res) => res.data), enabled: Boolean(trip?.id && user) });
+  const membersQuery = useQuery({
+    queryKey: ['trip-members', tripId, user?.id],
+    queryFn: ({ signal }) => getTripMembers(tripId, { signal }).then((res) => res.data),
+    enabled: Boolean(trip?.id && !isOfflineReadOnly),
+  });
   const transferMutation = useMutation({
     mutationFn: (newHostId) => transferTripHost(trip.id, newHostId),
     onSuccess: async (_response, newHostId) => {
       const target = (membersQuery.data || []).find((m) => Number(m.user_id) === Number(newHostId));
       setMemberActionError(''); setMemberActionNotice(`Host ownership transferred${target?.name ? ` to ${target.name}` : ''}.`); setSelectedNewHostId('');
-      await Promise.all([queryClient.invalidateQueries({ queryKey: ['trip', tripId, userScopeId] }), queryClient.invalidateQueries({ queryKey: ['trip-members', tripId, userScopeId] }), queryClient.invalidateQueries({ queryKey: ['myTrips', userScopeId] })]);
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['trip', tripId, user?.id] }), queryClient.invalidateQueries({ queryKey: ['trip-members', tripId, user?.id] }), queryClient.invalidateQueries({ queryKey: ['myTrips', user?.id] })]);
     }, onError: (e) => { setMemberActionNotice(''); setMemberActionError(getRequestError(e)); },
   });
   const removeMutation = useMutation({
@@ -220,7 +236,7 @@ const TripDetails = () => {
     onSuccess: async (_response, memberId) => {
       const target = (membersQuery.data || []).find((m) => Number(m.user_id) === Number(memberId));
       setMemberActionError(''); setMemberActionNotice(`${target?.name || 'Member'} was removed from the trip.`);
-      await Promise.all([queryClient.invalidateQueries({ queryKey: ['trip-members', tripId, userScopeId] }), queryClient.invalidateQueries({ queryKey: ['trip', tripId, userScopeId] }), queryClient.invalidateQueries({ queryKey: ['myTrips', userScopeId] })]);
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['trip-members', tripId, user?.id] }), queryClient.invalidateQueries({ queryKey: ['trip', tripId, user?.id] }), queryClient.invalidateQueries({ queryKey: ['myTrips', user?.id] })]);
     }, onError: (e) => { setMemberActionNotice(''); setMemberActionError(getRequestError(e)); },
   });
 
@@ -228,15 +244,15 @@ const TripDetails = () => {
     data: rsvpSummary,
     isLoading: isRsvpLoading,
   } = useQuery({
-    queryKey: ['tripRsvpSummary', tripId, userScopeId],
-    queryFn: () => getTripRsvpSummary(tripId).then((res) => res.data),
-    enabled: Boolean(tripId && trip && user),
+    queryKey: ['tripRsvpSummary', tripId, user?.id],
+    queryFn: ({ signal }) => getTripRsvpSummary(tripId, { signal }).then((res) => res.data),
+    enabled: Boolean(tripId && trip && !isOfflineReadOnly),
   });
 
   const { data: fetchedConvoyMembers = [] } = useQuery({
-    queryKey: ['convoyLocations', tripId, userScopeId],
-    queryFn: () => getConvoyLocations(tripId).then((res) => res.data || []),
-    enabled: Boolean(tripId && trip && user),
+    queryKey: ['convoyLocations', tripId, user?.id],
+    queryFn: ({ signal }) => getConvoyLocations(tripId, { signal }).then((res) => res.data || []),
+    enabled: Boolean(tripId && trip && !isOfflineReadOnly),
     refetchInterval: activeTab === 'overview' || (activeTab === 'convoy' && !liveConvoyMembers) ? 15000 : false,
   });
 
@@ -254,6 +270,7 @@ const TripDetails = () => {
   );
 
   const originCoord = originResult.origin;
+  const ownStopSearchOrigin = originCoord?.sourceType === 'current_user' ? originCoord : null;
   const isDevSimulateTimeout = Boolean(import.meta.env.DEV && simulateRouteTimeout);
 
   const originBucketKey = originCoord
@@ -267,7 +284,7 @@ const TripDetails = () => {
   latestOriginRef.current = originCoord;
 
   const routeQuery = useQuery({
-    queryKey: ['tripRoute', trip?.id, originBucketKey, destinationKey, userScopeId],
+    queryKey: ['tripRoute', trip?.id, user?.id, originBucketKey, destinationKey],
     queryFn: ({ signal }) => {
       const activeOrigin = latestOriginRef.current;
       return getTripRoute(
@@ -282,7 +299,8 @@ const TripDetails = () => {
         activeTab === 'convoy' &&
         originCoord &&
         routeDestination &&
-        !isDevSimulateTimeout
+        !isDevSimulateTimeout &&
+        !isOfflineReadOnly
     ),
     staleTime: 30_000,
     retry: false,
@@ -325,8 +343,8 @@ const TripDetails = () => {
   );
 
   const handleRsvpUpdated = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['tripRsvpSummary', tripId, userScopeId] });
-    await queryClient.invalidateQueries({ queryKey: ['trip', tripId, userScopeId] });
+    await queryClient.invalidateQueries({ queryKey: ['tripRsvpSummary', tripId, user?.id] });
+    await queryClient.invalidateQueries({ queryKey: ['trip', tripId, user?.id] });
   };
 
   const errorMsg = error?.response?.status === 404
@@ -359,20 +377,12 @@ const TripDetails = () => {
 
   const handleTransferHost = (event) => {
     event.preventDefault();
-    if (!isOnline || isAppOffline()) {
-      setMemberActionError(getOfflineReadOnlyMessage('Transferring host ownership'));
-      return;
-    }
     if (!selectedNewHostId || transferMutation.isPending) return;
     const target = (membersQuery.data || []).find((m) => Number(m.user_id) === Number(selectedNewHostId));
     if (!window.confirm(`Transfer host ownership to ${target?.name || 'this member'}? You will become a regular member.`)) return;
     setMemberActionError(''); setMemberActionNotice(''); transferMutation.mutate(Number(selectedNewHostId));
   };
   const handleRemoveMember = (member) => {
-    if (!isOnline || isAppOffline()) {
-      setMemberActionError(getOfflineReadOnlyMessage('Removing a member'));
-      return;
-    }
     if (removeMutation.isPending || !window.confirm(`Remove ${member.name || 'this member'} from the trip? They will lose access to this trip.`)) return;
     setMemberActionError(''); setMemberActionNotice(''); removeMutation.mutate(Number(member.user_id));
   };
@@ -408,7 +418,8 @@ const TripDetails = () => {
   const isHost = Boolean(user && Number(trip.host_id) === Number(user.id));
   const members = membersQuery.data || [];
   const transferableMembers = members.filter((m) => Number(m.user_id) !== Number(trip.host_id));
-  const isTripEnded = trip?.status === 'ended' || (trip?.end_date && new Date(trip.end_date + 'T23:59:59') < new Date());
+  const isTripEnded = trip?.status === 'ended' || trip?.trip_status === 'ended' ||
+    Boolean(trip?.end_date && trip.end_date < new Date().toISOString().slice(0, 10));
 
   return (
     <div className="trip-page-container">
@@ -430,7 +441,7 @@ const TripDetails = () => {
           </p>
         </div>
         <div className="page-header-actions">
-          {isHost && !isTripEnded && (
+          {isHost && !isTripEnded && !isOfflineReadOnly && (
             <button
               type="button"
               onClick={handleEndTrip}
@@ -442,10 +453,12 @@ const TripDetails = () => {
               {endTripMutation.isPending ? 'Ending...' : 'End Trip'}
             </button>
           )}
-          <Link to={`/trips/${trip.id}/expenses`} className="btn btn-primary btn-sm">
-            <DollarSign size={14} style={{ marginRight: '4px' }} />
-            Expenses &amp; Splits
-          </Link>
+          {!isOfflineReadOnly && (
+            <Link to={`/trips/${trip.id}/expenses`} className="btn btn-primary btn-sm">
+              <DollarSign size={14} style={{ marginRight: '4px' }} />
+              Expenses &amp; Splits
+            </Link>
+          )}
           <Link to="/trips" className="btn btn-secondary btn-sm">
             <ArrowLeft size={14} style={{ marginRight: '4px' }} />
             Back to My Trips
@@ -453,15 +466,14 @@ const TripDetails = () => {
         </div>
       </div>
 
-      {/* Offline read-only guard banner */}
-      {!isOnline && (
-        <div
-          className="trip-management-message error"
-          role="status"
-          data-testid="offline-readonly-banner"
-          style={{ marginBottom: '14px' }}
-        >
-          Offline read-only mode: trip updates, meeting-point changes, and member management are disabled until you reconnect.
+      {isOfflineSnapshot && (
+        <div className="alert alert-success" role="status">
+          Offline saved copy — this trip view is read-only. Live convoy, RSVP, expenses and host actions are unavailable offline.
+        </div>
+      )}
+      {!isOfflineSnapshot && isOfflineReadOnly && (
+        <div className="alert alert-error" role="status">
+          Connection unavailable. This trip view is read-only until the app reconnects.
         </div>
       )}
 
@@ -479,7 +491,7 @@ const TripDetails = () => {
 
       {/* Sprint 3 Trip Navigation Tabs */}
       <nav className="trip-tabs-bar" role="tablist" aria-label="Trip sections">
-        {TRIP_TABS.map(({ id, label, Icon }) => (
+        {TRIP_TABS.filter(({ id }) => !isOfflineReadOnly || id === 'overview').map(({ id, label, Icon }) => (
           <button
             key={id}
             type="button"
@@ -503,8 +515,8 @@ const TripDetails = () => {
           <TripGlanceCard
             trip={trip}
             rsvpSummary={rsvpSummary}
-            convoyMembers={convoyMembers}
-            onOpenTab={setActiveTab}
+            convoyMembers={isOfflineReadOnly ? [] : convoyMembers}
+            onOpenTab={isOfflineReadOnly ? () => {} : setActiveTab}
           />
 
           <div className="trip-detail-card">
@@ -535,7 +547,7 @@ const TripDetails = () => {
               </div>
             </div>
 
-            {isHost && !isTripEnded && (
+            {isHost && !isTripEnded && !isOfflineReadOnly && (
               <form className="rsvp-deadline-form" onSubmit={handleSaveMeetingPoint} style={{ marginBottom: '20px' }}>
                 <div style={{ fontSize: '0.84rem', fontWeight: 700, marginBottom: '10px' }}>
                   Host Control — Set / Update Meeting Point
@@ -592,15 +604,15 @@ const TripDetails = () => {
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    disabled={!isOnline}
-                    onClick={() => setShowMeetingPicker((prev) => !prev)}
+                    aria-expanded={showMeetingPicker}
+                    onClick={() => setShowMeetingPicker((visible) => !visible)}
                   >
                     {showMeetingPicker ? 'Hide Map Picker' : 'Pick on Map'}
                   </button>
                   <button
                     type="submit"
                     className="btn btn-primary btn-sm"
-                    disabled={!isOnline || meetingPointMutation.isPending}
+                    disabled={meetingPointMutation.isPending}
                   >
                     {meetingPointMutation.isPending ? 'Saving...' : 'Save Meeting Point'}
                   </button>
@@ -609,7 +621,6 @@ const TripDetails = () => {
                   <MeetingPointPicker
                     latitude={meetingLat}
                     longitude={meetingLng}
-                    disabled={!isOnline}
                     onPick={({ latitude, longitude }) => {
                       setMeetingLat(String(latitude));
                       setMeetingLng(String(longitude));
@@ -617,6 +628,18 @@ const TripDetails = () => {
                   />
                 )}
               </form>
+            )}
+
+            {!isOfflineReadOnly && (
+              <SmartStopsPanel
+                key={trip.id}
+                tripId={trip.id}
+                origin={ownStopSearchOrigin || routeDestination}
+                originLabel={ownStopSearchOrigin ? 'your live location' : 'the meeting point'}
+                canSetMeetingPoint={isHost && !isTripEnded}
+                isSaving={meetingPointMutation.isPending}
+                onSelect={handleSelectStop}
+              />
             )}
 
             <div className="trip-description">
@@ -679,20 +702,6 @@ const TripDetails = () => {
               </div>
             </div>
           </div>
-          <SmartStopsPanel
-            trip={trip}
-            origin={originCoord}
-            destination={routeDestination}
-            isHost={isHost}
-            isTripEnded={isTripEnded}
-            isOffline={!isOnline}
-            onSelectAsMeetingPoint={(stop) => {
-              setMeetingName(stop.name);
-              setMeetingLat(String(stop.latitude));
-              setMeetingLng(String(stop.longitude));
-              setShowMeetingPicker(true);
-            }}
-          />
         </div>
       )}
 
@@ -704,6 +713,7 @@ const TripDetails = () => {
             isHost={isHost}
             rsvpSummary={rsvpSummary}
             isLoading={isRsvpLoading}
+            isOfflineReadOnly={isOfflineReadOnly}
             onRsvpUpdated={handleRsvpUpdated}
           />
 
@@ -737,7 +747,7 @@ const TripDetails = () => {
             tripTitle={trip.title}
             isHost={isHost}
             onTelemetryUpdate={setLiveConvoyMembers}
-            onTripEnded={() => queryClient.invalidateQueries({ queryKey: ['trip', tripId, userScopeId] })}
+            onTripEnded={() => queryClient.invalidateQueries({ queryKey: ['trip', tripId, user?.id] })}
             isEnded={isTripEnded}
             tripStatus={trip.status || (isTripEnded ? 'ended' : 'active')}
             destination={routeDestination}

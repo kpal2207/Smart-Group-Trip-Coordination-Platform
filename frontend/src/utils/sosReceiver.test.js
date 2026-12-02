@@ -376,6 +376,39 @@ describe('Supabase Realtime SOS receiver controller', () => {
     controller.dispose();
   });
 
+  it('recovers a missed refresh after the matching Realtime delivery was deduplicated', async () => {
+    const queryClient = createMockQueryClient();
+    const activeAlert = { id: 9, status: 'active', latitude: 15.25, longitude: 74.15 };
+    let rejectFirstRead;
+    let reads = 0;
+    const controller = createSosRealtimeController({
+      tripId: 42,
+      userId: 4,
+      queryClient,
+      refreshRetryDelayMs: 0,
+      fetchActiveSosApi: async () => {
+        reads += 1;
+        if (reads === 1) return new Promise((_, reject) => { rejectFirstRead = reject; });
+        return { data: [activeAlert] };
+      },
+    });
+
+    const broadcast = controller.handleBroadcastPayload({ alert_id: 9, event: SOS_REALTIME_EVENTS.TRIGGERED });
+    const database = await controller.handlePostgresChange({
+      eventType: 'INSERT',
+      new: activeAlert,
+    });
+    assert.equal(database.reason, 'duplicate');
+    rejectFirstRead(new Error('Temporary network timeout'));
+
+    assert.equal((await broadcast).handled, true);
+    assert.equal(reads, 2);
+    const alerts = queryClient.getQueryData(getSosQueryKey(42, 4));
+    assert.deepEqual(alerts, [activeAlert]);
+    assert.equal(buildSosMapMarkers(alerts).length, 1);
+    controller.dispose();
+  });
+
   it('keeps SOS banner and map pin visible when closure broadcast arrives if server still shows active or refresh fails', async () => {
     const supabase = createMockSupabase();
     const queryClient = createMockQueryClient();
@@ -395,6 +428,7 @@ describe('Supabase Realtime SOS receiver controller', () => {
       tripId: 42,
       supabaseClient: supabase,
       queryClient,
+      refreshRetryDelayMs: 0,
       fetchActiveSosApi: async () => {
         if (mode === 'fail') throw new Error('Network timeout');
         if (mode === 'closed') return { data: [] };
@@ -454,6 +488,7 @@ describe('Supabase Realtime SOS receiver controller', () => {
 
     const controller1 = createSosRealtimeController({
       tripId: 10,
+      refreshRetryDelayMs: 0,
       supabaseClient: supabase,
       queryClient,
       fetchActiveSosApi: async () => {
