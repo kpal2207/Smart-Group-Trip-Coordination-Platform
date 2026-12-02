@@ -2,7 +2,7 @@
 
 Branch: `feature/trip-workspace-themes-and-costs`
 
-This branch is based on `origin/develop` at `eff373351edc3845e36ca5d2b06ca31306ee5623`. It adds persistent light/dark appearance, responsive styles for the existing trip header and tabs, currency-grouped spending caps, and a membership-protected expense CSV export. Cost totals use develop's existing `expenses` table and do not depend on planner code.
+This branch was created from `origin/develop` at `eff373351edc3845e36ca5d2b06ca31306ee5623` and synced through `4cf9df5`. It adds persistent light/dark appearance, responsive styles for the existing trip header and tabs, currency-grouped spending caps, and a membership-protected expense CSV export. Cost totals use develop's existing `expenses` table and do not depend on planner code.
 
 ## Existing feature integration
 
@@ -25,4 +25,4 @@ No imports from itinerary, bookings, collaboration, files, or journal features a
 
 ## Migration
 
-`f1a2b3c4d5e6_add_trip_spending_caps.py` follows develop's `d1e2f3a4b5c6` head and creates `trip_spending_caps` with `(trip_id, currency)` as its key and a cascading trip foreign key.
+`f1a2b3c4d5e6_add_trip_spending_caps.py` follows develop's `d3e4f5a6b7c8` head and creates `trip_spending_caps` with `(trip_id, currency)` as its key and a cascading trip foreign key.
