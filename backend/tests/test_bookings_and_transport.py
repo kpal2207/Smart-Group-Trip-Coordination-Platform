@@ -3,41 +3,8 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-import app.models.booking  # noqa: F401
-import app.models.transport  # noqa: F401
-from app.database import get_db
 from app.models.trip import Trip
-
-
-@pytest.fixture
-def client(db):
-    """Use the main app when routers are wired, or a standalone FastAPI app before integration."""
-    from app.main import app as main_app
-    from app.routers import auth, bookings, transports, trip
-
-    registered_paths = {getattr(route, "path", "") for route in main_app.routes}
-    if "/trips/{trip_id}/bookings" in registered_paths and "/trips/{trip_id}/transports" in registered_paths:
-        target_app = main_app
-    else:
-        target_app = FastAPI()
-        target_app.include_router(auth.router)
-        target_app.include_router(trip.router)
-        target_app.include_router(bookings.router)
-        target_app.include_router(transports.router)
-
-    def override_get_db():
-        try:
-            yield db
-        finally:
-            pass
-
-    target_app.dependency_overrides[get_db] = override_get_db
-    with TestClient(target_app) as test_client:
-        yield test_client
-    target_app.dependency_overrides.clear()
 
 
 def _create_trip(client, headers, start, end):
