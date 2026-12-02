@@ -518,6 +518,9 @@ def test_timed_activity_requires_local_start_and_preserves_route_details(client,
     assert client.get(f"{path}/snapshot", headers=auth_header).json()["stops"] == [response.json()]
 
 
+PNG_FIXTURE = b"\x89PNG\r\n\x1a\n" + b"fixture"  # real PNG signature; uploads are type-checked
+
+
 def test_post_trip_journal_supports_host_photos_and_member_reads(client, auth_header, auth_header_second, plan):
     trip, _, start, end = plan
     prefix = f"/trips/{trip['id']}"
@@ -526,11 +529,11 @@ def test_post_trip_journal_supports_host_photos_and_member_reads(client, auth_he
     payload = {"entry_date": start.isoformat(), "title": "Weekend recap", "notes": "Everyone arrived together."}
     assert client.get(path, headers=auth_header_second).status_code == 404
     assert client.post(path, headers=auth_header, json=payload).status_code == 409
-    assert client.post(f"{prefix}/files", headers=auth_header, params=photo_params, content=b"fixture").status_code == 409
+    assert client.post(f"{prefix}/files", headers=auth_header, params=photo_params, content=PNG_FIXTURE).status_code == 409
     assert client.post("/trips/join", headers=auth_header_second, json={"trip_code": trip["trip_code"]}).status_code == 200
     assert client.post(f"{prefix}/end", headers=auth_header).status_code == 200
-    assert client.post(f"{prefix}/files", headers=auth_header_second, params=photo_params, content=b"fixture").status_code == 403
-    photo = client.post(f"{prefix}/files", headers=auth_header, params=photo_params, content=b"fixture")
+    assert client.post(f"{prefix}/files", headers=auth_header_second, params=photo_params, content=PNG_FIXTURE).status_code == 403
+    photo = client.post(f"{prefix}/files", headers=auth_header, params=photo_params, content=PNG_FIXTURE)
     assert photo.status_code == 201, photo.text
     assert client.post(path, headers=auth_header, json={**payload, "photo_ids": [9999]}).status_code == 422
     response = client.post(path, headers=auth_header, json={**payload, "photo_ids": [photo.json()["id"]]})

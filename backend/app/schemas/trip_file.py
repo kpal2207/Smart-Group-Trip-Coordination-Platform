@@ -12,3 +12,8 @@ class TripFileResponse(BaseModel):
     uploaded_by: int | None
     size_bytes: int
     uploaded_at: datetime
+
+
+class TripFileLinkResponse(BaseModel):
+    url: str
+    expires_in: int

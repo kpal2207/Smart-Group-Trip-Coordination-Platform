@@ -35,6 +35,11 @@ os.environ.update(
         "CORS_ORIGINS": "",
         "SERVE_STATIC_FRONTEND": "false",
         "FRONTEND_DIST_DIR": "",
+        # Trip files use the original database storage unless a test opts into
+        # a fake Supabase Storage backend; tests never contact real Storage.
+        "TRIP_FILE_STORAGE": "database",
+        "SUPABASE_SERVICE_ROLE_KEY": "",
+        "SUPABASE_STORAGE_BUCKET": "trip-files",
     }
 )
 # Environment variables take precedence over backend/.env in pydantic-settings,
@@ -46,6 +51,7 @@ from app.models.trip import Trip, TripMember  # noqa: F401
 import app.models  # noqa: F401 — registers all models including expenses for Base.metadata
 from app.services.auth import create_access_token, hash_password
 from app.services.trip_join_rate_limit import reset_trip_join_rate_limit
+from app.services.rate_limits import reset_rate_limits
 
 # ---------------------------------------------------------------------------
 # Test database — SQLite in-memory (fast, no external deps)
@@ -71,10 +77,12 @@ def setup_database():
     This ensures every test starts with a clean database.
     """
     reset_trip_join_rate_limit()
+    reset_rate_limits()
     Base.metadata.create_all(bind=engine)
     yield
     Base.metadata.drop_all(bind=engine)
     reset_trip_join_rate_limit()
+    reset_rate_limits()
 
 
 @pytest.fixture
