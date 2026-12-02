@@ -191,6 +191,39 @@ test.describe('planning together', () => {
     expect(refused.status()).toBe(409);
   });
 
+  test('celebrates only after the last cent is settled', async ({ page, request }) => {
+    const host = newUser('settlement-host');
+    const member = newUser('settlement-member');
+    const trip = await createTrip(request, host);
+    await joinTrip(request, member, trip);
+    const payer = await apiJson(request, host, 'GET', '/auth/me');
+    const members = await apiJson(request, host, 'GET', `/trips/${trip.id}/members`);
+    const expense = await api(request, host, 'POST', `/trips/${trip.id}/expenses`, {
+      title: 'Fuel', amount: '1000.00', currency: 'INR', payer_id: payer.id,
+      member_ids: members.map((item) => item.user_id),
+    });
+    expect(expense.status()).toBe(201);
+
+    await signInAs(page, member);
+    await page.goto(`/trips/${trip.id}/expenses`);
+    const confetti = page.locator('.settlement-confetti');
+    await page.getByRole('button', { name: 'Settle Up', exact: true }).click();
+    await page.getByLabel(/Amount \(INR\)/).fill('499.96');
+    await page.getByRole('button', { name: 'Record Payment' }).click();
+    await expect(page.locator('.settlement-banner-pending')).toContainText('₹0.04');
+    await expect(confetti).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Settle Up', exact: true }).click();
+    await page.getByLabel(/Amount \(INR\)/).fill('0.04');
+    await page.getByRole('button', { name: 'Record Payment' }).click();
+    await expect(page.locator('.settlement-banner-complete')).toContainText('Settlement Complete!');
+    await expect(confetti).toHaveCount(1);
+
+    await page.reload();
+    await expect(page.locator('.settlement-banner-complete')).toBeVisible();
+    await expect(confetti).toHaveCount(0);
+  });
+
   test('6. members share a file and the host downloads it', async ({ page, browser, request }) => {
     const host = newUser('filehost');
     const member = newUser('uploader');
@@ -242,6 +275,17 @@ test.describe('on the road', () => {
     const ghost = locations.find((row) => row.name === 'Tail Driver');
     expect([ghost.latitude, ghost.longitude, ghost.location_status]).toEqual([null, null, 'hidden']);
     expect(locations.find((row) => row.name === 'stranger')).toBeUndefined();
+  });
+
+  test('the development build can start and stop the convoy simulation', async ({ page, request }) => {
+    const host = newUser('demo-host');
+    const trip = await createTrip(request, host);
+    await signInAs(page, host);
+    await page.goto(`/trips/${trip.id}?tab=convoy`);
+    await page.getByRole('button', { name: 'Simulate Drive' }).click();
+    await expect(page.getByTestId('sim-scenario-bar')).toBeVisible();
+    await page.getByRole('button', { name: 'Stop Sim' }).click();
+    await expect(page.getByTestId('sim-scenario-bar')).toHaveCount(0);
   });
 
   test('9–10. an SOS reaches the host’s alerts and notifications, not outsiders', async ({ page, request }) => {

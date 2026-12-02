@@ -237,7 +237,9 @@ const ConvoyTracker = ({
     // server after it stores them, so the sender's identity is always genuine.
     const liveChannel = supabase.channel(getConvoyChannelTopic(tripId, realtimeEpoch), buildConvoyChannelConfig());
     // Demo simulation: members broadcast synthetic vehicles on a separate channel.
-    const channel = supabase.channel(getConvoySimulationChannelTopic(tripId), buildConvoySimulationChannelConfig());
+    const channel = import.meta.env.DEV
+      ? supabase.channel(getConvoySimulationChannelTopic(tripId), buildConvoySimulationChannelConfig())
+      : null;
 
     channelRef.current = channel;
 
@@ -279,7 +281,7 @@ const ConvoyTracker = ({
     });
 
     // B. Simulation pings: always treated as simulated, whatever the payload claims
-    channel.on('broadcast', { event: 'simulation_ping' }, ({ payload }) => {
+    channel?.on('broadcast', { event: 'simulation_ping' }, ({ payload }) => {
       if (!payload || !payload.user_id) return;
       const simulatedId = String(payload.user_id);
 
@@ -310,12 +312,12 @@ const ConvoyTracker = ({
     });
 
     // C. Simulation teardown purges that session's synthetic vehicles
-    channel.on('broadcast', { event: 'simulation_teardown' }, ({ payload }) => {
+    channel?.on('broadcast', { event: 'simulation_teardown' }, ({ payload }) => {
       const teardownData = payload || SIMULATED_CAR_IDS;
       setSimulatedMembers((prev) => filterTeardownMembers(prev, teardownData));
     });
 
-    channel.subscribe((status) => {
+    channel?.subscribe((status) => {
       isConnectedRef.current = status === 'SUBSCRIBED';
     });
 
@@ -329,7 +331,7 @@ const ConvoyTracker = ({
       }
       clearDeviceGpsWatch();
       if (channelRef.current === channel) channelRef.current = null;
-      supabase.removeChannel(channel);
+      if (channel) supabase.removeChannel(channel);
       supabase.removeChannel(liveChannel);
       if (simTimerRef.current) clearInterval(simTimerRef.current);
     };
@@ -370,7 +372,7 @@ const ConvoyTracker = ({
         alert('Geolocation is not supported by your browser.');
         return;
       }
-      if (isSimulating) stopSimulation();
+      if (import.meta.env.DEV && isSimulating) stopSimulation();
 
       const watchSession = {};
       gpsWatchSessionRef.current = watchSession;
@@ -466,7 +468,7 @@ const ConvoyTracker = ({
   };
 
   const toggleSimulation = () => {
-    if (isTripEnded) return;
+    if (!import.meta.env.DEV || isTripEnded) return;
 
     if (isSimulating) {
       stopSimulation();
@@ -802,7 +804,7 @@ const ConvoyTracker = ({
           <div>
             <strong style={{ display: 'block', fontSize: '0.95rem' }}>Trip Concluded</strong>
             <span style={{ fontSize: '0.85rem', color: 'var(--color-text-2)' }}>
-              This trip has ended. Real-time GPS tracking, telemetry broadcasting, location polling, and convoy simulation are inactive.
+              This trip has ended. Live location sharing has ended.
             </span>
           </div>
         </div>
@@ -835,7 +837,7 @@ const ConvoyTracker = ({
           <div style={{ overflowY: 'auto', maxHeight: '310px' }}>
             {displayedMembers.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '30px 10px', color: 'var(--color-text-3)', fontSize: '0.88rem' }}>
-                No active telemetry pings yet. Click <strong>"Simulate Drive"</strong> or <strong>"Share GPS"</strong> to start transmitting.
+                No live locations yet. Select <strong>Share GPS</strong> to show your position.
               </div>
             ) : (
               displayedMembers.map((member) => {
@@ -921,25 +923,26 @@ const ConvoyTracker = ({
           </button>
         </div>
 
-        {/* Demo Drive Simulator Toggle */}
-        <div className="convoy-control-card">
-          <div>
-            <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>Highway Simulation</div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-3)' }}>
-              {isSimulating ? `Active (Step ${(simStep % 30) + 1}/30)` : '4-Vehicle NH66 Drive'}
+        {import.meta.env.DEV && (
+          <div className="convoy-control-card">
+            <div>
+              <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>Highway Simulation</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--color-text-3)' }}>
+                {isSimulating ? `Active (Step ${(simStep % 30) + 1}/30)` : '4-Vehicle NH66 Drive'}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={toggleSimulation}
+              disabled={isTripEnded}
+              className={`convoy-btn ${isSimulating ? 'convoy-btn-danger' : 'convoy-btn-secondary'}`}
+              style={isTripEnded ? { opacity: 0.5, cursor: 'not-allowed' } : {}}
+              title={isTripEnded ? 'Trip has ended' : ''}
+            >
+              {isSimulating ? 'Stop Sim' : 'Simulate Drive'}
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={toggleSimulation}
-            disabled={isTripEnded}
-            className={`convoy-btn ${isSimulating ? 'convoy-btn-danger' : 'convoy-btn-secondary'}`}
-            style={isTripEnded ? { opacity: 0.5, cursor: 'not-allowed' } : {}}
-            title={isTripEnded ? 'Trip has ended' : ''}
-          >
-            {isSimulating ? 'Stop Sim' : 'Simulate Drive'}
-          </button>
-        </div>
+        )}
 
         {/* Ghost Mode Privacy Toggle */}
         <div className="convoy-control-card">
@@ -956,7 +959,7 @@ const ConvoyTracker = ({
                 setGhostMode(next);
                 ghostModeRef.current = next;
                 gpsPublisherRef.current.invalidate();
-                if (isSimulating) {
+                if (import.meta.env.DEV && isSimulating) {
                   executeSimulationStep(simStepRef.current, undefined, sessionIdRef.current);
                 } else {
                   const telemetryToEmit = getEffectiveGpsTelemetry(
@@ -978,7 +981,7 @@ const ConvoyTracker = ({
       </div>
 
       {/* Simulation Scenario Controller Bar */}
-      {isSimulating && (
+      {import.meta.env.DEV && isSimulating && (
         <div className="convoy-sim-scenario-bar" data-testid="sim-scenario-bar">
           <div className="convoy-sim-scenario-info">
             <span className="sim-badge">4-CAR SIMULATOR</span>

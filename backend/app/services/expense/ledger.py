@@ -117,9 +117,9 @@ def calculate_balances_and_simplify_debt(
             )
         )
 
-        if net > Decimal("0.01"):
+        if net > 0:
             creditors.append([u.id, u.name, net])
-        elif net < Decimal("-0.01"):
+        elif net < 0:
             debtors.append([u.id, u.name, -net])
             total_pending_debt += -net
 
@@ -134,14 +134,14 @@ def calculate_balances_and_simplify_debt(
         creditor = creditors[c_idx]
 
         amount = min(debtor[2], creditor[2])
-        if amount > Decimal("0.01"):
+        if amount > 0:
             who_owes_whom.append(
                 WhoOwesWhomItem(
                     from_user_id=debtor[0],
                     from_user_name=debtor[1],
                     to_user_id=creditor[0],
                     to_user_name=creditor[1],
-                    amount=round(amount, 2),
+                    amount=amount,
                     currency=ledger_currency,
                 )
             )
@@ -149,14 +149,12 @@ def calculate_balances_and_simplify_debt(
         debtor[2] -= amount
         creditor[2] -= amount
 
-        if debtor[2] <= Decimal("0.01"):
+        if debtor[2] == 0:
             d_idx += 1
-        if creditor[2] <= Decimal("0.01"):
+        if creditor[2] == 0:
             c_idx += 1
 
-    all_balances_cleared = (len(who_owes_whom) == 0) and (
-        total_pending_debt <= Decimal("0.05")
-    )
+    all_balances_cleared = all(balance.net_balance == 0 for balance in member_balances)
 
     return member_balances, who_owes_whom, total_pending_debt, all_balances_cleared
 
@@ -325,14 +323,14 @@ def send_host_payment_nudges(db: Session, trip_id: int, current_user: User) -> d
         calculate_balances_and_simplify_debt(db, trip_id, ledger_currency=ledger_currency)
     )
 
-    if all_cleared or total_pending_debt <= Decimal("0.05"):
+    if all_cleared or total_pending_debt == 0:
         return {
             "message": "All balances are settled. No members have pending payments to nudge.",
             "nudged_count": 0,
             "nudged_users": [],
         }
 
-    debtor_balances = [m for m in member_balances if m.net_balance < Decimal("-0.01")]
+    debtor_balances = [m for m in member_balances if m.net_balance < 0]
     if not debtor_balances:
         return {
             "message": "No members currently owe money. No nudges sent.",

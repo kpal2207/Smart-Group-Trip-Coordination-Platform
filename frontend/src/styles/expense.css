@@ -39,8 +39,9 @@
 
 /* Status Banners */
 .settlement-banner-complete {
+  position: relative;
   background: var(--color-live-soft);
-  border: 1px solid var(--color-live);
+  border: 1px solid color-mix(in srgb, var(--color-live) 22%, var(--color-border));
   color: var(--success-color);
   padding: 16px 20px;
   border-radius: 8px;
@@ -50,9 +51,37 @@
   justify-content: space-between;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .settlement-confetti {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .settlement-confetti i {
+    position: absolute;
+    top: 65%;
+    left: 50%;
+    width: 6px;
+    height: 9px;
+    border-radius: 2px;
+    background: var(--confetti-color);
+    animation: settlement-confetti 900ms ease-out var(--confetti-delay) both;
+  }
+
+  @keyframes settlement-confetti {
+    0% { opacity: 0; transform: translate(0, 0) scale(0.5); }
+    20% { opacity: 1; }
+    55% { transform: translate(calc(var(--confetti-x) * 0.7), -34px) rotate(120deg); }
+    100% { opacity: 0; transform: translate(var(--confetti-x), 26px) rotate(240deg); }
+  }
+}
+
 .settlement-banner-pending {
   background: var(--color-warning-soft);
-  border: 1px solid var(--color-warning);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 22%, var(--color-border));
   color: var(--warning-color);
   padding: 14px 18px;
   border-radius: 8px;
