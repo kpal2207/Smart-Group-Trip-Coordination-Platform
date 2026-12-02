@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import './styles/index.css';
 import { registerServiceWorker } from './utils/registerServiceWorker';
+import { ThemeProvider } from './context/ThemeContext';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -36,7 +37,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
       <BrowserRouter>
-        <App />
+        <ThemeProvider>
+          <App />
+        </ThemeProvider>
       </BrowserRouter>
     </ErrorBoundary>
   </React.StrictMode>

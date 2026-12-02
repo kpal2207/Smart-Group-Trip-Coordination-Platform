@@ -6,6 +6,7 @@ import { getTripExpenseDashboard, acceptExpense, nudgePendingMembers } from '../
 import { AuthContext } from '../context/AuthContext';
 import DisputeModal from '../components/DisputeModal';
 import SettleUpModal from '../components/SettleUpModal';
+import TripCostsPanel from '../components/TripCostsPanel';
 import '../styles/expense.css';
 
 /**
@@ -186,6 +187,12 @@ const ExpenseDashboard = () => {
 
       {actionSuccessMsg && <div className="alert alert-success" style={{ marginBottom: '16px' }}>{actionSuccessMsg}</div>}
       {nudgeErrorMsg && <div className="alert alert-error" style={{ marginBottom: '16px' }}>{nudgeErrorMsg}</div>}
+
+      <TripCostsPanel
+        tripId={tripId}
+        userId={user?.id}
+        canEdit={dashboard.is_host && dashboard.trip_status !== 'settled'}
+      />
 
       {/* Completion & Pending Status Banners */}
       {dashboard.all_balances_cleared ? (
