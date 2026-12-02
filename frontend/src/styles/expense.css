@@ -347,3 +347,226 @@
   color: var(--text-muted);
   margin-top: 4px;
 }
+
+/* Currency aware spending totals and caps */
+.trip-costs-panel {
+  min-width: 0;
+  margin: 0 0 24px;
+  padding: 22px;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.trip-costs-header,
+.trip-cost-currency-heading,
+.trip-cost-cap-label {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.trip-costs-header h2 {
+  margin: 0;
+  color: var(--text-color);
+  font-size: 1.18rem;
+}
+
+.trip-costs-eyebrow {
+  margin: 0 0 2px;
+  color: var(--primary-color);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.trip-costs-description,
+.trip-cost-caption {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+}
+
+.trip-costs-export {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.trip-costs-cap-form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 18px 0 4px;
+  padding: 14px;
+  background: var(--bg-color);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+
+.trip-costs-cap-form label {
+  display: grid;
+  gap: 5px;
+  min-width: 150px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.trip-costs-cap-form input {
+  min-height: 42px;
+  padding: 8px 10px;
+  color: var(--text-color);
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+}
+
+.trip-costs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.trip-cost-currency-card {
+  min-width: 0;
+  padding: 16px;
+  background: var(--bg-color);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+
+.trip-cost-currency-heading {
+  align-items: center;
+  color: var(--text-color);
+  font-size: 1rem;
+}
+
+.trip-cost-currency-heading strong {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.trip-cost-currency-code {
+  display: inline-grid;
+  min-width: 42px;
+  min-height: 32px;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--primary-color);
+  background: color-mix(in srgb, var(--primary-color) 12%, var(--card-bg));
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.trip-cost-cap {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.trip-cost-cap-label {
+  align-items: center;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.trip-cost-cap-label .over-cap {
+  color: #dc2626;
+}
+
+.trip-cost-progress {
+  height: 7px;
+  margin-top: 8px;
+  overflow: hidden;
+  background: var(--secondary-color);
+  border-radius: 999px;
+}
+
+.trip-cost-progress span {
+  display: block;
+  height: 100%;
+  background: var(--primary-fill);
+  border-radius: inherit;
+}
+
+.trip-cost-progress.over-cap span {
+  background: #dc2626;
+}
+
+.trip-cost-remove-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 4px 0;
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.trip-cost-category-list {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border-color);
+  list-style: none;
+}
+
+.trip-cost-category-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.trip-cost-category-list strong {
+  color: var(--text-color);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.trip-costs-empty,
+.trip-costs-feedback {
+  margin: 16px 0 0;
+  color: var(--text-muted);
+}
+
+:root[data-theme="dark"] .trip-page-container :is(.stat-card, .expense-item-card, .modal-content, .notif-dropdown) {
+  background-color: var(--card-bg);
+  color: var(--text-color);
+}
+
+:root[data-theme="dark"] .trip-page-container :is(input, select, textarea) {
+  background-color: #0f1929;
+  border-color: var(--border-color);
+  color: var(--text-color);
+}
+
+@media (max-width: 600px) {
+  .trip-costs-panel {
+    padding: 16px;
+  }
+
+  .trip-costs-header {
+    flex-direction: column;
+  }
+
+  .trip-costs-cap-form {
+    align-items: stretch;
+  }
+
+  .trip-costs-cap-form label,
+  .trip-costs-cap-form button {
+    width: 100%;
+  }
+}

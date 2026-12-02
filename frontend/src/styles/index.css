@@ -1,5 +1,6 @@
 :root {
   --primary-color: #0056b3;
+  --primary-fill: #0056b3;
   --primary-hover: #004494;
   --secondary-color: #f1f3f5;
   --secondary-hover: #e9ecef;
@@ -12,6 +13,25 @@
   --error-color: #dc3545;
   --success-color: #28a745;
   --border-color: #dee2e6;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --primary-color: #93c5fd;
+  --primary-fill: #1d4ed8;
+  --primary-hover: #1e40af;
+  --secondary-color: #1d293b;
+  --secondary-hover: #29384e;
+  --text-color: #e5e7eb;
+  --text-muted: #a7b3c5;
+  --bg-color: #0b1220;
+  --card-bg: #131d2e;
+  --bg-card: #131d2e;
+  --shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+  --error-color: #fca5a5;
+  --success-color: #6ee7b7;
+  --border-color: #2b3a50;
 }
 
 * {
@@ -87,7 +107,7 @@ a:hover {
   width: 100%;
 }
 .btn-primary {
-  background-color: var(--primary-color);
+  background-color: var(--primary-fill);
   color: white;
 }
 .btn-primary:hover {
@@ -163,6 +183,14 @@ a:hover {
 }
 .navbar-user {
   font-weight: 500;
+}
+
+.appearance-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
 }
 
 /* Landing Page */

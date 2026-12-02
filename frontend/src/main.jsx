@@ -6,6 +6,7 @@ import './styles/index.css';
 import { registerServiceWorker } from './utils/registerServiceWorker';
 import { warmUpBackend } from './utils/apiResilience';
 import { API_URL } from './api/auth';
+import { ThemeProvider } from './context/ThemeContext';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -38,7 +39,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
       <BrowserRouter>
-        <App />
+        <ThemeProvider>
+          <App />
+        </ThemeProvider>
       </BrowserRouter>
     </ErrorBoundary>
   </React.StrictMode>
