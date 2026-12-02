@@ -11,6 +11,7 @@ Create Date: 2026-12-01 15:10:00.000000
    `public.sos_alerts` to `supabase_realtime` so access-controlled database
    change notifications still reach trip members if a sender broadcast fails.
 """
+
 from typing import Sequence, Union
 
 from alembic import op
@@ -122,18 +123,7 @@ def downgrade() -> None:
             END IF;
 
             IF to_regclass('public.sos_alerts') IS NOT NULL THEN
-                IF EXISTS (
-                    SELECT 1
-                    FROM pg_publication_tables
-                    WHERE pubname = 'supabase_realtime'
-                      AND schemaname = 'public'
-                      AND tablename = 'sos_alerts'
-                ) THEN
-                    ALTER PUBLICATION supabase_realtime DROP TABLE public.sos_alerts;
-                END IF;
-
                 DROP POLICY IF EXISTS "sos_alerts_members_select" ON public.sos_alerts;
-                ALTER TABLE public.sos_alerts DISABLE ROW LEVEL SECURITY;
             END IF;
         END $$;
         """

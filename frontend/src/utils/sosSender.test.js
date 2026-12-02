@@ -12,7 +12,10 @@ import {
   syncRealtimeAuthFromSupabase,
   handlePrivateSosBroadcast,
   extractSosCoordinates,
+  extractFreshSosCoordinates,
+  SOS_GPS_MAX_AGE_MS,
   buildSosSmsDraft,
+  buildFreshSosSmsDraft,
   dispatchServerConfirmedSos,
   publishSosRealtimeEvent,
   createSosSiren,
@@ -214,11 +217,101 @@ describe('Offline SOS SMS draft and coordinate extraction', () => {
     assert.ok(draft.smsUri.startsWith('sms:?body='));
   });
 
+  it('revalidates GPS at SMS-app opening time and never carries an expired cached fix into the URI', () => {
+    const clickTime = Date.parse('2026-12-02T12:00:00Z');
+    const expiredFix = {
+      latitude: 15.2993,
+      longitude: 74.124,
+      recorded_at: new Date(clickTime - SOS_GPS_MAX_AGE_MS - 1).toISOString(),
+    };
+    const freshFix = {
+      latitude: 23.0225,
+      longitude: 72.5714,
+      recorded_at: new Date(clickTime - 1_000).toISOString(),
+    };
+
+    const draft = buildFreshSosSmsDraft({
+      locations: [expiredFix, freshFix],
+      now: clickTime,
+      tripId: 7,
+      tripTitle: 'Ahmedabad Trip',
+    });
+
+    assert.deepEqual(draft.location, {
+      latitude: 23.0225,
+      longitude: 72.5714,
+      recorded_at: freshFix.recorded_at,
+    });
+    assert.equal(draft.hasCoordinates, true);
+    assert.match(decodeURIComponent(draft.smsUri), /23\.02250, 72\.57140/);
+    assert.doesNotMatch(decodeURIComponent(draft.smsUri), /15\.29930, 74\.12400/);
+
+    const staleOnlyDraft = buildFreshSosSmsDraft({
+      locations: [expiredFix],
+      now: clickTime,
+      tripId: 7,
+    });
+    assert.equal(staleOnlyDraft.location, null);
+    assert.equal(staleOnlyDraft.hasCoordinates, false);
+    assert.match(staleOnlyDraft.body, /GPS: Coordinates unavailable/);
+  });
+
   it('builds safe fallback SMS text when coordinates are unavailable', () => {
     const draft = buildSosSmsDraft({ tripId: 7, tripTitle: 'Goa Run', senderName: 'Ruhan' });
     assert.equal(draft.hasCoordinates, false);
     assert.equal(draft.formattedCoordinates, null);
     assert.match(draft.body, /GPS: Coordinates unavailable/);
+  });
+
+  it('rejects expired, missing-timestamp, or invalid GPS fixes in extractFreshSosCoordinates and SMS drafts', () => {
+    const now = Date.parse('2026-12-02T12:00:00Z');
+    const freshTs = new Date(now - 15_000).toISOString();
+    const expiredTs = new Date(now - SOS_GPS_MAX_AGE_MS - 1_000).toISOString();
+
+    // Fresh fix accepted
+    const fresh = extractFreshSosCoordinates(
+      { latitude: 15.2993, longitude: 74.124, recorded_at: freshTs },
+      { now }
+    );
+    assert.deepEqual(fresh, {
+      latitude: 15.2993,
+      longitude: 74.124,
+      recorded_at: freshTs,
+    });
+
+    // Expired fix rejected
+    assert.equal(
+      extractFreshSosCoordinates(
+        { latitude: 15.2993, longitude: 74.124, recorded_at: expiredTs },
+        { now }
+      ),
+      null
+    );
+
+    // Missing timestamp or invalid timestamp rejected
+    assert.equal(
+      extractFreshSosCoordinates({ latitude: 15.2993, longitude: 74.124 }, { now }),
+      null
+    );
+    assert.equal(
+      extractFreshSosCoordinates(
+        { latitude: 15.2993, longitude: 74.124, recorded_at: 'invalid-date' },
+        { now }
+      ),
+      null
+    );
+
+    // SMS draft omits expired GPS coordinates
+    const staleDraft = buildSosSmsDraft({
+      tripId: 7,
+      tripTitle: 'Goa Run',
+      senderName: 'Jay',
+      location: { latitude: 15.2993, longitude: 74.124, recorded_at: expiredTs },
+      now,
+    });
+    assert.equal(staleDraft.hasCoordinates, false);
+    assert.equal(staleDraft.formattedCoordinates, null);
+    assert.match(staleDraft.body, /GPS: Coordinates unavailable/);
   });
 });
 

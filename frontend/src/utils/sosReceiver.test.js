@@ -146,6 +146,34 @@ describe('SOS alert deduplication and map marker building', () => {
     assert.deepEqual(markers[1].position, [15.2993, 74.124]);
   });
 
+  it('updates existing cached alert with latest server response including newer updated_at on acknowledgement', () => {
+    const initial = [
+      {
+        id: 7,
+        trip_id: 42,
+        user_id: 2,
+        user_name: 'Alice',
+        status: 'active',
+        updated_at: '2026-12-01T10:00:00Z',
+        created_at: '2026-12-01T10:00:00Z',
+      },
+    ];
+
+    const ackResponse = {
+      id: 7,
+      trip_id: 42,
+      user_id: 2,
+      user_name: 'Alice',
+      status: 'active',
+      updated_at: '2026-12-01T10:05:00Z',
+      created_at: '2026-12-01T10:00:00Z',
+    };
+
+    const next = upsertSosAlert(initial, ackResponse);
+    assert.equal(next.length, 1);
+    assert.equal(next[0].updated_at, '2026-12-01T10:05:00Z');
+  });
+
   it('removes cancelled or resolved alerts immediately via removeSosAlertById and upsertSosAlert', () => {
     const initial = [
       { id: 1, status: 'active', user_name: 'Alice' },
@@ -326,7 +354,7 @@ describe('Supabase Realtime SOS receiver controller', () => {
     await controller.reconcileActiveAlerts();
     assert.equal(buildSosMapMarkers(queryClient.getQueryData(getSosQueryKey(42))).length, 2);
 
-    // Cancel alert #1 via Broadcast
+    // Cancel alert #1 via Broadcast — only removed after API confirms closure
     serverAlerts = [serverAlerts[1]];
     await controller.handleBroadcastPayload({
       payload: { alert_id: 1, event: SOS_REALTIME_EVENTS.CANCELLED },
@@ -335,7 +363,7 @@ describe('Supabase Realtime SOS receiver controller', () => {
     assert.deepEqual(remaining.map((a) => a.id), [2]);
     assert.equal(buildSosMapMarkers(remaining).length, 1);
 
-    // Resolve alert #2 via Postgres Changes UPDATE
+    // Resolve alert #2 via Postgres Changes UPDATE — only removed after API confirms closure
     serverAlerts = [];
     await controller.handlePostgresChange({
       eventType: 'UPDATE',
@@ -346,6 +374,77 @@ describe('Supabase Realtime SOS receiver controller', () => {
     assert.equal(buildSosMapMarkers(remaining).length, 0);
 
     controller.dispose();
+  });
+
+  it('keeps SOS banner and map pin visible when closure broadcast arrives if server still shows active or refresh fails', async () => {
+    const supabase = createMockSupabase();
+    const queryClient = createMockQueryClient();
+    const errors = [];
+    const activeAlert = {
+      id: 9,
+      trip_id: 42,
+      user_id: 4,
+      user_name: 'Mira',
+      status: 'active',
+      latitude: 15.25,
+      longitude: 74.15,
+    };
+
+    let mode = 'active';
+    const controller = createSosRealtimeController({
+      tripId: 42,
+      supabaseClient: supabase,
+      queryClient,
+      fetchActiveSosApi: async () => {
+        if (mode === 'fail') throw new Error('Network timeout');
+        if (mode === 'closed') return { data: [] };
+        return { data: [activeAlert] };
+      },
+      onError: (err) => errors.push(err),
+    });
+
+    await controller.start();
+    await controller.reconcileActiveAlerts();
+    assert.equal(queryClient.getQueryData(getSosQueryKey(42)).length, 1);
+
+    // 1. Closure broadcast arrives, but API refresh fails -> alert & pin MUST remain visible
+    mode = 'fail';
+    const failedResult = await controller.handleBroadcastPayload({
+      payload: { alert_id: 9, event: SOS_REALTIME_EVENTS.RESOLVED },
+    });
+    assert.equal(failedResult.handled, false);
+    assert.equal(failedResult.reason, 'refresh_failed');
+    assert.equal(errors.length, 1);
+    assert.equal(queryClient.getQueryData(getSosQueryKey(42)).length, 1);
+    assert.equal(buildSosMapMarkers(queryClient.getQueryData(getSosQueryKey(42))).length, 1);
+
+    // 2. Repeated closure broadcast while server still reports active -> still visible
+    mode = 'active';
+    await controller.handleBroadcastPayload({
+      payload: { alert_id: 9, event: SOS_REALTIME_EVENTS.RESOLVED },
+    });
+    assert.equal(queryClient.getQueryData(getSosQueryKey(42)).length, 1);
+
+    // 3. After TTL, server confirms closure -> alert & pin removed
+    const controllerConfirm = createSosRealtimeController({
+      tripId: 43,
+      supabaseClient: supabase,
+      queryClient,
+      fetchActiveSosApi: async () => ({ data: mode === 'closed' ? [] : [activeAlert] }),
+    });
+    await controllerConfirm.start();
+    mode = 'active';
+    await controllerConfirm.reconcileActiveAlerts();
+    assert.equal(queryClient.getQueryData(getSosQueryKey(43)).length, 1);
+    mode = 'closed';
+    await controllerConfirm.handleBroadcastPayload({
+      payload: { alert_id: 9, event: SOS_REALTIME_EVENTS.RESOLVED },
+    });
+    assert.equal(queryClient.getQueryData(getSosQueryKey(43)).length, 0);
+    assert.equal(buildSosMapMarkers(queryClient.getQueryData(getSosQueryKey(43))).length, 0);
+
+    controller.dispose();
+    controllerConfirm.dispose();
   });
 
   it('cleans up subscription on trip switch/unmount and handles API errors safely', async () => {

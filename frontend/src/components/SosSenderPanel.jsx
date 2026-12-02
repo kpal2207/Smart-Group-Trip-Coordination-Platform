@@ -28,8 +28,9 @@ import {
   formatSosDispatchFeedback,
   syncRealtimeAuthFromSupabase,
   handlePrivateSosBroadcast,
-  extractSosCoordinates,
+  extractFreshSosCoordinates,
   buildSosSmsDraft,
+  buildFreshSosSmsDraft,
   dispatchServerConfirmedSos,
   publishSosRealtimeEvent,
   createSosSiren,
@@ -79,10 +80,22 @@ const SosSenderPanel = ({
     };
   }, []);
 
-  const liveCoords = useMemo(() => extractSosCoordinates(realGpsLocation), [realGpsLocation]);
+  const [gpsClock, setGpsClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!realGpsLocation && !offlineSmsCoords) return undefined;
+    const timer = setInterval(() => setGpsClock(Date.now()), 10_000);
+    return () => clearInterval(timer);
+  }, [realGpsLocation, offlineSmsCoords]);
+
+  const liveCoords = useMemo(
+    () => extractFreshSosCoordinates(realGpsLocation, { now: gpsClock }),
+    [realGpsLocation, gpsClock]
+  );
   latestPayloadContextRef.current = {
     tripId,
     sosMessage,
+    realGpsLocation,
     liveCoords,
     sirenEnabled,
   };
@@ -167,7 +180,9 @@ const SosSenderPanel = ({
   };
 
   const resolveBestSosCoordinates = async () => {
-    const existing = latestPayloadContextRef.current.liveCoords;
+    const existing = extractFreshSosCoordinates(latestPayloadContextRef.current.realGpsLocation, {
+      now: Date.now(),
+    });
     if (existing) return existing;
     if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
 
@@ -175,15 +190,20 @@ const SosSenderPanel = ({
       try {
         navigator.geolocation.getCurrentPosition(
           (pos) => {
+            const capturedAt = new Date().toISOString();
             resolve(
-              extractSosCoordinates({
-                latitude: pos.coords.latitude,
-                longitude: pos.coords.longitude,
-              })
+              extractFreshSosCoordinates(
+                {
+                  latitude: pos.coords.latitude,
+                  longitude: pos.coords.longitude,
+                  recorded_at: capturedAt,
+                },
+                { now: Date.now() }
+              )
             );
           },
           () => resolve(null),
-          { enableHighAccuracy: true, timeout: 2500, maximumAge: 15000 }
+          { enableHighAccuracy: true, timeout: 2500, maximumAge: 0 }
         );
       } catch {
         resolve(null);
@@ -196,14 +216,12 @@ const SosSenderPanel = ({
     setActionError('');
     setOfflineConfirmedAt(null);
 
-    const resolvedCoords = await resolveBestSosCoordinates();
-    if (resolvedCoords) {
-      setOfflineSmsCoords(resolvedCoords);
-    }
+    const resolvedFix = await resolveBestSosCoordinates();
+    setOfflineSmsCoords(resolvedFix || null);
 
     const trimmedMsg = note.trim();
     const payload = {
-      ...(resolvedCoords || {}),
+      ...(resolvedFix ? { latitude: resolvedFix.latitude, longitude: resolvedFix.longitude } : {}),
       ...(trimmedMsg ? { message: trimmedMsg } : {}),
     };
 
@@ -359,23 +377,92 @@ const SosSenderPanel = ({
     }
   };
 
-  const effectiveDraftCoords = liveCoords || offlineSmsCoords;
+  const effectiveDraftFix =
+    extractFreshSosCoordinates(realGpsLocation, { now: gpsClock }) ||
+    extractFreshSosCoordinates(offlineSmsCoords, { now: gpsClock });
+
   const smsDraft = useMemo(
     () =>
       buildSosSmsDraft({
         tripId,
         tripTitle,
         senderName: currentUser?.name,
-        latitude: effectiveDraftCoords?.latitude ?? null,
-        longitude: effectiveDraftCoords?.longitude ?? null,
+        location: effectiveDraftFix,
+        now: gpsClock,
         message: sosMessage,
       }),
-    [tripId, tripTitle, currentUser?.name, effectiveDraftCoords, sosMessage]
+    [tripId, tripTitle, currentUser?.name, effectiveDraftFix, gpsClock, sosMessage]
   );
 
+  const handleToggleOfflineDraft = async () => {
+    const willOpen = !showOfflineDraft;
+    setShowOfflineDraft(willOpen);
+    if (!willOpen) return;
+
+    const now = Date.now();
+    setGpsClock(now);
+    const freshLive = extractFreshSosCoordinates(realGpsLocation, { now });
+    const freshCached = extractFreshSosCoordinates(offlineSmsCoords, { now });
+    if (freshLive || freshCached) return;
+
+    setOfflineSmsCoords(null);
+    const freshFix = await resolveBestSosCoordinates();
+    if (isMountedRef.current && freshFix) {
+      setOfflineSmsCoords(freshFix);
+      setGpsClock(Date.now());
+    }
+  };
+
+  const handleOpenSmsDraft = async (event) => {
+    event.preventDefault();
+
+    // Revalidate at click time; gpsClock is only a display refresh and may be
+    // older than the freshness window by the time the user opens the SMS app.
+    const now = Date.now();
+    let freshLocation =
+      extractFreshSosCoordinates(realGpsLocation, { now }) ||
+      extractFreshSosCoordinates(offlineSmsCoords, { now });
+
+    if (!freshLocation) {
+      freshLocation = await resolveBestSosCoordinates();
+    }
+
+    const actionNow = Date.now();
+    const latestDraft = buildFreshSosSmsDraft({
+      locations: [freshLocation],
+      now: actionNow,
+      tripId,
+      tripTitle,
+      senderName: currentUser?.name,
+      message: sosMessage,
+    });
+
+    if (!isMountedRef.current) return;
+    setOfflineSmsCoords(latestDraft.location);
+    setGpsClock(actionNow);
+
+    // Navigate only after the latest fix has been checked and the URI rebuilt.
+    // When no fresh fix is available, the draft explicitly says coordinates
+    // are unavailable rather than carrying forward an expired location.
+    window.location.assign(latestDraft.smsUri);
+  };
+
   const handleCopySmsDraft = async () => {
+    const now = Date.now();
+    setGpsClock(now);
+    const freshLocation =
+      extractFreshSosCoordinates(realGpsLocation, { now }) ||
+      extractFreshSosCoordinates(offlineSmsCoords, { now });
+    const latestDraft = buildSosSmsDraft({
+      tripId,
+      tripTitle,
+      senderName: currentUser?.name,
+      location: freshLocation,
+      now,
+      message: sosMessage,
+    });
     try {
-      await navigator.clipboard.writeText(smsDraft.body);
+      await navigator.clipboard.writeText(latestDraft.body);
       if (!isMountedRef.current) return;
       setCopiedSms(true);
       setTimeout(() => {
@@ -423,7 +510,7 @@ const SosSenderPanel = ({
           <button
             type="button"
             className="sos-offline-toggle-btn"
-            onClick={() => setShowOfflineDraft((prev) => !prev)}
+            onClick={handleToggleOfflineDraft}
           >
             <MessageSquare size={15} />
             <span>{showOfflineDraft ? 'Hide Offline SMS' : 'Offline SMS Draft'}</span>
@@ -534,13 +621,13 @@ const SosSenderPanel = ({
           </div>
           <pre className="sos-offline-draft-body">{smsDraft.body}</pre>
           <div className="sos-offline-draft-actions">
-            <a
-              href={smsDraft.smsUri}
+            <button
+              type="button"
               className="convoy-btn convoy-btn-danger"
-              style={{ textDecoration: 'none' }}
+              onClick={handleOpenSmsDraft}
             >
               <MessageSquare size={15} /> Open SMS App
-            </a>
+            </button>
             <button
               type="button"
               className="convoy-btn convoy-btn-secondary"

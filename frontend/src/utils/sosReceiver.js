@@ -22,10 +22,14 @@ const VALID_SOS_EVENTS = new Set(Object.values(SOS_REALTIME_EVENTS));
 const DEFAULT_EVENT_DEDUPE_TTL_MS = 3000;
 
 /**
- * Normalized TanStack Query cache key for active SOS alerts of a trip.
+ * Normalized TanStack Query cache key for active SOS alerts of a trip (optionally user-scoped).
  */
-export function getSosQueryKey(tripId) {
-  return ['sos-alerts', tripId != null ? String(tripId) : ''];
+export function getSosQueryKey(tripId, userId = null) {
+  const base = ['sos-alerts', tripId != null ? String(tripId) : ''];
+  if (userId != null && userId !== '') {
+    base.push(String(userId));
+  }
+  return base;
 }
 
 /**
@@ -76,7 +80,7 @@ export function upsertSosAlert(alerts, alert) {
     return removeSosAlertById(alerts, alert.id);
   }
   const base = Array.isArray(alerts) ? alerts : [];
-  return deduplicateSosAlerts([alert, ...base]);
+  return deduplicateSosAlerts([...base, alert]);
 }
 
 /**
@@ -149,13 +153,15 @@ export function classifyPostgresSosChange(payload) {
  * - Subscribes to private broadcast channel `sos-alerts:{tripId}`
  * - Subscribes to `postgres_changes` on `public.sos_alerts` filtered by `trip_id=eq.{tripId}`
  * - Deduplicates duplicate Broadcast / Postgres events
- * - Immediately removes cancelled/resolved alerts from TanStack Query cache
- * - Refetches full alert details via authenticated API (never trusting broadcast payloads)
+ * - Refetches full alert details via authenticated API (never trusting broadcast payloads
+ *   as authoritative confirmation of GPS or closure)
+ * - Retains existing alerts in UI if API refresh fails
  * - Refetches active alerts on `SUBSCRIBED` (including reconnects)
  * - Cleans up the channel cleanly on `dispose()`
  */
 export function createSosRealtimeController({
   tripId,
+  userId = null,
   supabaseClient,
   queryClient,
   fetchActiveSosApi,
@@ -165,7 +171,7 @@ export function createSosRealtimeController({
   nowFn = () => Date.now(),
   dedupeTtlMs = DEFAULT_EVENT_DEDUPE_TTL_MS,
 } = {}) {
-  const queryKey = getSosQueryKey(tripId);
+  const queryKey = getSosQueryKey(tripId, userId);
   let channel = null;
   let disposed = false;
   let isConnected = false;
@@ -195,8 +201,15 @@ export function createSosRealtimeController({
     return false;
   };
 
+  const clearEventDedupe = (eventName, alertId) => {
+    if (!eventName || alertId == null) return;
+    recentEventTimestamps.delete(`${eventName}:${String(alertId)}`);
+  };
+
   const reconcileActiveAlerts = async () => {
-    if (disposed || !tripId || typeof fetchActiveSosApi !== 'function') return [];
+    if (disposed || !tripId || typeof fetchActiveSosApi !== 'function') {
+      return { ok: false, alerts: [] };
+    }
 
     if (inFlightRefresh) {
       pendingRefetch = true;
@@ -207,16 +220,16 @@ export function createSosRealtimeController({
       const seq = ++refreshSeq;
       try {
         const res = await fetchActiveSosApi(tripId);
-        if (disposed || seq !== refreshSeq) return [];
+        if (disposed || seq !== refreshSeq) return { ok: false, alerts: [] };
         const raw = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
         const deduped = deduplicateSosAlerts(raw);
         queryClient?.setQueryData?.(queryKey, deduped);
-        return deduped;
+        return { ok: true, alerts: deduped };
       } catch (err) {
         if (!disposed) {
           onError(err);
         }
-        return [];
+        return { ok: false, alerts: [], error: err };
       } finally {
         inFlightRefresh = null;
         if (!disposed && pendingRefetch) {
@@ -240,16 +253,16 @@ export function createSosRealtimeController({
 
     const { alert_id: alertId, event } = payload;
 
-    // Immediately remove cancelled/resolved alerts from cache even before refetch finishes
-    if (event === SOS_REALTIME_EVENTS.CANCELLED || event === SOS_REALTIME_EVENTS.RESOLVED) {
-      queryClient?.setQueryData?.(queryKey, (prev) => removeSosAlertById(prev, alertId));
-    }
-
     if (isDuplicateEvent(event, alertId)) {
       return { handled: false, reason: 'duplicate' };
     }
 
-    await reconcileActiveAlerts();
+    // Do NOT remove on broadcast alone; confirm closure via authorized API refresh.
+    const result = await reconcileActiveAlerts();
+    if (!result.ok) {
+      clearEventDedupe(event, alertId);
+      return { handled: false, reason: 'refresh_failed', event, alertId };
+    }
     return { handled: true, event, alertId };
   };
 
@@ -260,17 +273,17 @@ export function createSosRealtimeController({
       return { handled: false, reason: 'ignored' };
     }
 
-    const { event, alertId, isRemoval } = classified;
-
-    if (isRemoval) {
-      queryClient?.setQueryData?.(queryKey, (prev) => removeSosAlertById(prev, alertId));
-    }
+    const { event, alertId } = classified;
 
     if (isDuplicateEvent(event, alertId)) {
       return { handled: false, reason: 'duplicate' };
     }
 
-    await reconcileActiveAlerts();
+    const result = await reconcileActiveAlerts();
+    if (!result.ok) {
+      clearEventDedupe(event, alertId);
+      return { handled: false, reason: 'refresh_failed', event, alertId };
+    }
     return { handled: true, event, alertId };
   };
 

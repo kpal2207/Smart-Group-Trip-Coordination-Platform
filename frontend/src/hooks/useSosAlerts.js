@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AuthContext } from '../context/AuthContext';
 import {
   getActiveSosAlerts,
   resolveSosAlert,
@@ -24,6 +25,8 @@ import {
  * arrive via Realtime events and reconnection (`SUBSCRIBED`) refetches.
  */
 export function useSosAlerts(tripId, { isTripEnded = false } = {}) {
+  const { user } = useContext(AuthContext) || {};
+  const userScopeId = user?.id ?? null;
   const queryClient = useQueryClient();
   const [isRealtimeConnected, setIsRealtimeConnected] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -34,7 +37,7 @@ export function useSosAlerts(tripId, { isTripEnded = false } = {}) {
   const channelRef = useRef(null);
   const realtimeConnectedRef = useRef(false);
 
-  const queryKey = getSosQueryKey(tripId);
+  const queryKey = getSosQueryKey(tripId, userScopeId);
 
   const {
     data: activeAlerts = [],
@@ -61,6 +64,7 @@ export function useSosAlerts(tripId, { isTripEnded = false } = {}) {
 
     const controller = createSosRealtimeController({
       tripId,
+      userId: userScopeId,
       supabaseClient: supabase,
       queryClient,
       fetchActiveSosApi: getActiveSosAlerts,
@@ -85,7 +89,7 @@ export function useSosAlerts(tripId, { isTripEnded = false } = {}) {
       }
       controller.dispose();
     };
-  }, [tripId, isTripEnded, queryClient]);
+  }, [tripId, userScopeId, isTripEnded, queryClient]);
 
   const resolveMutation = useMutation({
     mutationFn: (sosId) => resolveSosAlert(tripId, sosId).then((res) => res.data),

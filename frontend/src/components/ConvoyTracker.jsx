@@ -399,6 +399,7 @@ const ConvoyTracker = ({
             speed_kmh: speedKmh == null ? 0 : Number(speedKmh.toFixed(1)),
             heading: pos.coords.heading ? Number(pos.coords.heading.toFixed(1)) : 90.0,
             is_ghost_mode: currentGhost,
+            recorded_at: new Date().toISOString(),
           };
           hasRealGpsFixRef.current = true;
           realGpsLocationRef.current = pingData;

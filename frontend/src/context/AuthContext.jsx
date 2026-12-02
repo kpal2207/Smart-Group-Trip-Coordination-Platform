@@ -1,28 +1,60 @@
-import React, { createContext, useState, useEffect } from 'react';
+import React, { createContext, useState, useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { getMe } from '../api/auth';
 import { supabase } from '../utils/supabase';
+import {
+  clearCachedUserProfile,
+  handleAccountSwitchCleanup,
+  normalizeUserIdentityKey,
+  recoverOfflineUserProfile,
+  saveCachedUserProfile,
+} from '../utils/offlineCache';
 
 export const AuthContext = createContext();
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  const lastUserKeyRef = useRef(null);
+
+  const applyAuthenticatedUser = (nextUser) => {
+    const { nextUserKey } = handleAccountSwitchCleanup({
+      previousUserKey: lastUserKeyRef.current,
+      nextUser,
+      queryClient,
+    });
+    lastUserKeyRef.current = nextUserKey;
+    setUser(nextUser);
+    return nextUser;
+  };
 
   // Helper to sync Supabase token with local FastAPI backend
-  const syncBackendUser = async (token) => {
+  const syncBackendUser = async (token, sessionUser = null) => {
     if (!token) {
-      setUser(null);
       localStorage.removeItem('access_token');
       supabase?.realtime?.setAuth?.(null);
+      applyAuthenticatedUser(null);
       return null;
     }
     localStorage.setItem('access_token', token);
     supabase?.realtime?.setAuth?.(token);
     try {
       const res = await getMe();
-      setUser(res.data);
-      return res.data;
+      saveCachedUserProfile(res.data);
+      return applyAuthenticatedUser(res.data);
     } catch (err) {
+      const recovered = recoverOfflineUserProfile({
+        sessionUser,
+        error: err,
+      });
+      if (recovered) {
+        return applyAuthenticatedUser(recovered);
+      }
+      if (err?.response?.status === 401 || err?.response?.status === 403) {
+        clearCachedUserProfile();
+        applyAuthenticatedUser(null);
+      }
       console.error('Failed to sync backend user profile:', err);
       return null;
     }
@@ -38,7 +70,7 @@ export const AuthProvider = ({ children }) => {
           try {
             const { data: { session } } = await supabase.auth.getSession();
             if (session?.access_token) {
-              await syncBackendUser(session.access_token);
+              await syncBackendUser(session.access_token, session.user);
             }
           } catch (e) {
             console.warn('Supabase session check failed', e);
@@ -47,10 +79,11 @@ export const AuthProvider = ({ children }) => {
           // Listen for OAuth redirects, email confirmation logins, and token refreshes
           const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
             if (session?.access_token) {
-              await syncBackendUser(session.access_token);
+              await syncBackendUser(session.access_token, session.user);
             } else if (event === 'SIGNED_OUT') {
-              setUser(null);
               localStorage.removeItem('access_token');
+              supabase?.realtime?.setAuth?.(null);
+              applyAuthenticatedUser(null);
             }
           });
           subscription = data?.subscription;
@@ -78,7 +111,7 @@ export const AuthProvider = ({ children }) => {
     if (!supabase?.auth) throw new Error('Supabase Auth is not configured.');
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw error;
-    if (data?.session?.access_token) await syncBackendUser(data.session.access_token);
+    if (data?.session?.access_token) await syncBackendUser(data.session.access_token, data.session.user);
     return data;
   };
 
@@ -94,7 +127,7 @@ export const AuthProvider = ({ children }) => {
       },
     });
     if (error) throw error;
-    if (data?.session?.access_token) await syncBackendUser(data.session.access_token);
+    if (data?.session?.access_token) await syncBackendUser(data.session.access_token, data.session.user);
     return data;
   };
 
@@ -142,7 +175,7 @@ export const AuthProvider = ({ children }) => {
     } finally {
       localStorage.removeItem('access_token');
       supabase?.realtime?.setAuth?.(null);
-      setUser(null);
+      applyAuthenticatedUser(null);
     }
   };
 
