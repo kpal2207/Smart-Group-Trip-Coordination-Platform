@@ -4,6 +4,8 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import './styles/index.css';
 import { registerServiceWorker } from './utils/registerServiceWorker';
+import { warmUpBackend } from './utils/apiResilience';
+import { API_URL } from './api/auth';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -45,4 +47,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
 // Do not delay React startup; register the PWA worker only in production builds.
 if (typeof window !== 'undefined') {
   registerServiceWorker();
+  // Start waking a sleeping backend while the user is still on the landing or
+  // login page. Fire-and-forget: failures are ignored.
+  if (navigator.onLine !== false) void warmUpBackend({ baseUrl: API_URL });
 }
