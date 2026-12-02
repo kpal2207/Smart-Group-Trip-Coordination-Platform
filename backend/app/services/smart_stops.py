@@ -1,6 +1,7 @@
 """Find nearby stops using OpenStreetMap data from Overpass."""
 
 import asyncio
+import logging
 from collections import OrderedDict
 from math import asin, cos, radians, sin, sqrt
 import time
@@ -12,6 +13,8 @@ from app.config import settings
 from app.schemas.routing import RoutePoint
 from app.schemas.smart_stops import SmartStop, SmartStopsResponse, StopCategory
 
+
+logger = logging.getLogger(__name__)
 
 OVERPASS_TIMEOUT_SECONDS = 8.0
 INITIAL_RADIUS_M = 2000
@@ -51,7 +54,15 @@ def _get_cached_stops(origin: RoutePoint, category: StopCategory | None) -> Smar
         _STOP_CACHE.pop(key, None)
         return None
     _STOP_CACHE.move_to_end(key)
-    return SmartStopsResponse(source="cache", radius_m=cached.radius_m, stops=cached.stops)
+    stops = []
+    for stop in cached.stops:
+        distance = _distance_m(origin, stop)
+        if distance <= cached.radius_m:
+            stops.append(stop.model_copy(update={"distance_m": distance}))
+    if not stops:
+        return None
+    stops.sort(key=lambda stop: (stop.distance_m, stop.id))
+    return SmartStopsResponse(source="cache", radius_m=cached.radius_m, stops=stops)
 
 
 def _store_cached_stops(origin: RoutePoint, category: StopCategory | None, response: SmartStopsResponse) -> None:
@@ -145,16 +156,21 @@ async def _query_overpass(
         )
         response.raise_for_status()
         payload = response.json()
-    except (asyncio.TimeoutError, httpx.HTTPError, ValueError):
+    except httpx.HTTPStatusError as exc:
+        logger.warning("Smart Stops provider returned HTTP %s", exc.response.status_code)
+        return None
+    except (asyncio.TimeoutError, httpx.HTTPError, ValueError) as exc:
+        logger.warning("Smart Stops provider request failed (%s)", type(exc).__name__)
         return None
 
     if not isinstance(payload, dict) or payload.get("remark") or not isinstance(payload.get("elements"), list):
+        logger.warning("Smart Stops provider returned an incomplete or invalid result")
         return None
     return payload["elements"]
 
 
 async def find_smart_stops(origin: RoutePoint, category: StopCategory | None = None) -> SmartStopsResponse:
-    """Query Overpass for nearby stops within 2 km first, expanding to 5 km if empty."""
+    """Search a selected category nearby first, or retain the original all-category range."""
     tags = _tags_for_category(category)
     deadline = time.monotonic() + OVERPASS_TIMEOUT_SECONDS
     headers = {
@@ -162,26 +178,18 @@ async def find_smart_stops(origin: RoutePoint, category: StopCategory | None = N
         "User-Agent": "ConvoySync/1.0 (+https://github.com/kpal2207/Smart-Group-Trip-Coordination-Platform)",
     }
 
+    radii = (EXPANDED_RADIUS_M,) if category is None else (INITIAL_RADIUS_M, EXPANDED_RADIUS_M)
     async with httpx.AsyncClient(timeout=OVERPASS_TIMEOUT_SECONDS, headers=headers) as client:
-        elements = await _query_overpass(client, origin, INITIAL_RADIUS_M, tags, deadline - time.monotonic())
-        if elements is None:
-            return _get_cached_stops(origin, category) or SmartStopsResponse(
-                source="unavailable", radius_m=EXPANDED_RADIUS_M, stops=[]
-            )
+        for radius in radii:
+            elements = await _query_overpass(client, origin, radius, tags, deadline - time.monotonic())
+            if elements is None:
+                return _get_cached_stops(origin, category) or SmartStopsResponse(
+                    source="unavailable", radius_m=radius, stops=[]
+                )
+            stops = _rank_stops(elements, origin, radius, category)
+            if stops:
+                break
 
-        stops = _rank_stops(elements, origin, INITIAL_RADIUS_M, category)
-        if stops:
-            result = SmartStopsResponse(source="overpass", radius_m=INITIAL_RADIUS_M, stops=stops)
-            _store_cached_stops(origin, category, result)
-            return result
-
-        elements = await _query_overpass(client, origin, EXPANDED_RADIUS_M, tags, deadline - time.monotonic())
-        if elements is None:
-            return _get_cached_stops(origin, category) or SmartStopsResponse(
-                source="unavailable", radius_m=EXPANDED_RADIUS_M, stops=[]
-            )
-
-    stops = _rank_stops(elements, origin, EXPANDED_RADIUS_M, category)
-    result = SmartStopsResponse(source="overpass", radius_m=EXPANDED_RADIUS_M, stops=stops)
+    result = SmartStopsResponse(source="overpass", radius_m=radius, stops=stops)
     _store_cached_stops(origin, category, result)
     return result

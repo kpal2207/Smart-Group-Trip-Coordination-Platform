@@ -45,6 +45,7 @@ def test_smart_stops_ranks_categories_and_supports_meeting_point_selection(
         {"type": "relation", "id": 3, "center": {"lat": 22.303, "lon": 73.2},
          "tags": {"amenity": "cafe"}},
         ev, ev, None,
+        {"type": "node", "id": 6, "lat": 22.33, "lon": 73.2, "tags": {"amenity": "fuel"}},
         {"type": "node", "id": 4, "lat": 100, "lon": 73.2, "tags": {"amenity": "fuel"}},
         {"type": "node", "id": 5, "lat": 23, "lon": 73.2, "tags": {"amenity": "fuel"}},
     ]})
@@ -54,12 +55,12 @@ def test_smart_stops_ranks_categories_and_supports_meeting_point_selection(
     assert response.status_code == 200
     data = response.json()
     assert data["source"] == "overpass"
-    assert data["radius_m"] == 2000
+    assert data["radius_m"] == 5000
     stops = data["stops"]
-    assert [stop["category"] for stop in stops] == ["fuel", "ev", "food", "rest"]
-    assert [stop["distance_m"] for stop in stops] == [111, 222, 334, 445]
+    assert [stop["category"] for stop in stops] == ["fuel", "ev", "food", "rest", "fuel"]
+    assert [stop["distance_m"] for stop in stops] == [111, 222, 334, 445, 3336]
     upstream.assert_awaited_once()
-    assert "around:2000,22.3,73.2" in upstream.call_args.kwargs["data"]["data"]
+    assert "around:5000,22.3,73.2" in upstream.call_args.kwargs["data"]["data"]
 
     selected = stops[1]
     updated = client.patch(f"{trip_url}/meeting-point", headers=auth_header, json={
@@ -148,6 +149,27 @@ def test_smart_stops_falls_back_to_recent_cache_on_provider_failure(client, auth
     assert other_category.status_code == 200
     assert other_category.json()["source"] == "unavailable"
     assert other_category.json()["stops"] == []
+
+
+def test_cached_stops_use_the_current_origin(client, auth_header, trip_url, monkeypatch):
+    first_origin = {**ORIGIN, "latitude": 22.3049, "category": "fuel"}
+    second_origin = {**ORIGIN, "latitude": 22.2951, "category": "fuel"}
+    mock_overpass(monkeypatch, {"elements": [
+        {"type": "node", "id": 1, "lat": 22.305, "lon": 73.2, "tags": {"amenity": "fuel"}},
+        {"type": "node", "id": 2, "lat": 22.296, "lon": 73.2, "tags": {"amenity": "fuel"}},
+        {"type": "node", "id": 3, "lat": 22.3224, "lon": 73.2, "tags": {"amenity": "fuel"}},
+    ]})
+    url = f"{trip_url}/smart-stops"
+    fresh = client.post(url, json=first_origin, headers=auth_header).json()
+    assert [stop["id"] for stop in fresh["stops"]] == ["node/1", "node/2", "node/3"]
+
+    mock_overpass(monkeypatch, {}, status=503)
+    cached = client.post(url, json=second_origin, headers=auth_header).json()
+    assert cached["source"] == "cache"
+    assert cached["radius_m"] == 2000
+    assert [(stop["id"], stop["distance_m"]) for stop in cached["stops"]] == [
+        ("node/2", 100), ("node/1", 1101),
+    ]
 
 
 def test_smart_stops_cache_is_bounded_and_ignores_empty_searches(client, auth_header, trip_url, monkeypatch):
