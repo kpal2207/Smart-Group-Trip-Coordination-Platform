@@ -1,6 +1,6 @@
 import csv
 from collections import defaultdict
-from datetime import date
+from datetime import datetime, timezone
 from decimal import Decimal
 from io import StringIO
 
@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies.auth import get_current_user
-from app.dependencies.trip_access import require_trip_host
+from app.dependencies.trip_access import require_trip, require_trip_host, require_trip_member
 from app.models.costs import TripSpendingCap
 from app.models.expense import Expense
 from app.models.trip import Trip
@@ -55,9 +55,10 @@ def _require_active_trip_host(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> Trip:
-    trip, _ = get_trip_and_verify_membership(db, trip_id, user)
+    trip = require_trip(db, trip_id, for_update=True)
+    require_trip_member(db, trip_id, user.id, missing_detail="You are not a member of this trip.")
     require_trip_host(trip, user.id, detail="Only the trip host can manage spending caps.")
-    if trip_end_reason(trip.trip_status, trip.end_date, today=date.today()) is not None:
+    if trip_end_reason(trip.trip_status, trip.end_date, today=datetime.now(timezone.utc).date()) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Spending caps cannot be changed after a trip ends.")
     return trip
 

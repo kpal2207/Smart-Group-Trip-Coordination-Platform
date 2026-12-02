@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RotateCw, ArrowLeft, Plus, Tag, CreditCard, Calendar, CheckCircle2, AlertTriangle, Sparkles, Bell } from 'lucide-react';
 import { getTripExpenseDashboard, acceptExpense, nudgePendingMembers } from '../api/expense';
 import { AuthContext } from '../context/AuthContext';
+import { getTripDetails } from '../api/trip';
 import DisputeModal from '../components/DisputeModal';
 import SettleUpModal from '../components/SettleUpModal';
 import TripCostsPanel from '../components/TripCostsPanel';
@@ -43,6 +44,16 @@ const ExpenseDashboard = () => {
     queryFn: () => getTripExpenseDashboard(tripId).then((r) => r.data),
     enabled: !!tripId,
   });
+
+  const { data: trip } = useQuery({
+    queryKey: ['trip-costs-lifecycle', tripId, user?.id],
+    queryFn: ({ signal }) => getTripDetails(tripId, { signal }).then(({ data }) => data),
+    enabled: Boolean(tripId && user?.id && dashboard?.is_host),
+    staleTime: 0,
+  });
+  const canEditCaps = Boolean(dashboard?.is_host && trip &&
+    trip.status !== 'ended' && trip.trip_status !== 'ended' &&
+    trip.end_date >= new Date().toISOString().slice(0, 10));
 
   const handleAcceptExpense = async (expenseId) => {
     try {
@@ -191,7 +202,7 @@ const ExpenseDashboard = () => {
       <TripCostsPanel
         tripId={tripId}
         userId={user?.id}
-        canEdit={dashboard.is_host && dashboard.trip_status !== 'settled'}
+        canEdit={canEditCaps}
       />
 
       {/* Completion & Pending Status Banners */}

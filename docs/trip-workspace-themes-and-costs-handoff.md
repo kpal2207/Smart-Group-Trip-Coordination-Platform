@@ -10,14 +10,9 @@ This branch was created from `origin/develop` at `eff373351edc3845e36ca5d2b06ca3
 - `TripCostsPanel` is mounted in `frontend/src/pages/ExpenseDashboard.jsx`, immediately after page feedback and before the settlement banners and ledger. It shows the per-currency category totals, lets the host set/remove a cap, and exports the existing ledger to CSV.
 - `frontend/package.json` needs no test-script edit; backend feature tests run with `cd backend && pytest tests/test_costs.py`.
 
-## Shared backend wiring to apply during integration
+## Backend integration
 
-Keep these edits out of the feature commit and apply them once in the integration branch:
-
-1. In `backend/app/models/__init__.py`, add `from app.models.costs import TripSpendingCap` and add `"TripSpendingCap"` to `__all__` so app startup and Alembic register the model.
-2. In `backend/app/main.py`, add `costs` to `from app.routers import admin, auth, expense, sos, telemetry, trip, costs`, then add `app.include_router(costs.router)` after `app.include_router(expense.router)`.
-3. No `frontend/src/pages/TripDetails.jsx` import or tab entry is required. The cost panel belongs on the existing Expenses dashboard at `/trips/:tripId/expenses`; the Trip Details Expenses tab already links there.
-4. No `frontend/package.json` test entry is needed for this backend feature test. Run it directly with the command above.
+The main FastAPI app registers the costs router and `TripSpendingCap` model. The costs tests use the main app and its regular authentication fixtures.
 
 ## Deferred links
 
