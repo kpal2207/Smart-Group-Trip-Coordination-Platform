@@ -6,19 +6,19 @@ Separate schema module for the Expense Splitting feature.
 
 from datetime import datetime
 from decimal import Decimal
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class CustomSplitItem(BaseModel):
     user_id: int
-    share_amount: Decimal
+    share_amount: Decimal = Field(max_digits=10, decimal_places=2)
 
     @field_validator("share_amount")
     @classmethod
     def share_positive(cls, v: Decimal) -> Decimal:
         if v <= 0:
             raise ValueError("Share amount must be greater than 0")
-        return round(v, 2)
+        return v
 
 
 class PercentageSplitItem(BaseModel):
@@ -39,7 +39,7 @@ class ExpenseCreate(BaseModel):
     Amount, Category, Payer, Currency, Members.
     """
     title: str
-    amount: Decimal
+    amount: Decimal = Field(max_digits=10, decimal_places=2)
     currency: str = "USD"
     category: str = "Other"
     description: str | None = None
@@ -66,7 +66,7 @@ class ExpenseCreate(BaseModel):
     def amount_must_be_positive(cls, v: Decimal) -> Decimal:
         if v <= 0:
             raise ValueError("Amount must be greater than 0")
-        return round(v, 2)
+        return v
 
     @field_validator("currency")
     @classmethod
@@ -85,7 +85,7 @@ class ExpenseCreate(BaseModel):
             if not self.custom_splits:
                 raise ValueError("Custom splits must specify members and share amounts")
             total_custom = sum(cs.share_amount for cs in self.custom_splits)
-            if abs(total_custom - self.amount) > Decimal("0.05"):
+            if total_custom != self.amount:
                 raise ValueError(
                     f"Sum of custom shares ({total_custom}) does not match expense amount ({self.amount})"
                 )
@@ -93,7 +93,7 @@ class ExpenseCreate(BaseModel):
             if not self.percentage_splits:
                 raise ValueError("Percentage splits must specify members and percentages")
             total_pct = sum(ps.percentage for ps in self.percentage_splits)
-            if abs(total_pct - Decimal("100")) > Decimal("0.001"):
+            if total_pct != Decimal("100"):
                 raise ValueError(
                     f"Percentages must total 100%, got {total_pct}%"
                 )
@@ -166,7 +166,7 @@ class DisputeReview(BaseModel):
 
 class SettlementCreate(BaseModel):
     payee_id: int
-    amount: Decimal
+    amount: Decimal = Field(max_digits=10, decimal_places=2)
     notes: str | None = None
 
     @field_validator("amount")
@@ -174,7 +174,7 @@ class SettlementCreate(BaseModel):
     def amount_positive(cls, v: Decimal) -> Decimal:
         if v <= 0:
             raise ValueError("Settlement payment amount must be greater than 0")
-        return round(v, 2)
+        return v
 
 
 class SettlementResponse(BaseModel):

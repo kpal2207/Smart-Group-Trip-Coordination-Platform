@@ -86,3 +86,41 @@ test('phones get thumb-reachable navigation and scrollable trip sections', async
   const tapTargets = await page.getByRole('tab').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
   expect(Math.min(...tapTargets)).toBeGreaterThanOrEqual(44);
 });
+
+test('the trip planner gives the map priority and keeps the side panels accessible', async ({ page, isMobile }) => {
+  await signInAs(page, seeded.people.host);
+  await page.goto(`/trips/${seeded.trip.id}?tab=plan`);
+  const planner = page.locator('.trip-planner');
+  const map = planner.locator('.trip-planner-map-canvas');
+  const itinerary = planner.getByRole('region', { name: 'Itinerary' });
+  const places = planner.getByRole('region', { name: 'Saved Places' });
+  await expect(map).toBeVisible();
+
+  if (isMobile) {
+    await expect(itinerary).toBeHidden();
+    await planner.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await expect(itinerary).toBeVisible();
+    await expect(map).toBeHidden();
+    await planner.getByRole('button', { name: 'Places', exact: true }).click();
+    await expect(places).toBeVisible();
+    await planner.getByRole('button', { name: 'Map', exact: true }).click();
+    await expect(map).toBeVisible();
+    return;
+  }
+
+  await expect(itinerary).toBeVisible();
+  await expect(places).toBeVisible();
+  const mapBounds = await map.boundingBox();
+  const itineraryBounds = await itinerary.boundingBox();
+  const placesBounds = await places.boundingBox();
+  expect(mapBounds.x).toBeGreaterThan(itineraryBounds.x + itineraryBounds.width);
+  expect(placesBounds.x).toBeGreaterThan(mapBounds.x + mapBounds.width);
+  expect(mapBounds.width).toBeGreaterThan(itineraryBounds.width + placesBounds.width);
+  await planner.getByRole('button', { name: 'Expand map' }).click();
+  await expect(itinerary).toBeHidden();
+  await expect(places).toBeHidden();
+  expect((await map.boundingBox()).width).toBeGreaterThan(mapBounds.width);
+  await planner.getByRole('button', { name: 'Show panels' }).click();
+  await expect(itinerary).toBeVisible();
+  await expect(places).toBeVisible();
+});

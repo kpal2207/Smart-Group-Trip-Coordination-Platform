@@ -22,6 +22,8 @@ import { useFeedback } from '../components/ui/FeedbackProvider';
  * - Dispute / Acceptance Flow
  * - Settlement & Balance Clearing Flow
  */
+const CONFETTI_COLORS = ['accent', 'live', 'highlight', 'warning', 'info', 'ghost'];
+
 const ExpenseDashboard = () => {
   const { tripId } = useParams();
   const { notify } = useFeedback();
@@ -41,6 +43,7 @@ const ExpenseDashboard = () => {
   const [settleModalOpen, setSettleModalOpen] = useState(false);
   const [settlePayeeId, setSettlePayeeId] = useState(null);
   const [settleAmount, setSettleAmount] = useState('');
+  const [celebration, setCelebration] = useState(0);
 
   const { data: dashboard, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ['expenseDashboard', tripId],
@@ -221,6 +224,20 @@ const ExpenseDashboard = () => {
       {/* Completion & Pending Status Banners */}
       {!mixedCurrencies && (dashboard.all_balances_cleared ? (
         <div className="settlement-banner-complete">
+          {celebration > 0 && (
+            <span key={celebration} className="settlement-confetti" aria-hidden="true">
+              {Array.from({ length: 18 }, (_, index) => (
+                <i
+                  key={index}
+                  style={{
+                    '--confetti-color': `var(--color-${CONFETTI_COLORS[index % CONFETTI_COLORS.length]})`,
+                    '--confetti-x': `${(index - 8.5) * 28}px`,
+                    '--confetti-delay': `${(index % 3) * 45}ms`,
+                  }}
+                />
+              ))}
+            </span>
+          )}
           <div>
             <strong>🎉 Settlement Complete!</strong> All member balances have been fully cleared. This trip is finished.
           </div>
@@ -269,12 +286,12 @@ const ExpenseDashboard = () => {
           <div className="stat-card-title">Your Net Balance</div>
           <div
             className="stat-card-value"
-            style={{ color: myNet > 0.01 ? 'var(--success-color)' : myNet < -0.01 ? 'var(--error-color)' : 'var(--text-muted)' }}
+            style={{ color: myNet > 0 ? 'var(--success-color)' : myNet < 0 ? 'var(--error-color)' : 'var(--text-muted)' }}
           >
             {mixedCurrencies ? 'Unavailable' : formatSignedMoney(myNet, money)}
           </div>
           <div className="stat-card-subtitle">
-            {mixedCurrencies ? 'Mixed currencies' : myNet > 0.01 ? 'You are owed money' : myNet < -0.01 ? 'You owe money' : 'You are settled up'}
+            {mixedCurrencies ? 'Mixed currencies' : myNet > 0 ? 'You are owed money' : myNet < 0 ? 'You owe money' : 'You are settled up'}
           </div>
         </div>
 
@@ -491,7 +508,7 @@ const ExpenseDashboard = () => {
                             Paid {formatMoney(m.total_paid, money)} · Share {formatMoney(m.total_share, money)}
                           </div>
                         </div>
-                        <div className={net > 0.01 ? 'balance-positive' : net < -0.01 ? 'balance-negative' : 'balance-zero'}>
+                        <div className={net > 0 ? 'balance-positive' : net < 0 ? 'balance-negative' : 'balance-zero'}>
                           {formatSignedMoney(net, money)}
                         </div>
                       </div>
@@ -544,15 +561,23 @@ const ExpenseDashboard = () => {
 
       {/* Settle Up Modal */}
       <SettleUpModal
+        key={`${settleModalOpen}:${settlePayeeId ?? ''}:${settleAmount}`}
         tripId={tripId}
+        currency={money}
         members={dashboard.members.filter((m) => m.user_id !== user?.id)}
         defaultPayeeId={settlePayeeId}
         defaultAmount={settleAmount}
         isOpen={!mixedCurrencies && settleModalOpen}
         onClose={() => setSettleModalOpen(false)}
-        onSuccess={() => {
+        onSuccess={async () => {
           setActionSuccessMsg('Payment recorded and balances updated.');
-          queryClient.invalidateQueries({ queryKey: ['expenseDashboard', tripId] });
+          const refreshed = await refetch();
+          if (
+            !dashboard.all_balances_cleared && refreshed.isSuccess &&
+            refreshed.data.all_balances_cleared && !refreshed.data.mixed_currencies
+          ) {
+            setCelebration((previous) => previous + 1);
+          }
         }}
       />
     </div>

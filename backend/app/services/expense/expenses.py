@@ -47,7 +47,7 @@ def validate_and_compute_splits(
         n = len(member_ids)
 
         # Distribute pennies cleanly
-        cents_total = int(round(total_amount * 100))
+        cents_total = int(total_amount * 100)
         base_cents = cents_total // n
         remainder = cents_total % n
 
@@ -69,7 +69,7 @@ def validate_and_compute_splits(
             computed.append((item.user_id, item.share_amount))
             total_custom += item.share_amount
 
-        if abs(total_custom - total_amount) > Decimal("0.05"):
+        if total_custom != total_amount:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Sum of custom shares ({total_custom}) does not equal total amount ({total_amount})."
@@ -96,14 +96,14 @@ def validate_and_compute_splits(
                 )
 
         total_pct = sum(item.percentage for item in percentage_splits)
-        if abs(total_pct - Decimal("100")) > Decimal("0.001"):
+        if total_pct != Decimal("100"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Percentages must total 100%, got {total_pct}%."
             )
 
         # Decimal arithmetic: Calculate exact shares to the cent
-        cents_total = int(round(total_amount * 100))
+        cents_total = int(total_amount * 100)
         member_shares = []
         for idx, item in enumerate(percentage_splits):
             exact_cents = (Decimal(cents_total) * item.percentage) / Decimal("100")
