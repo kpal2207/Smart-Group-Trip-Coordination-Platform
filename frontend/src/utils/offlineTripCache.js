@@ -10,6 +10,9 @@ const TRIP_RESPONSE_FIELDS = new Set([
   'host_id', 'trip_code', 'created_at', 'meeting_point_name',
   'meeting_point_lat', 'meeting_point_lng', 'rsvp_deadline', 'trip_status', 'status',
 ]);
+const PLAN_STOP_FIELDS = new Set([
+  'id', 'title', 'stop_date', 'local_time', 'location', 'notes', 'position', 'latitude', 'longitude', 'saved_place_id', 'kind', 'route_details',
+]);
 
 function requireIdentity(value, label) {
   if (value === undefined || value === null || String(value).trim() === '') {
@@ -21,17 +24,21 @@ function requireIdentity(value, label) {
 export function makeOfflineTripCacheKey(userId, kind, recordId) {
   const safeUserId = encodeURIComponent(requireIdentity(userId, 'userId'));
   const safeRecordId = encodeURIComponent(requireIdentity(recordId, 'recordId'));
-  if (kind !== 'list' && kind !== 'trip') {
-    throw new TypeError('Offline trip cache kind must be "list" or "trip".');
+  if (kind !== 'list' && kind !== 'trip' && kind !== 'plan') {
+    throw new TypeError('Offline trip cache kind must be "list", "trip", or "plan".');
   }
   return `user:${safeUserId}:${kind}:${safeRecordId}`;
 }
 
 export function sanitizeOfflineTripSnapshot(value) {
   if (Array.isArray(value)) return value.map(sanitizeOfflineTripSnapshot).filter(Boolean);
+  return scalarFields(value, TRIP_RESPONSE_FIELDS);
+}
+
+function scalarFields(value, fields) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const safe = {};
-  for (const field of TRIP_RESPONSE_FIELDS) {
+  for (const field of fields) {
     if (!Object.prototype.hasOwnProperty.call(value, field)) continue;
     const child = value[field];
     // TripResponse properties are scalar or null; nested objects/arrays are never persisted.
@@ -92,12 +99,28 @@ export function createOfflineTripCache(adapter) {
       return adapter.get(makeOfflineTripCacheKey(safeUserId, 'trip', safeTripId));
     },
 
+    async cacheTripPlan(userId, tripId, snapshot, isCurrent) {
+      const safeUserId = requireIdentity(userId, 'userId');
+      const safeTripId = requireIdentity(tripId, 'tripId');
+      const stops = snapshot.stops.map((stop) => scalarFields(stop, PLAN_STOP_FIELDS)).filter(Boolean);
+      await adapter.put({
+        key: makeOfflineTripCacheKey(safeUserId, 'plan', safeTripId),
+        userId: safeUserId, kind: 'plan', recordId: safeTripId, savedAt: snapshot.savedAt,
+        data: { stops, next_stop_id: snapshot.next_stop_id, savedAt: snapshot.savedAt },
+      }, null, isCurrent);
+    },
+
+    async getTripPlan(userId, tripId) {
+      return adapter.get(makeOfflineTripCacheKey(userId, 'plan', tripId));
+    },
+
     async deleteTripDetails(userId, tripId) {
       const safeTripId = requireIdentity(tripId, 'tripId');
       await adapter.deleteTrip(
         makeOfflineTripCacheKey(userId, 'trip', safeTripId),
         makeOfflineTripCacheKey(userId, 'list', LIST_RECORD_ID),
         safeTripId,
+        makeOfflineTripCacheKey(userId, 'plan', safeTripId),
       );
     },
 
@@ -141,8 +164,9 @@ function createIndexedDbAdapter(indexedDBImpl = globalThis.indexedDB) {
     };
   }
 
-  async function writeSnapshots(update) {
+  async function writeSnapshots(update, isCurrent) {
     const db = await getDatabase();
+    if (isCurrent && !isCurrent()) return;
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_NAME, 'readwrite');
       update(transaction.objectStore(STORE_NAME));
@@ -163,22 +187,23 @@ function createIndexedDbAdapter(indexedDBImpl = globalThis.indexedDB) {
       });
     },
 
-    async put(record, visibleTripIds = null) {
+    async put(record, visibleTripIds = null, isCurrent) {
       await writeSnapshots((store) => {
         store.put(record);
         if (visibleTripIds) {
           deleteMatching(store, (snapshot) =>
             snapshot.userId === record.userId &&
-            snapshot.kind === 'trip' &&
+            (snapshot.kind === 'trip' || snapshot.kind === 'plan') &&
             !visibleTripIds.has(snapshot.recordId)
           );
         }
-      });
+      }, isCurrent);
     },
 
-    async deleteTrip(key, listKey, tripId) {
+    async deleteTrip(key, listKey, tripId, planKey) {
       await writeSnapshots((store) => {
         store.delete(key);
+        store.delete(planKey);
         const request = store.get(listKey);
         request.onsuccess = () => {
           const list = request.result;

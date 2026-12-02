@@ -6,6 +6,7 @@ import {
   offlineSnapshotQueryOptions,
   loadMyTripsSnapshot,
   loadTripDetailsSnapshot,
+  loadTripPlanSnapshot,
   OfflineSnapshotUnavailableError,
 } from './offlineTripQueries.js';
 
@@ -17,14 +18,15 @@ function memoryCache() {
       records.set(record.key, record);
       if (visibleTripIds) {
         for (const [key, snapshot] of records) {
-          if (snapshot.userId === record.userId && snapshot.kind === 'trip' && !visibleTripIds.has(snapshot.recordId)) {
+          if (snapshot.userId === record.userId && snapshot.kind !== 'list' && !visibleTripIds.has(snapshot.recordId)) {
             records.delete(key);
           }
         }
       }
     },
-    async deleteTrip(key, listKey, tripId) {
+    async deleteTrip(key, listKey, tripId, planKey) {
       records.delete(key);
+      records.delete(planKey);
       const list = records.get(listKey);
       if (list) list.data = list.data.filter((trip) => String(trip.id) !== tripId);
     },
@@ -53,6 +55,25 @@ const trip = {
   trip_status: 'active',
   status: 'active',
 };
+
+test('offline plan restores the next stop only for the current identity', async () => {
+  const cache = memoryCache();
+  let active = '17';
+  const args = { user: { id: 17 }, tripId: 42, cache, getActiveUserId: () => active };
+  const response = { stops: [{ id: 5, title: 'Lunch' }], next_stop_id: 5 };
+  const live = await loadTripPlanSnapshot({ ...args, isOnline: true, fetchPlan: async () => ({ data: response }) });
+  assert.equal(live.offline, false);
+  const offline = await loadTripPlanSnapshot({ ...args, isOnline: false, fetchPlan: () => assert.fail('Unexpected network request') });
+  assert.deepEqual(offline, { ...response, savedAt: live.savedAt, offline: true });
+  active = '18';
+  await assert.rejects(loadTripPlanSnapshot({ ...args, isOnline: false }), OfflineSnapshotUnavailableError);
+  assert.equal(await cache.getTripPlan(18, 42), null);
+  active = '17';
+  await assert.rejects(loadTripPlanSnapshot({ ...args, isOnline: true, fetchPlan: async () => {
+    throw Object.assign(new Error('Membership revoked'), { response: { status: 404 } });
+  } }), /Membership revoked/);
+  assert.equal(await cache.getTripPlan(17, 42), null);
+});
 
 test('offline overview hydrates the actual saved trip list without calling API', async () => {
   const cache = memoryCache();
