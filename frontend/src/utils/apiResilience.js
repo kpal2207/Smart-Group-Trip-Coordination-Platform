@@ -40,7 +40,7 @@ export function resolveRequestTimeout(config) {
  */
 export function shouldRetryRequest(error, { attempt, isOnline } = {}) {
   const config = error?.config;
-  if (!config) return false;
+  if (!config || config.retryOnWake === false) return false;
   if (error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError') return false;
   if (config.signal?.aborted) return false;
   if (!IDEMPOTENT_METHODS.has(methodOf(config))) return false;
@@ -50,7 +50,7 @@ export function shouldRetryRequest(error, { attempt, isOnline } = {}) {
 
   const status = error?.response?.status;
   if (status != null) return RETRYABLE_STATUSES.has(status);
-  return RETRYABLE_NETWORK_CODES.has(error?.code) || !error?.response;
+  return RETRYABLE_NETWORK_CODES.has(error?.code);
 }
 
 export function getRetryDelayMs(attempt) {

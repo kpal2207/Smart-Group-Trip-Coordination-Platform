@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.routers import trip_files
+from tests.conftest import bearer_header_for
 
 
 
@@ -36,9 +37,8 @@ def active_trip(client, auth_header):
     return trip, start, end
 
 
-def _create_third_user_header(client, db):
+def _create_third_user_header(db):
     from app.models.user import User
-    from tests.conftest import bearer_header_for
 
     # Sign-in is Supabase-only; tests use server-signed tokens like conftest.
     user = User(name="Third User", email="third@example.com", password_hash="supabase_managed")
@@ -81,7 +81,7 @@ def test_trip_files_membership_download_and_delete_authorization(client, db, aut
     member_file = member_upload.json()
 
     # Third member (also joined) cannot delete second user's file.
-    auth_header_third = _create_third_user_header(client, db)
+    auth_header_third = _create_third_user_header(db)
     assert client.post("/trips/join", headers=auth_header_third, json={"trip_code": trip["trip_code"]}).status_code == 200
     assert client.delete(f"{files_url}/{member_file['id']}", headers=auth_header_third).status_code == 403
 

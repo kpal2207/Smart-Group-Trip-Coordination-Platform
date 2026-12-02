@@ -14,7 +14,7 @@ const ServerWakeNotice = () => {
   return (
     <div className="server-wake-notice" role="status" aria-live="polite">
       <span className="server-wake-notice__spinner" aria-hidden="true" />
-      Connecting to the server… If it has been idle, this can take up to a minute.
+      Connecting to the server… If the server has been idle, it may take a moment to wake up.
     </div>
   );
 };

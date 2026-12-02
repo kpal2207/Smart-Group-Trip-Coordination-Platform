@@ -25,7 +25,7 @@ def _create_trip(client, auth_header, *, start=None, end=None):
     return response.json()
 
 
-def _create_user_and_header(client, db, *, name, email):
+def _create_user_and_header(db, *, name, email):
     # Sign-in is Supabase-only; tests use server-signed tokens like conftest.
     user = User(name=name, email=email, password_hash="supabase_managed")
     db.add(user)
@@ -53,7 +53,7 @@ def test_task_assignment_completion_and_access_control(client, db, auth_header, 
 
     # Second user and third user join the trip.
     _join_trip(client, auth_header_second, trip["trip_code"])
-    third_user, auth_header_third = _create_user_and_header(client, db, name="Third User", email="third@example.com")
+    third_user, auth_header_third = _create_user_and_header(db, name="Third User", email="third@example.com")
     _join_trip(client, auth_header_third, trip["trip_code"])
 
     # Non-host member cannot create tasks.
@@ -178,7 +178,7 @@ def test_shared_notes_and_links_are_trip_scoped(client, db, auth_header, auth_he
     assert client.post(path, headers=auth_header_second, json=note).status_code == 404
 
     _join_trip(client, auth_header_second, trip["trip_code"])
-    _, auth_header_third = _create_user_and_header(client, db, name="Third User", email="third-notes@example.com")
+    _, auth_header_third = _create_user_and_header(db, name="Third User", email="third-notes@example.com")
     _join_trip(client, auth_header_third, trip["trip_code"])
 
     # Note requires body or URL, and rejects credentialed URLs.
