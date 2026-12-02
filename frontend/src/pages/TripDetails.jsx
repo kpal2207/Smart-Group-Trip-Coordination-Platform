@@ -37,6 +37,7 @@ import ConvoyTracker from '../components/ConvoyTracker';
 import TripGlanceCard from '../components/TripGlanceCard';
 import TripRsvpPanel from '../components/TripRsvpPanel';
 import SmartStopsPanel from '../components/SmartStopsPanel';
+import MeetingPointPicker from '../components/MeetingPointPicker';
 import {
   buildRouteRenderState,
   buildSimulatedTimeoutRouteResponse,
@@ -67,6 +68,7 @@ const TripDetails = () => {
   const [memberActionNotice, setMemberActionNotice] = useState('');
   const [simulateRouteTimeout, setSimulateRouteTimeout] = useState(false);
   const [routeClock, setRouteClock] = useState(() => Date.now());
+  const [showMeetingPicker, setShowMeetingPicker] = useState(false);
   const [meetingName, setMeetingName] = useState('');
   const [meetingLat, setMeetingLat] = useState('');
   const [meetingLng, setMeetingLng] = useState('');
@@ -95,6 +97,7 @@ const TripDetails = () => {
   }, [queryClient, tripId, user?.id]);
 
   useEffect(() => {
+    setShowMeetingPicker(false);
     setSimulateRouteTimeout(false);
     setLiveConvoyMembers(null);
     setTripActionError('');
@@ -599,6 +602,14 @@ const TripDetails = () => {
                     />
                   </div>
                   <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    aria-expanded={showMeetingPicker}
+                    onClick={() => setShowMeetingPicker((visible) => !visible)}
+                  >
+                    {showMeetingPicker ? 'Hide Map Picker' : 'Pick on Map'}
+                  </button>
+                  <button
                     type="submit"
                     className="btn btn-primary btn-sm"
                     disabled={meetingPointMutation.isPending}
@@ -606,6 +617,16 @@ const TripDetails = () => {
                     {meetingPointMutation.isPending ? 'Saving...' : 'Save Meeting Point'}
                   </button>
                 </div>
+                {showMeetingPicker && (
+                  <MeetingPointPicker
+                    latitude={meetingLat}
+                    longitude={meetingLng}
+                    onPick={({ latitude, longitude }) => {
+                      setMeetingLat(String(latitude));
+                      setMeetingLng(String(longitude));
+                    }}
+                  />
+                )}
               </form>
             )}
 
