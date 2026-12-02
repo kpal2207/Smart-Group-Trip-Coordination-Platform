@@ -7,8 +7,8 @@ import api from './auth';
 export const createSosAlert = (tripId, payload = {}) =>
   api.post(`/trips/${tripId}/sos`, payload);
 
-export const getActiveSosAlerts = (tripId) =>
-  api.get(`/trips/${tripId}/sos/active`);
+export const getActiveSosAlerts = (tripId, { signal } = {}) =>
+  api.get(`/trips/${tripId}/sos/active`, { signal });
 
 export const acknowledgeSosAlert = (tripId, sosId) =>
   api.post(`/trips/${tripId}/sos/${sosId}/acknowledge`);

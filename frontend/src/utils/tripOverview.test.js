@@ -9,6 +9,7 @@ import {
   buildTripGlanceSummary,
   validateMeetingPointInput,
 } from './tripOverview.js';
+import { resolveTripDestination } from './tripRouteUtils.js';
 
 describe('Sprint 3 Trip Overview & Glance Card Utilities', () => {
   const baseNow = new Date('2026-11-29T12:00:00Z');
@@ -224,6 +225,24 @@ describe('Sprint 3 Trip Overview & Glance Card Utilities', () => {
       assert.equal(validateMeetingPointInput('   ', '15.49', '73.82').valid, false);
       assert.equal(validateMeetingPointInput('Bad Lat', '91', '73.82').valid, false);
       assert.equal(validateMeetingPointInput('Bad Lng', '15.49', '-181').valid, false);
+    });
+
+    it('preserves validated meeting-point snapshot for ended trips', () => {
+      const dest = resolveTripDestination({
+        trip_status: 'ended',
+        destination: 'Goa',
+        meeting_point_name: 'Panaji Ferry Pier',
+        meeting_point_lat: 15.5007,
+        meeting_point_lng: 73.8275,
+      });
+
+      assert.deepEqual(dest, {
+        latitude: 15.5007,
+        longitude: 73.8275,
+        position: [15.5007, 73.8275],
+        name: 'Panaji Ferry Pier',
+        tripDestination: 'Goa',
+      });
     });
   });
 });

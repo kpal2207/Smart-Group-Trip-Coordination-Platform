@@ -22,6 +22,7 @@ import {
   SIMULATED_CAR_IDS,
 } from '../utils/convoySimulator';
 import { createGpsSubmissionThrottle, createGpsTelemetryPublisher } from '../utils/gpsTelemetry';
+import { useSosAlerts } from '../hooks/useSosAlerts';
 import ConvoyMap from './ConvoyMap';
 import SosSenderPanel from './SosSenderPanel';
 import '../styles/convoy.css';
@@ -74,6 +75,7 @@ const ConvoyTracker = ({
   const [simPhase, setSimPhase] = useState('auto'); // 'auto' | 'safe' | 'warning' | 'regroup'
   const [simStep, setSimStep] = useState(0);
   const [realGpsLocation, setRealGpsLocation] = useState(null);
+  const sosState = useSosAlerts(tripId, { isTripEnded });
   // Live clock: re-evaluates ping aging every 5s without requiring page reload
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
@@ -397,10 +399,11 @@ const ConvoyTracker = ({
             speed_kmh: speedKmh == null ? 0 : Number(speedKmh.toFixed(1)),
             heading: pos.coords.heading ? Number(pos.coords.heading.toFixed(1)) : 90.0,
             is_ghost_mode: currentGhost,
+            recorded_at: new Date().toISOString(),
           };
           hasRealGpsFixRef.current = true;
           realGpsLocationRef.current = pingData;
-          setRealGpsLocation({ ...pingData, recordedAt: pos.timestamp });
+          setRealGpsLocation(pingData);
           setMyLocation(pingData);
           if (gpsThrottleRef.current.shouldSubmit(speedKmh)) emitTelemetryPing(pingData);
         },
@@ -706,6 +709,69 @@ const ConvoyTracker = ({
         </div>
       </div>
 
+      {/* Active SOS Alert Banner (Supabase Realtime + TanStack Query) */}
+      {sosState.activeAlerts.length > 0 && (
+        <div className="sos-alert-banner" role="alert" data-testid="sos-alert-banner">
+          <div className="sos-alert-banner-header">
+            <span className="sos-alert-banner-badge">EMERGENCY SOS</span>
+            <strong>
+              {sosState.activeAlerts.length === 1
+                ? '1 Active SOS Alert in Convoy'
+                : `${sosState.activeAlerts.length} Active SOS Alerts in Convoy`}
+            </strong>
+          </div>
+
+          {sosState.actionError && (
+            <div className="sos-feedback-pill is-error" role="alert">
+              {sosState.actionError}
+            </div>
+          )}
+
+          <div className="sos-alert-banner-list">
+            {sosState.activeAlerts.map((alert) => {
+              const isResolving = sosState.resolvingId === alert.id;
+              const memberLabel = alert.user_name || (alert.user_id != null ? `Member #${alert.user_id}` : 'Trip Member');
+              const hasCoords = alert.latitude != null && alert.longitude != null;
+              return (
+                <div key={alert.id} className="sos-alert-banner-item" data-testid={`sos-banner-item-${alert.id}`}>
+                  <div className="sos-alert-banner-info">
+                    <div className="sos-alert-banner-meta">
+                      <strong>{memberLabel}</strong>
+                      <span className="sos-alert-status-pill">{String(alert.status || 'active').toUpperCase()}</span>
+                      {alert.created_at && (
+                        <span className="sos-alert-time">
+                          {new Date(alert.created_at).toLocaleTimeString()}
+                        </span>
+                      )}
+                    </div>
+                    <div className="sos-alert-banner-msg">
+                      {alert.message || 'Emergency assistance requested immediately.'}
+                    </div>
+                    {hasCoords && (
+                      <div className="sos-alert-banner-coords">
+                        GPS: {Number(alert.latitude).toFixed(4)}, {Number(alert.longitude).toFixed(4)}
+                      </div>
+                    )}
+                  </div>
+
+                  {isHost && (
+                    <button
+                      type="button"
+                      className="sos-banner-resolve-btn"
+                      disabled={isResolving}
+                      onClick={() => sosState.resolveAlert(alert.id)}
+                      data-testid={`sos-resolve-btn-${alert.id}`}
+                    >
+                      {isResolving ? 'Resolving...' : 'Resolve SOS'}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Convoy Lag Alert Banner (Appears if someone falls > 2.0 km behind) */}
       {laggingMembers.length > 0 && (
         <div className="convoy-lag-alert-banner" data-testid="convoy-lag-alert-banner">
@@ -777,13 +843,16 @@ const ConvoyTracker = ({
       )}
 
       {/* Sprint 4 Emergency SOS Dispatch Panel */}
-      <SosSenderPanel
-        tripId={tripId}
-        tripTitle={tripTitle}
-        currentUser={user}
-        isHost={isHost}
-        realGpsLocation={realGpsLocation}
-      />
+      {!isTripEnded && (
+        <SosSenderPanel
+          tripId={tripId}
+          tripTitle={tripTitle}
+          currentUser={user}
+          isHost={isHost}
+          realGpsLocation={realGpsLocation}
+          sharedSosState={sosState}
+        />
+      )}
 
       {/* Control Actions Bar */}
       <div className="convoy-controls-grid">
@@ -910,6 +979,7 @@ const ConvoyTracker = ({
             leaderId={leader?.user_id}
             destination={destination}
             route={route}
+            sosAlerts={sosState.activeAlerts}
             simulateTimeout={simulateTimeout}
             onToggleSimulateTimeout={onToggleSimulateTimeout}
           />
