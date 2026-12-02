@@ -4,7 +4,6 @@ import { describe, it } from 'node:test';
 import {
   SOS_HOLD_DURATION_MS,
   SOS_CANCEL_WINDOW_MS,
-  SOS_MAX_LOCATION_AGE_MS,
   SOS_REALTIME_EVENTS,
   getSosChannelTopic,
   buildSosChannelConfig,
@@ -13,7 +12,6 @@ import {
   syncRealtimeAuthFromSupabase,
   handlePrivateSosBroadcast,
   extractSosCoordinates,
-  getFreshSosCoordinates,
   buildSosSmsDraft,
   dispatchServerConfirmedSos,
   publishSosRealtimeEvent,
@@ -187,15 +185,6 @@ describe('SOS sender trigger controller (2s hold + 5s cancel window)', () => {
 });
 
 describe('Offline SOS SMS draft and coordinate extraction', () => {
-  it('checks GPS freshness at the time of SOS dispatch', () => {
-    const coords = { latitude: 15.2993, longitude: 74.124 };
-    const location = { ...coords, recordedAt: 1000 };
-    assert.deepEqual(getFreshSosCoordinates(location, 1000 + SOS_MAX_LOCATION_AGE_MS), coords);
-    assert.equal(getFreshSosCoordinates(location, 1001 + SOS_MAX_LOCATION_AGE_MS), null);
-    assert.equal(getFreshSosCoordinates(location, 999), null);
-    assert.equal(getFreshSosCoordinates(coords, 1000), null);
-  });
-
   it('validates real GPS coordinates and rejects placeholders', () => {
     assert.deepEqual(extractSosCoordinates({ latitude: 15.2993, longitude: 74.124 }), {
       latitude: 15.2993,

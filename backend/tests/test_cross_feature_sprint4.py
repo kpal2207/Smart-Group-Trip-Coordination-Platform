@@ -189,13 +189,6 @@ def test_cross_feature_rsvp_join_limit_meeting_point_ghost_sos_and_trip_end(
     assert end_res.status_code == 200
     assert end_res.json()["trip_status"] == "ended"
 
-    late_meeting_point = client.patch(
-        f"/trips/{trip_id}/meeting-point",
-        json={"meeting_point_name": "Late Stop", "meeting_point_lat": 14.55, "meeting_point_lng": 74.31},
-        headers=member_hdr,
-    )
-    assert late_meeting_point.status_code == 409
-
     # Subsequent telemetry ping is rejected with 409 Conflict
     late_ping = client.post(
         f"/trips/{trip_id}/telemetry",

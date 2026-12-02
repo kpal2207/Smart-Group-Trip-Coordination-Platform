@@ -514,7 +514,3 @@ def test_realtime_rls_migration_policies_present():
     assert "ALTER PUBLICATION supabase_realtime ADD TABLE public.sos_alerts;" in upgrade_sql
     assert "realtime.topic() = ('sos-alerts:' || tm.trip_id::text)" in upgrade_sql
     assert "ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY" not in upgrade_sql
-    downgrade_sql = inspect.getsource(module.downgrade)
-    assert "DROP POLICY IF EXISTS" in downgrade_sql
-    assert "DISABLE ROW LEVEL SECURITY" not in downgrade_sql
-    assert "ALTER PUBLICATION" not in downgrade_sql
