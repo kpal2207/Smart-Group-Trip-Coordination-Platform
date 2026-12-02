@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "vite build && node scripts/generate-sw-precache.mjs",
     "preview": "vite preview",
-    "test": "node --test src/utils/apiUrl.test.js src/utils/apiResilience.test.js src/utils/geolocation.test.js src/utils/gpsTelemetry.test.js src/utils/sosSender.test.js src/utils/convoySimulator.test.js src/utils/convoyMapUtils.test.js src/utils/tripOverview.test.js src/utils/tripRouteUtils.test.js src/utils/itineraryDrive.test.js src/utils/itineraryCalendar.test.js scripts/pwa-offline.test.mjs src/utils/offlineTripCache.test.js src/utils/authIdentityTransition.test.js src/utils/offlineAuthProfile.test.js src/utils/backendApiAccess.test.js src/utils/offlineTripQueries.test.js src/utils/tripRealtime.test.js src/utils/tripRsvpWriteGuard.test.js"
+    "test": "npm run test:unit && npm run test:components",
+    "test:unit": "node --test src/utils/apiUrl.test.js src/utils/apiResilience.test.js src/utils/geolocation.test.js src/utils/gpsTelemetry.test.js src/utils/sosSender.test.js src/utils/convoySimulator.test.js src/utils/convoyMapUtils.test.js src/utils/tripOverview.test.js src/utils/tripRouteUtils.test.js src/utils/itineraryDrive.test.js src/utils/itineraryCalendar.test.js scripts/pwa-offline.test.mjs src/utils/offlineTripCache.test.js src/utils/authIdentityTransition.test.js src/utils/offlineAuthProfile.test.js src/utils/backendApiAccess.test.js src/utils/offlineTripQueries.test.js src/utils/tripRealtime.test.js src/utils/realtimeChannels.test.js src/utils/tripFileDownload.test.js src/utils/tripRsvpWriteGuard.test.js src/utils/destinationScene.test.js src/utils/tripTiming.test.js src/utils/money.test.js",
+    "test:components": "vitest run",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",
@@ -22,9 +25,14 @@
     "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^6.2.7"
+    "jsdom": "^31.0.1",
+    "vite": "^6.2.7",
+    "vitest": "^5.1.2"
   }
 }
