@@ -7,6 +7,8 @@ from app.models.expense import (
 )
 from app.models.sos import SOSAlert, SOSStatus
 from app.models.itinerary import ItineraryStop, SavedPlace, TripNextStop
+from app.models.booking import TripBooking
+from app.models.transport import TripTransport
 
 __all__ = [
     "User",
@@ -29,4 +31,6 @@ __all__ = [
     "ItineraryStop",
     "SavedPlace",
     "TripNextStop",
+    "TripBooking",
+    "TripTransport",
 ]

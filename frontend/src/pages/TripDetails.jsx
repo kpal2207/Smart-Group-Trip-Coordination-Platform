@@ -5,6 +5,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import {
   MapPin,
   CalendarDays,
+  Ticket,
   DollarSign,
   ArrowLeft,
   Copy,
@@ -40,6 +41,7 @@ import TripRsvpPanel from '../components/TripRsvpPanel';
 import SmartStopsPanel from '../components/SmartStopsPanel';
 import MeetingPointPicker from '../components/MeetingPointPicker';
 import TripPlanWorkspace from '../components/TripPlanWorkspace';
+import TripRecordsPanel from '../components/TripRecordsPanel';
 import {
   buildRouteRenderState,
   buildSimulatedTimeoutRouteResponse,
@@ -54,6 +56,7 @@ const TRIP_TABS = [
   { id: 'plan', label: 'Plan', Icon: CalendarDays },
   { id: 'rsvp', label: 'RSVP & Members', Icon: Users },
   { id: 'convoy', label: 'Live Convoy', Icon: Navigation },
+  { id: 'bookings', label: 'Bookings', Icon: Ticket },
   { id: 'expenses', label: 'Expenses', Icon: DollarSign },
 ];
 
@@ -499,8 +502,8 @@ const TripDetails = () => {
             key={id}
             type="button"
             role="tab"
-            id={id === 'plan' ? 'trip-tab-plan' : undefined}
-            aria-controls={id === 'plan' ? 'trip-section-plan' : undefined}
+            id={id === 'plan' || id === 'bookings' ? `trip-tab-${id}` : undefined}
+            aria-controls={id === 'plan' || id === 'bookings' ? `trip-section-${id}` : undefined}
             aria-selected={activeTab === id}
             className={`trip-tab-btn ${activeTab === id ? 'active' : ''}`}
             onClick={() => setActiveTab(id)}
@@ -778,6 +781,12 @@ const TripDetails = () => {
             simulateTimeout={isDevSimulateTimeout}
             onToggleSimulateTimeout={handleToggleSimulateTimeout}
           />
+        </div>
+      )}
+
+      {activeTab === 'bookings' && !isOfflineReadOnly && (
+        <div className="trip-tab-panel" role="tabpanel" id="trip-section-bookings" aria-labelledby="trip-tab-bookings">
+          <TripRecordsPanel trip={trip} userId={user.id} canEdit={isHost && !isTripEnded} />
         </div>
       )}
 
