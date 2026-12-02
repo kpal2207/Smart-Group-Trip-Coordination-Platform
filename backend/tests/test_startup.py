@@ -21,8 +21,8 @@ def test_fastapi_startup_does_not_create_database_tables(monkeypatch):
     assert response.json()["message"] == "Trip Management System API"
 
 
-@pytest.mark.parametrize("secret", [None, ""])
-def test_settings_require_a_nonempty_secret_key(monkeypatch, secret):
+@pytest.mark.parametrize("secret", [None, "", "short-secret"])
+def test_settings_require_a_strong_secret_key(monkeypatch, secret):
     if secret is None:
         monkeypatch.delenv("SECRET_KEY", raising=False)
     else:

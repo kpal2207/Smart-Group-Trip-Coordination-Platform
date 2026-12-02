@@ -14,7 +14,7 @@ import pytest
 
 from app.models.user import User
 from app.services import trip_join_rate_limit
-from app.services.auth import hash_password
+from app.services.auth import create_access_token, hash_password
 from app.services.trip_join_rate_limit import SlidingWindowRateLimiter
 
 
@@ -30,13 +30,7 @@ def _register_and_login(client, db, email: str, name: str):
     db.add(user)
     db.commit()
     db.refresh(user)
-    login_res = client.post(
-        "/auth/login",
-        json={"email": email, "password": "Password123!"},
-    )
-    assert login_res.status_code == 200
-    token = login_res.json()["access_token"]
-    return user, {"Authorization": f"Bearer {token}"}
+    return user, {"Authorization": f"Bearer {create_access_token({'sub': email})}"}
 
 
 def test_cross_feature_rsvp_join_limit_meeting_point_ghost_sos_and_trip_end(

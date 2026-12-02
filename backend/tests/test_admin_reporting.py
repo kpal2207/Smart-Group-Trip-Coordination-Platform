@@ -68,12 +68,7 @@ def admin_user(db):
 
 @pytest.fixture
 def admin_auth_header(client, admin_user):
-    response = client.post(
-        "/auth/login",
-        json={"email": "admin@example.com", "password": "Admin1234!"},
-    )
-    assert response.status_code == 200
-    token = response.json()["access_token"]
+    token = create_access_token({"sub": admin_user.email})
     return {"Authorization": f"Bearer {token}"}
 
 

@@ -184,8 +184,6 @@ All **46 tests** across 3 modules should pass:
 | Method | URL | Auth | Description |
 |--------|-----|------|-------------|
 | `GET` | `/` | No | API health check |
-| `POST` | `/auth/register` | No | Register a new user |
-| `POST` | `/auth/login` | No | Login and receive JWT |
 | `GET` | `/auth/me` | Yes | Get current user info |
 | `POST` | `/auth/logout` | Yes | Logout (client-side) |
 
