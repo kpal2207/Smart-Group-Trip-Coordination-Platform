@@ -1,0 +1,125 @@
+.trip-lists-collaboration .trip-planner-schedule {
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--card-bg);
+  padding: clamp(12px, 1.5vw, 20px);
+}
+
+.trip-lists-collaboration .trip-plan {
+  display: grid;
+  gap: 16px;
+}
+
+.trip-lists-collaboration .trip-plan-heading,
+.trip-lists-collaboration .trip-plan-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.trip-lists-collaboration .trip-plan-heading {
+  justify-content: space-between;
+}
+
+.trip-lists-collaboration .trip-plan .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.trip-lists-collaboration .trip-plan .btn:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.trip-lists-collaboration .trip-plan .trip-plan-delete {
+  color: var(--error-color);
+}
+
+.trip-lists-collaboration .trip-plan-day,
+.trip-lists-collaboration .trip-plan-empty,
+.trip-lists-collaboration .trip-plan-editor {
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--card-bg);
+}
+
+.trip-lists-collaboration .trip-plan-empty {
+  color: var(--text-muted);
+  border-style: dashed;
+}
+
+.trip-lists-collaboration .trip-plan-editor fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  border: 0;
+}
+
+.trip-lists-collaboration .trip-plan-editor label {
+  display: grid;
+  gap: 4px;
+}
+
+.trip-lists-collaboration .trip-plan-wide {
+  grid-column: 1 / -1;
+}
+
+.trip-lists-collaboration .trip-plan-editor input,
+.trip-lists-collaboration .trip-plan-editor textarea,
+.trip-lists-collaboration .trip-plan-editor select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-color);
+  color: var(--text-color);
+  font: inherit;
+}
+
+.trip-lists-collaboration .trip-plan-notes {
+  white-space: pre-wrap;
+}
+
+.trip-lists-collaboration .saved-places-list {
+  width: 100%;
+  list-style: none;
+}
+
+.trip-lists-collaboration .saved-places-list > li {
+  padding: 8px 0;
+  border-top: 1px solid var(--border-color);
+  overflow-wrap: anywhere;
+}
+
+.trip-lists-collaboration .saved-places-list p {
+  color: var(--text-muted);
+}
+
+.trip-lists-collaboration .trip-checklist-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+
+.trip-lists-collaboration .trip-chat-log time {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+@media (max-width: 760px) {
+  .trip-lists-collaboration .trip-plan-editor fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trip-lists-collaboration .trip-plan .btn {
+    min-height: 40px;
+    min-width: 40px;
+    justify-content: center;
+  }
+}
