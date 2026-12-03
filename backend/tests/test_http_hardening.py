@@ -1,5 +1,6 @@
 """API-wide HTTP protections: security headers, caching, CORS and error shape."""
 
+import logging
 import os
 import subprocess
 import sys
@@ -21,6 +22,33 @@ def test_every_response_carries_security_headers(client):
     assert response.headers["x-frame-options"] == "DENY"
     assert response.headers["referrer-policy"] == "no-referrer"
     assert "strict-transport-security" not in response.headers  # development
+
+
+def test_security_header_values_are_exact(client):
+    response = client.get("/health")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["referrer-policy"] == "no-referrer"
+    assert response.headers["cross-origin-resource-policy"] == "same-site"
+    assert response.headers["permissions-policy"] == "geolocation=(), camera=(), microphone=()"
+
+
+def test_unexpected_errors_are_logged_with_their_reference(caplog):
+    app = FastAPI()
+
+    @app.get("/boom")
+    def boom():
+        raise RuntimeError("boom")
+
+    install_http_hardening(app, production=False)
+    with caplog.at_level(logging.ERROR, logger="app.errors"):
+        response = TestClient(app, raise_server_exceptions=False).get("/boom")
+
+    reference = response.json()["reference"]
+    assert [record.getMessage() for record in caplog.records if record.name == "app.errors"] == [
+        f"Unhandled error {reference} on GET /boom"
+    ]
+    assert "strict-transport-security" not in response.headers
 
 
 def test_authenticated_responses_are_never_cached(client, auth_header):
