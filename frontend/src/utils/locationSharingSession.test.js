@@ -8,7 +8,7 @@ import {
   isFixStale,
 } from './locationSharingSession.js';
 
-function fakeGeolocation() {
+function fakeGeolocation(now) {
   const watches = new Map();
   let nextId = 1;
   return {
@@ -21,8 +21,8 @@ function fakeGeolocation() {
     clearWatch(id) {
       watches.delete(id);
     },
-    fix(latitude = 15.5, longitude = 73.8, speed = 10) {
-      for (const { onFix } of watches.values()) onFix({ coords: { latitude, longitude, speed, heading: 90, accuracy: 8 } });
+    fix(latitude = 15.5, longitude = 73.8, speed = 10, timestamp = now()) {
+      for (const { onFix } of watches.values()) onFix({ timestamp, coords: { latitude, longitude, speed, heading: 90, accuracy: 8 } });
     },
     fail(code) {
       for (const { onError } of watches.values()) onError({ code });
@@ -33,9 +33,9 @@ function fakeGeolocation() {
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function setup({ submit } = {}) {
-  const geolocation = fakeGeolocation();
-  const pings = [];
   let clock = 1_000_000;
+  const geolocation = fakeGeolocation(() => clock);
+  const pings = [];
   const session = createLocationSharingSession({
     geolocation,
     now: () => clock,
@@ -112,6 +112,28 @@ test('turning Ghost Mode on while live immediately sends a masked ping', async (
   await flush();
   assert.equal(pings.length, 2);
   assert.equal(pings[1].ping.is_ghost_mode, true);
+});
+
+test('freshness uses the device timestamp and privacy updates have their own send order', async () => {
+  const { geolocation, session, pings, tick } = setup();
+  session.start(7);
+  geolocation.fix(15.5, 73.8, 10, 900_000);
+  assert.equal(session.getState().lastFix, null);
+
+  geolocation.fix(15.5, 73.8, 10, 995_000);
+  assert.equal(session.getState().lastFix.capturedAt, 995_000);
+  tick(61_000);
+  session.setGhostMode(true);
+  await flush();
+  assert.equal(pings.length, 2);
+  assert.equal(pings[0].ping.recorded_at, new Date(995_000).toISOString());
+  assert.equal(pings[1].ping.recorded_at, pings[0].ping.recorded_at);
+  assert.equal(pings[1].ping.is_ghost_mode, true);
+  assert.ok(pings[1].ping.client_sent_at > pings[0].ping.client_sent_at);
+
+  session.setGhostMode(false);
+  await flush();
+  assert.equal(pings.length, 2, 'unmasking waits for a fresh position');
 });
 
 test('permission denied stops sharing for good', () => {

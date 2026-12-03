@@ -12,7 +12,7 @@
 .location-picker__search { position: relative; display: flex; gap: var(--space-2); align-items: center; }
 .location-picker__search .input { flex: 1; min-height: 44px; padding-left: 36px; }
 .location-picker__search-icon { position: absolute; left: 12px; color: var(--color-text-3); pointer-events: none; }
-.location-picker__spinner { position: absolute; right: 150px; color: var(--color-text-3); animation: spin 0.9s linear infinite; }
+.location-picker__spinner { position: absolute; left: 12px; color: var(--color-text-3); animation: spin 0.9s linear infinite; }
 .location-picker__results {
   list-style: none;
   max-height: 200px;
@@ -108,8 +108,8 @@
   }
   .location-picker__search { flex-wrap: wrap; }
   .location-picker__search .input { flex-basis: 100%; }
-  .location-picker__search .btn { width: 100%; }
-  .location-picker__spinner { right: 12px; top: 14px; }
+  .location-picker__search .btn { flex: 1; }
+  .location-picker__spinner { top: 14px; }
   .location-picker__selection { grid-template-columns: 1fr; }
   .location-picker .dialog__actions .btn { flex: 1; }
 }

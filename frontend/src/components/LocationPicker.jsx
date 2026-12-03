@@ -16,7 +16,6 @@ import {
 import '../styles/location-picker.css';
 
 const WORLD_VIEW = { center: [20.5937, 78.9629], zoom: 4 };
-const SEARCH_DEBOUNCE_MS = 450;
 
 const pinIcon = L.divIcon({
   className: 'location-picker-pin',
@@ -64,6 +63,7 @@ export default function LocationPicker({
   const searchRef = useRef(null);
   const returnFocusRef = useRef(null);
   const reverseAbortRef = useRef(null);
+  const searchAbortRef = useRef(null);
 
   const initialPosition = toLatLng(initialValue?.latitude, initialValue?.longitude);
   const [position, setPosition] = useState(initialPosition);
@@ -96,36 +96,10 @@ export default function LocationPicker({
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = overflow;
       reverseAbortRef.current?.abort();
+      searchAbortRef.current?.abort();
       returnFocusRef.current?.focus?.();
     };
   }, [open]);
-
-  // Debounced place search; pasted coordinates skip the network.
-  useEffect(() => {
-    if (!open) return undefined;
-    const text = query.trim();
-    if (text.length < 2 || parseCoordinateText(text)) {
-      setResults([]);
-      setSearchState('idle');
-      return undefined;
-    }
-    const controller = new AbortController();
-    setSearchState('loading');
-    const timer = setTimeout(() => {
-      searchPlaces(text, { signal: controller.signal })
-        .then((data) => {
-          setResults(data.results);
-          setActiveIndex(-1);
-          setSearchState(data.available ? 'done' : 'unavailable');
-        })
-        .catch((error) => {
-          if (error?.name === 'CanceledError' || error?.name === 'AbortError') return;
-          setResults([]);
-          setSearchState(error?.response?.status === 429 ? 'error' : 'unavailable');
-        });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [open, query]);
 
   const describePin = (lat, lng) => {
     reverseAbortRef.current?.abort();
@@ -152,12 +126,15 @@ export default function LocationPicker({
     if (fly) setFlyKey((key) => key + 1);
     if (describe) {
       nameEditedRef.current = false;
+      setName('');
+      setAddress('');
       describePin(next[0], next[1]);
     }
   };
 
   const chooseResult = (result) => {
     reverseAbortRef.current?.abort();
+    searchAbortRef.current?.abort();
     setResolving(false);
     nameEditedRef.current = false;
     setName(result.name);
@@ -167,14 +144,42 @@ export default function LocationPicker({
     setSearchState('idle');
   };
 
-  const submitSearch = (event) => {
+  const updateQuery = (event) => {
+    searchAbortRef.current?.abort();
+    setQuery(event.target.value);
+    setResults([]);
+    setActiveIndex(-1);
+    setSearchState('idle');
+  };
+
+  const submitSearch = async (event) => {
     event.preventDefault();
-    const coords = parseCoordinateText(query);
+    event.stopPropagation();
+    const text = query.trim();
+    const coords = parseCoordinateText(text);
     if (coords) {
       placePin(coords[0], coords[1], { fly: true });
       return;
     }
-    if (results.length) chooseResult(results[Math.max(activeIndex, 0)]);
+    if (activeIndex >= 0 && results[activeIndex]) {
+      chooseResult(results[activeIndex]);
+      return;
+    }
+    if (text.length < 2 || searchState === 'loading') return;
+
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    setResults([]);
+    setSearchState('loading');
+    try {
+      const data = await searchPlaces(text, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setResults(data.results);
+      setSearchState(data.available ? 'done' : 'unavailable');
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setSearchState(error?.response?.status === 429 ? 'error' : 'unavailable');
+    }
   };
 
   const onSearchKeyDown = (event) => {
@@ -213,13 +218,15 @@ export default function LocationPicker({
         </header>
 
         <form className="location-picker__search" role="search" onSubmit={submitSearch}>
-          <Search size={16} aria-hidden="true" className="location-picker__search-icon" />
+          {searchState === 'loading'
+            ? <LoaderCircle size={16} className="location-picker__spinner" aria-label="Searching" />
+            : <Search size={16} aria-hidden="true" className="location-picker__search-icon" />}
           <input
             ref={searchRef}
             className="input"
             type="search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={updateQuery}
             onKeyDown={onSearchKeyDown}
             placeholder="Search a place or address, or paste “lat, lng”"
             aria-label="Search for a place"
@@ -230,7 +237,9 @@ export default function LocationPicker({
             autoComplete="off"
             maxLength={200}
           />
-          {searchState === 'loading' && <LoaderCircle size={16} className="location-picker__spinner" aria-label="Searching" />}
+          <button type="submit" className="btn btn-secondary btn-sm" disabled={query.trim().length < 2 || searchState === 'loading'}>
+            Search
+          </button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={useMyLocation} disabled={locating}>
             <Crosshair size={15} aria-hidden="true" /> {locating ? 'Locating…' : 'My location'}
           </button>

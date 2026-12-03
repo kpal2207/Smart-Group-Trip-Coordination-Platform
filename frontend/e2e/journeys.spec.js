@@ -266,6 +266,7 @@ test.describe('planning together', () => {
     // The e2e backend points the geocoder at a closed port: search degrades gracefully.
     const search = dialog.getByRole('combobox', { name: 'Search for a place' });
     await search.fill('Panaji bus stand');
+    await search.press('Enter');
     await expect(dialog.getByText(/Place search is unavailable right now/)).toBeVisible();
 
     await search.fill('15.4989, 73.8278');
@@ -276,6 +277,26 @@ test.describe('planning together', () => {
     await expect(page.locator('.location-field').getByText('Panaji bus stand')).toBeVisible();
     const saved = await apiJson(request, host, 'GET', `/trips/${trip.id}`);
     expect([saved.meeting_point_name, saved.meeting_point_lat, saved.meeting_point_lng]).toEqual(['Panaji bus stand', 15.4989, 73.8278]);
+
+    // Hold the reverse lookup open so confirmation happens before a new name arrives.
+    let completeLookup;
+    const lookup = new Promise((resolve) => { completeLookup = resolve; });
+    await page.route('**/geocode/reverse?*', async (route) => {
+      await lookup;
+      await route.fulfill({ json: { result: null, available: false } });
+    });
+    try {
+      await page.locator('.location-field').getByRole('button', { name: 'Change' }).click();
+      await search.fill('16.25, 74.25');
+      await search.press('Enter');
+      await expect(dialog.getByText('Looking up the address…')).toBeVisible();
+      await dialog.getByRole('button', { name: 'Save meeting point' }).click();
+      await expect(dialog).toBeHidden();
+      const moved = await apiJson(request, host, 'GET', `/trips/${trip.id}`);
+      expect([moved.meeting_point_name, moved.meeting_point_lat, moved.meeting_point_lng]).toEqual(['16.25000, 74.25000', 16.25, 74.25]);
+    } finally {
+      completeLookup();
+    }
   });
 
   test('collaboration board: chat, notes and links each have their own column', async ({ page, request }) => {

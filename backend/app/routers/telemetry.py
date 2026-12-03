@@ -1,5 +1,5 @@
 """Authenticated REST endpoints for convoy location telemetry."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import and_, func
@@ -42,14 +42,14 @@ def submit_telemetry(
     Ghost Mode pings are retained, while coordinates are masked in every API
     response, including the submitting member's acknowledgement.
     """
-    require_trip_member(db, trip_id, current_user.id)
-    enforce_rate_limit("telemetry", current_user.id)
     trip = (
         db.query(Trip)
         .filter(Trip.id == trip_id)
         .with_for_update(read=True)
         .first()
     )
+    require_trip_member(db, trip_id, current_user.id, for_update=True)
+    enforce_rate_limit("telemetry", current_user.id)
     if trip is None:
         raise HTTPException(status_code=404, detail="Trip not found.")
 
@@ -64,6 +64,22 @@ def submit_telemetry(
             status_code=400,
             detail="Trip has ended. Telemetry submissions are no longer accepted.",
         )
+    received_at = datetime.now(timezone.utc)
+    sent_at = payload.client_sent_at
+    if sent_at is not None:
+        if sent_at - received_at > timedelta(minutes=1):
+            raise HTTPException(status_code=422, detail="GPS sharing requires your device clock to be in sync.")
+        # The membership lock serializes this comparison and insert per sender.
+        latest_ordered = (
+            db.query(ConvoyTelemetry)
+            .filter_by(trip_id=trip_id, user_id=current_user.id)
+            .filter(ConvoyTelemetry.client_sent_at.is_not(None))
+            .order_by(ConvoyTelemetry.recorded_at.desc(), ConvoyTelemetry.id.desc())
+            .first()
+        )
+        if latest_ordered is not None and sent_at <= latest_ordered.client_sent_at:
+            return _ping_response(latest_ordered)
+
     ping = ConvoyTelemetry(
         trip_id=trip_id,
         user_id=current_user.id,
@@ -72,7 +88,8 @@ def submit_telemetry(
         speed_kmh=payload.speed_kmh,
         heading=payload.heading,
         is_ghost_mode=payload.is_ghost_mode,
-        recorded_at=datetime.now(timezone.utc),
+        client_sent_at=sent_at,
+        recorded_at=received_at,
     )
     db.add(ping)
     db.flush()
@@ -91,6 +108,10 @@ def submit_telemetry(
     })
     db.commit()
     db.refresh(ping)
+    return _ping_response(ping)
+
+
+def _ping_response(ping: ConvoyTelemetry) -> TelemetryPingResponse:
     return TelemetryPingResponse(
         id=ping.id,
         trip_id=ping.trip_id,

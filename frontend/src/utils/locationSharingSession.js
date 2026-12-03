@@ -77,6 +77,7 @@ export function createLocationSharingSession({ geolocation, submitPing, onChange
   const publisher = createGpsTelemetryPublisher();
   let watchId = null;
   let generation = 0;
+  let lastSentAt = -1;
   let state = {
     tripId: null,
     status: SHARING_STATUS.OFF,
@@ -107,8 +108,12 @@ export function createLocationSharingSession({ geolocation, submitPing, onChange
     if (!throttle.shouldSubmit(ping.speed_kmh, { immediate })) return;
     const tripId = state.tripId;
     const watchGeneration = generation;
+    // Order updates independently of the fix timestamp so Ghost Mode can
+    // resend the same fix with a newer privacy setting.
+    lastSentAt = Math.max(now(), lastSentAt + 1);
+    const update = { ...ping, client_sent_at: new Date(lastSentAt).toISOString() };
     void publisher.publish({
-      persist: () => submitPing(tripId, ping),
+      persist: () => submitPing(tripId, update),
       canBroadcast: () => true,
       broadcast: () => {
         if (watchGeneration === generation) emit({ lastSyncedAt: now(), syncError: false });
@@ -141,12 +146,15 @@ export function createLocationSharingSession({ geolocation, submitPing, onChange
     watchId = geolocation.watchPosition(
       (position) => {
         if (watchGeneration !== generation) return;
-        const ping = buildTelemetryPing(position, state.ghostMode, now());
+        const receivedAt = now();
+        const capturedAt = position.timestamp;
+        if (!Number.isFinite(capturedAt) || capturedAt > receivedAt || isFixStale({ capturedAt }, receivedAt)) return;
+        const ping = buildTelemetryPing(position, state.ghostMode, capturedAt);
         if (!ping) return;
         emit({
           status: SHARING_STATUS.LIVE,
           positionError: null,
-          lastFix: { ...ping, accuracy: position.coords.accuracy ?? null, capturedAt: now() },
+          lastFix: { ...ping, accuracy: position.coords.accuracy ?? null, capturedAt },
         });
         submit(ping);
       },
@@ -175,12 +183,12 @@ export function createLocationSharingSession({ geolocation, submitPing, onChange
   function setGhostMode(enabled) {
     const next = Boolean(enabled);
     if (next === state.ghostMode) return;
-    // Drop in-flight pings that carry the old privacy setting.
+    // Ignore old callbacks. The server rejects updates that arrive out of order.
     publisher.invalidate();
     emit({ ghostMode: next });
-    if (isSharingActive(state.status) && state.lastFix && !isFixStale(state.lastFix, now())) {
+    if (isSharingActive(state.status) && state.lastFix && (next || !isFixStale(state.lastFix, now()))) {
       const { accuracy: _accuracy, capturedAt: _capturedAt, ...ping } = state.lastFix;
-      submit({ ...ping, is_ghost_mode: next, recorded_at: new Date(now()).toISOString() }, { immediate: true });
+      submit({ ...ping, is_ghost_mode: next }, { immediate: true });
     }
   }
 
