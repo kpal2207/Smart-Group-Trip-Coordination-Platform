@@ -32,6 +32,10 @@ IT314 Software Engineering group project. FastAPI + PostgreSQL backend, React + 
 - One-press SOS (hold 2 s, 5 s to cancel) with host acknowledge/resolve and an offline SMS draft
 - Meeting point, next stop, smart stops (fuel, food, rest) and live weather
 
+**Travel workspace**
+- Atlas: the stops, meeting points and saved places of all your trips on one map
+- Collections of saved places, Journey (a travel diary linked to trips) and Vacay (a leave planner with half days and a yearly allowance)
+
 **Platform**
 - Installable PWA; trips you opened stay readable offline
 - Light and dark themes, responsive from phones to desktops, keyboard and screen-reader friendly
@@ -96,12 +100,20 @@ docs/               architecture, deployment, security, testing, design system, 
 
 ## Team and workflow
 
-| Module (Sprint 1) | Members |
+Group 8, IT314 Software Engineering, Autumn 2026-27. Group leader: Kanika Pal.
+
+| Member | Role |
 |---|---|
-| Auth + Home Page | Ruhan, Jay |
-| Trip Generation + Joining | Mrunali, Kanika |
-| Expense Management | Rahul, Kavish |
-| Concept Poster & SRS Documentation | Manthan |
-| Code Review & Integration | Kaushal, Bhavin, Parth |
+| Kanika Pal (Group Leader) | Backend: trips and membership, convoy telemetry, collaboration |
+| Kavish Naresh Inani | Backend: expenses and settlements, itinerary and routing, bookings, files and journal; travel workspace (backend and frontend) |
+| Kureshi Mohammed Ruhan Arif | Backend: authentication, API setup and security, SOS API, Supabase integration, Docker |
+| Mrunali Ravindrasinh Parmar | Database: ER design, schema, migrations, row-level security, data lifecycle |
+| Thakor Bhavinkumar Madarji | Frontend: sign-in, app shell, dashboard, trip workspace, design system, offline/PWA |
+| Lavingiya Jay | Frontend: live convoy map, GPS sharing, realtime, collaboration, files and journal |
+| Kaushal Dodia | Frontend: SOS, bookings and transport, trip overview, lists, convoy simulator |
+| Kariya Rahul Ashokbhai | Frontend: trip planner, location picker, expenses UI, admin dashboard; DevOps and deployment |
+| Kanetiya Manthan Maheshbhai | Documentation; system, GUI, mutation and non-functional testing; admin reporting API |
+
+Each member wrote the unit and API tests for the modules they own.
 
 Branches: `main` (production) ← `develop` (integration) ← `feature/<sprint>-<topic>`. Open PRs into `develop`; never push to `main` or `develop` directly. Commits use `feat(sprintN): …` / `fix(sprintN): …`. CI (`.github/workflows/main.yml`) runs the backend suite, the PostgreSQL security suite, frontend tests and build, and the Playwright journeys on every PR.
