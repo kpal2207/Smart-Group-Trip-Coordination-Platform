@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { getTripSmartStops } from '../api/trip';
 import LocationPicker from './LocationPicker';
@@ -34,12 +34,22 @@ export default function SmartStopsPanel({
   const searchLabel = manualOrigin?.name ?? originLabel;
   const lookup = useMutation({
     networkMode: 'always',
-    mutationFn: ({ latitude, longitude, category: stopCategory }) =>
-      getTripSmartStops(tripId, { latitude, longitude, category: stopCategory }).then((response) => response.data),
+    mutationFn: ({ tripId: searchTripId, latitude, longitude, category: stopCategory }) =>
+      getTripSmartStops(searchTripId, { latitude, longitude, category: stopCategory }).then((response) => response.data),
   });
-  const result = lookup.isSuccess ? lookup.data : null;
-  const hasStopsResult = !lookup.isPending && (result?.source === 'overpass' || result?.source === 'cache');
-  const isUnavailable = !lookup.isPending && (lookup.isError || result?.source === 'unavailable');
+  const { reset, variables } = lookup;
+  const isCurrentSearch = Boolean(searchOrigin && variables && variables.tripId === tripId
+    && variables.latitude === searchOrigin.latitude && variables.longitude === searchOrigin.longitude
+    && variables.label === searchLabel);
+  useEffect(() => {
+    if (variables && !isCurrentSearch) reset();
+  }, [isCurrentSearch, reset, variables]);
+
+  const isSearching = isCurrentSearch && lookup.isPending;
+  const error = isCurrentSearch ? lookup.error : null;
+  const result = isCurrentSearch && lookup.isSuccess ? lookup.data : null;
+  const hasStopsResult = result?.source === 'overpass' || result?.source === 'cache';
+  const isUnavailable = error || result?.source === 'unavailable';
   const searchedCategory = lookup.variables?.category;
   const searchedLabel = SEARCH_LABELS[searchedCategory] || 'stops';
   const activeSearchLabel = SEARCH_LABELS[category] || 'stops';
@@ -53,7 +63,7 @@ export default function SmartStopsPanel({
             <span>Category</span>
             <select
               value={category}
-              disabled={lookup.isPending}
+              disabled={isSearching}
               onChange={(event) => { setCategory(event.target.value); lookup.reset(); }}
             >
               {CATEGORY_OPTIONS.map((option) => (
@@ -64,19 +74,19 @@ export default function SmartStopsPanel({
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={!searchOrigin || lookup.isPending}
-            onClick={() => lookup.mutate({ ...searchOrigin, category, label: searchLabel })}
+            disabled={!searchOrigin || isSearching}
+            onClick={() => lookup.mutate({ ...searchOrigin, tripId, category, label: searchLabel })}
           >
-            {lookup.isPending ? 'Searching…' : 'Find nearby stops'}
+            {isSearching ? 'Searching…' : 'Find nearby stops'}
           </button>
         </div>
       </div>
       <div className="smart-stops-controls">
-        <button type="button" className="btn btn-secondary btn-sm" disabled={lookup.isPending} onClick={() => setPickingOrigin(true)}>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={isSearching} onClick={() => setPickingOrigin(true)}>
           {manualOrigin ? 'Change search location' : 'Choose search location'}
         </button>
         {manualOrigin && origin && (
-          <button type="button" className="btn btn-ghost btn-sm" disabled={lookup.isPending}
+          <button type="button" className="btn btn-ghost btn-sm" disabled={isSearching}
             onClick={() => { setManualOrigin(null); lookup.reset(); }}>
             Use default location
           </button>
@@ -92,17 +102,19 @@ export default function SmartStopsPanel({
           }} />
       )}
       {!searchOrigin && <p role="status">Choose a point on the map to find nearby stops.</p>}
-      {searchOrigin && lookup.isPending && (
+      {searchOrigin && isSearching && (
         <p role="status">
           Searching for {SEARCH_LABELS[lookup.variables?.category] || activeSearchLabel} near{' '}
           {lookup.variables?.label || searchLabel}…
         </p>
       )}
-      {searchOrigin && !lookup.isPending && !result && !lookup.isError && (
+      {searchOrigin && !isSearching && !result && !error && (
         <p>Search near {searchLabel} by category (2 km first, expanding to 5 km if needed).</p>
       )}
       {isUnavailable && (
-        <p role="status">Nearby place results are temporarily unavailable. Try again shortly.</p>
+        <p role="status">{error?.response?.status === 429
+          ? 'Too many Smart Stops searches. Wait a moment and try again.'
+          : 'Nearby place results are temporarily unavailable. Try again shortly.'}</p>
       )}
       {hasStopsResult && (
         <>

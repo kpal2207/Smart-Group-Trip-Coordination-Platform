@@ -250,3 +250,22 @@ def test_smart_stops_uses_configured_endpoint(client, auth_header, trip_url, mon
     assert response.status_code == 200
     assert response.json()["source"] == "overpass"
     assert upstream.call_args.args[0] == endpoint
+
+
+def test_smart_stops_rate_limit_is_per_user_and_skips_overpass_after_limit(
+    client, auth_header, auth_header_second, trip_url, monkeypatch,
+):
+    upstream = mock_overpass(monkeypatch, {"elements": []})
+    url = f"{trip_url}/smart-stops"
+    trip_code = client.get(trip_url, headers=auth_header).json()["trip_code"]
+    assert client.post("/trips/join", headers=auth_header_second, json={"trip_code": trip_code}).status_code == 200
+
+    for _ in range(10):
+        assert client.post(url, headers=auth_header, json=ORIGIN).status_code == 200
+    exhausted = client.post(url, headers=auth_header, json=ORIGIN)
+    assert exhausted.status_code == 429
+    assert int(exhausted.headers["Retry-After"]) > 0
+    assert upstream.await_count == 10
+
+    assert client.post(url, headers=auth_header_second, json=ORIGIN).status_code == 200
+    assert upstream.await_count == 11

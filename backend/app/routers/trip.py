@@ -9,6 +9,7 @@ flows resolve to the same join endpoint.
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
@@ -43,6 +44,7 @@ from app.schemas.trip import (
 from app.services.routing import get_driving_route
 from app.services.expense import member_unsettled_balances
 from app.services.meeting_point import set_meeting_point
+from app.services.rate_limits import enforce_rate_limit
 from app.services.realtime import publish_trip_changed
 from app.services.smart_stops import find_smart_stops
 from app.services.trip import (
@@ -173,8 +175,11 @@ async def get_trip_route(payload: RouteRequest) -> RouteResponse:
 
 
 @router.post("/{trip_id}/smart-stops", response_model=SmartStopsResponse, dependencies=[Depends(get_trip)])
-async def get_trip_smart_stops(payload: SmartStopsRequest) -> SmartStopsResponse:
+async def get_trip_smart_stops(
+    payload: SmartStopsRequest, current_user: User = Depends(get_current_user),
+) -> SmartStopsResponse:
     """Find nearby stops for an authenticated trip member."""
+    await run_in_threadpool(enforce_rate_limit, "smart_stops", current_user.id)
     return await find_smart_stops(payload, category=payload.category)
 
 
