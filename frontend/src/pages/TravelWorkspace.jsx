@@ -120,7 +120,9 @@ function PlacesOrAtlas({ isAtlas, records, trips, stops, save, remove, busy }) {
 
 export default function TravelWorkspace({ view }) {
   const { user } = useContext(AuthContext);
-  const { trips, error: tripsError } = useMyTrips();
+  const tripQuery = useMyTrips();
+  const { trips, isOfflineReadOnly } = tripQuery;
+  const tripsNeedRetry = tripQuery.isOnline && (tripQuery.isError || tripQuery.hasCachedSnapshot);
   const queryClient = useQueryClient();
   const key = ['travel-records', user.id];
   const records = useQuery({ queryKey: key, queryFn: (options) => getTravelRecords(options).then(({ data }) => data) });
@@ -130,9 +132,11 @@ export default function TravelWorkspace({ view }) {
   });
   const mutation = useMutation({
     mutationFn: ({ id, data }) => data ? saveTravelRecord(id, data) : deleteTravelRecord(id),
+    networkMode: 'always',
     onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
   });
   const change = async (id, data) => {
+    if (isOfflineReadOnly || !navigator.onLine) return false;
     try {
       await mutation.mutateAsync({ id, data });
       return true;
@@ -140,7 +144,10 @@ export default function TravelWorkspace({ view }) {
       return false;
     }
   };
-  const props = { records: records.data ?? [], trips, userId: user.id, save: change, remove: (id) => change(id), busy: mutation.isPending };
+  const props = {
+    records: records.data ?? [], trips, userId: user.id,
+    save: change, remove: (id) => change(id), busy: mutation.isPending || isOfflineReadOnly,
+  };
   const [title, description] = titles[view];
   const detail = mutation.error?.response?.data?.detail;
   const descriptionText = typeof detail === 'string' ? detail : Array.isArray(detail) ? detail[0]?.msg : null;
@@ -151,12 +158,14 @@ export default function TravelWorkspace({ view }) {
       <Icon size={34} aria-hidden="true" />
       <div><h1>{title}</h1><p>{description}</p></div>
     </header>
+    {isOfflineReadOnly && !tripQuery.isOnline && <p role="status">Reconnect to save changes to your travel workspace.</p>}
     {mutation.isError && <p role="alert">{descriptionText || 'Could not save your change. Try again.'}</p>}
-    {(tripsError || (view === 'atlas' && atlas.isError)) && <p role="alert">Some trip locations or links could not load.</p>}
+    {tripsNeedRetry && <p role="alert">Could not load your trips. <button type="button" onClick={() => tripQuery.refetch()}>Retry trips</button></p>}
+    {view === 'atlas' && atlas.isError && <p role="alert">Some trip locations could not load.</p>}
     {records.isPending && <p role="status">Loading your workspace…</p>}
     {records.isError && <p role="alert">Could not load your workspace. <button onClick={() => records.refetch()}>Retry</button></p>}
     {records.isSuccess && (view === 'vacay' ? <Vacay {...props} />
-      : view === 'journey' ? <Journey {...props} />
+      : view === 'journey' ? <Journey {...props} tripsReady={tripQuery.isSuccess && !isOfflineReadOnly} />
       : <PlacesOrAtlas key={view} {...props} isAtlas={view === 'atlas'} stops={atlas.data ?? []} />)}
   </div>;
 }

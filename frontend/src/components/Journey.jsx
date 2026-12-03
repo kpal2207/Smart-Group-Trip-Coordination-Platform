@@ -28,13 +28,15 @@ function JourneyCover({ tripId, userId }) {
   return url ? <img className="journey-cover" src={url} alt="" /> : null;
 }
 
-function JourneyEditor({ record, trips, save, close, busy }) {
+function JourneyEditor({ record, trips, tripsReady, save, close, busy }) {
   const data = record?.data;
   const [entries, setEntries] = useState(data?.entries ?? []);
+  const linksUnavailable = Boolean(data?.trip_ids.length) && !tripsReady;
   const editEntry = (index, field, value) =>
     setEntries((current) => current.map((entry, i) => i === index ? { ...entry, [field]: value } : entry));
   return <form className="travel-panel travel-form journey-editor" onSubmit={(event) => {
     event.preventDefault();
+    if (busy || linksUnavailable) return;
     const fields = new FormData(event.currentTarget);
     save(record?.id, {
       kind: 'journey', title: fields.get('title'), summary: fields.get('summary'), status: fields.get('status'),
@@ -47,7 +49,8 @@ function JourneyEditor({ record, trips, save, close, busy }) {
     <label>Status<select name="status" defaultValue={data?.status}>
       <option value="draft">Draft</option><option value="complete">Completed</option>
     </select></label>
-    {trips.length > 0 && <fieldset className="journey-trip-options">
+    {linksUnavailable && <p role="status">Your linked trips must load before you can save this journey.</p>}
+    {tripsReady && trips.length > 0 && <fieldset className="journey-trip-options">
       <legend>Linked trips</legend>
       {trips.map((trip) => <label key={trip.id}>
         <input type="checkbox" name="trip_ids" value={trip.id} defaultChecked={data?.trip_ids.includes(trip.id)} />
@@ -64,13 +67,13 @@ function JourneyEditor({ record, trips, save, close, busy }) {
     <div className="travel-actions">
       <button type="button" className="btn btn-secondary" disabled={entries.length >= 100}
         onClick={() => setEntries((current) => [...current, { title: '', date: '', story: '' }])}>Add entry</button>
-      <button className="btn btn-primary" disabled={busy}>Save journey</button>
+      <button className="btn btn-primary" disabled={busy || linksUnavailable}>Save journey</button>
       <button type="button" className="btn btn-secondary" onClick={close}>Cancel</button>
     </div>
   </form>;
 }
 
-export default function Journey({ records, trips, userId, save, remove, busy }) {
+export default function Journey({ records, trips, tripsReady, userId, save, remove, busy }) {
   const [editing, setEditing] = useState(null);
   const journeys = records.filter(({ data }) => data.kind === 'journey');
   const knownTrips = new Map(trips.map((trip) => [trip.id, trip]));
@@ -80,7 +83,7 @@ export default function Journey({ records, trips, userId, save, remove, busy }) 
       <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={17} aria-hidden="true" /> New journey</button>
     </div>
     {editing !== null && <JourneyEditor key={editing} record={journeys.find(({ id }) => id === editing)}
-      trips={trips} busy={busy} close={() => setEditing(null)}
+      trips={trips} tripsReady={tripsReady} busy={busy} close={() => setEditing(null)}
       save={async (id, data) => { if (await save(id, data)) setEditing(null); }} />}
     {journeys.length === 0 && <p className="travel-empty">Create a journey and add your first dated entry.</p>}
     <div className="journey-grid">
