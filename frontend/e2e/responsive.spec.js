@@ -1,6 +1,6 @@
 /**
- * Responsive and baseline accessibility checks, run on a phone (Pixel 7) and
- * on desktop. Checks are structural (no axe dependency): no sideways scrolling,
+ * Responsive and baseline accessibility checks, run on desktop, a phone
+ * (Pixel 7, 412 px) and the smallest supported phone width (360 px). Checks are structural (no axe dependency): no sideways scrolling,
  * one main landmark and h1 per page, every button and form control named.
  */
 import { test, expect } from '@playwright/test';
