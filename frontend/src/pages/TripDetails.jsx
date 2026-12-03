@@ -2,7 +2,7 @@ import React, { useState, useContext, useEffect, useMemo, useRef } from 'react';
 import DestinationArt from '../components/ui/DestinationArt';
 import { useFeedback } from '../components/ui/FeedbackProvider';
 import { initialsOf } from '../components/Navbar';
-import { formatTripDates, phaseLabel, tripPhase } from '../utils/tripTiming';
+import { formatTripDates, isTripEnded as tripHasEnded, phaseLabel, tripPhase } from '../utils/tripTiming';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
@@ -14,7 +14,7 @@ import {
   MessagesSquare,
   FileText,
   BookOpen,
-  DollarSign,
+  ArrowRight,
   ArrowLeft,
   Copy,
   Check,
@@ -45,12 +45,11 @@ import { ACTIVE_USER_STORAGE_KEY, offlineSnapshotQueryOptions, loadTripDetailsSn
 import { subscribeToTripRealtime } from '../utils/tripRealtime';
 import { AuthContext } from '../context/AuthContext';
 import { supabase } from '../utils/supabase';
-import { validateMeetingPointInput } from '../utils/tripOverview';
 import ConvoyTracker from '../components/ConvoyTracker';
 import TripGlanceCard from '../components/TripGlanceCard';
 import TripRsvpPanel from '../components/TripRsvpPanel';
 import SmartStopsPanel from '../components/SmartStopsPanel';
-import MeetingPointPicker from '../components/MeetingPointPicker';
+import { LocationField } from '../components/LocationPicker';
 import TripPlanWorkspace from '../components/TripPlanWorkspace';
 import TripMeetingPoint from '../components/TripMeetingPoint';
 import TripRecordsPanel from '../components/TripRecordsPanel';
@@ -103,10 +102,6 @@ const TripDetails = () => {
   const [memberActionNotice, setMemberActionNotice] = useState('');
   const [simulateRouteTimeout, setSimulateRouteTimeout] = useState(false);
   const [routeClock, setRouteClock] = useState(() => Date.now());
-  const [showMeetingPicker, setShowMeetingPicker] = useState(false);
-  const [meetingName, setMeetingName] = useState('');
-  const [meetingLat, setMeetingLat] = useState('');
-  const [meetingLng, setMeetingLng] = useState('');
   const [meetingActionError, setMeetingActionError] = useState('');
   const [meetingActionNotice, setMeetingActionNotice] = useState('');
   const [tripActionError, setTripActionError] = useState('');
@@ -131,7 +126,6 @@ const TripDetails = () => {
   }, [queryClient, tripId, user?.id]);
 
   useEffect(() => {
-    setShowMeetingPicker(false);
     setSimulateRouteTimeout(false);
     setLiveConvoyMembers(null);
     setTripActionError('');
@@ -187,13 +181,6 @@ const TripDetails = () => {
     return subscribeToTripRealtime({ supabase, tripId, userId: user.id, queryClient });
   }, [tripId, user?.id, queryClient, isOnline, isOfflineReadOnly]);
 
-  useEffect(() => {
-    if (!trip) return;
-    setMeetingName(trip.meeting_point_name || '');
-    setMeetingLat(trip.meeting_point_lat != null ? String(trip.meeting_point_lat) : '');
-    setMeetingLng(trip.meeting_point_lng != null ? String(trip.meeting_point_lng) : '');
-  }, [trip?.id, trip?.meeting_point_name, trip?.meeting_point_lat, trip?.meeting_point_lng]);
-
   const meetingPointMutation = useMutation({
     mutationFn: (payload) => updateTripMeetingPoint(trip.id, payload),
     onSuccess: async () => {
@@ -227,16 +214,16 @@ const TripDetails = () => {
     },
   });
 
-  const handleSaveMeetingPoint = (e) => {
-    e.preventDefault();
+  // Host picks the meeting point on the map (search, tap or drag the pin).
+  const handleSetMeetingPoint = (picked) => {
+    if (!picked) return;
     setMeetingActionError('');
     setMeetingActionNotice('');
-    const result = validateMeetingPointInput(meetingName, meetingLat, meetingLng);
-    if (!result.valid) {
-      setMeetingActionError(result.error);
-      return;
-    }
-    meetingPointMutation.mutate(result.payload);
+    meetingPointMutation.mutate({
+      meeting_point_name: String(picked.name || '').trim().slice(0, 200) || 'Meeting point',
+      meeting_point_lat: picked.latitude,
+      meeting_point_lng: picked.longitude,
+    });
   };
 
   const handleSelectStop = (stop) => {
@@ -483,22 +470,43 @@ const TripDetails = () => {
   const isHost = Boolean(user && Number(trip.host_id) === Number(user.id));
   const members = membersQuery.data || [];
   const transferableMembers = members.filter((m) => Number(m.user_id) !== Number(trip.host_id));
-  const isTripEnded = trip?.status === 'ended' || trip?.trip_status === 'ended' ||
-    Boolean(trip?.end_date && trip.end_date < new Date().toISOString().slice(0, 10));
+  const isTripEnded = tripHasEnded(trip);
+  const phase = tripPhase(trip);
+  const isOverview = activeTab === 'overview';
+  const phaseBadge = (
+    <span className={`badge ${phase === 'live' ? 'badge--live' : phase === 'ended' ? '' : 'badge--accent'}`}>
+      {phase === 'live' && <span className="status-dot status-dot--live" aria-hidden="true" />}
+      {phaseLabel(trip)}
+    </span>
+  );
+  const endTripButton = isHost && !isTripEnded && !isOfflineReadOnly && (
+    <button type="button" onClick={handleEndTrip} disabled={endTripMutation.isPending} className="btn btn-danger-outline btn-sm">
+      <Flag size={16} aria-hidden="true" />
+      {endTripMutation.isPending ? 'Ending…' : 'End trip'}
+    </button>
+  );
 
   return (
     <div className="trip-page-container trip-workspace">
-      <header className="trip-hero" data-phase={tripPhase(trip)}>
+      {!isOverview && (
+        <header className="trip-bar trip-hero" data-phase={phase}>
+          <Link to="/trips" className="trip-bar__back" aria-label="All trips"><ArrowLeft size={16} aria-hidden="true" /></Link>
+          <h1 className="trip-bar__title">{trip.title}</h1>
+          {phaseBadge}
+          <span className="badge trip-bar__role">{isHost ? 'Host' : 'Member'}</span>
+          <span className="trip-bar__meta">{trip.destination} · {formatTripDates(trip)}</span>
+          <div className="trip-bar__actions">{endTripButton}</div>
+        </header>
+      )}
+      {isOverview && (
+      <header className="trip-hero" data-phase={phase}>
         <div className="trip-hero__art"><DestinationArt destination={trip.destination} title={trip.title} /></div>
         <div className="trip-hero__body">
           <Link to="/trips" className="trip-workspace-back"><ArrowLeft size={15} aria-hidden="true" /> All trips</Link>
           <div className="trip-hero__row">
             <div className="trip-hero__heading">
               <div className="trip-hero__badges">
-                <span className={`badge ${tripPhase(trip) === 'live' ? 'badge--live' : tripPhase(trip) === 'ended' ? '' : 'badge--accent'}`}>
-                  {tripPhase(trip) === 'live' && <span className="status-dot status-dot--live" aria-hidden="true" />}
-                  {phaseLabel(trip)}
-                </span>
+                {phaseBadge}
                 <span className="badge">{isHost ? 'You’re the host' : 'Member'}</span>
               </div>
               <h1 className="trip-hero__title">{trip.title}</h1>
@@ -524,21 +532,12 @@ const TripDetails = () => {
                   Expenses &amp; splits
                 </Link>
               )}
-              {isHost && !isTripEnded && !isOfflineReadOnly && (
-                <button
-                  type="button"
-                  onClick={handleEndTrip}
-                  disabled={endTripMutation.isPending}
-                  className="btn btn-danger-outline btn-sm"
-                >
-                  <Flag size={16} aria-hidden="true" />
-                  {endTripMutation.isPending ? 'Ending…' : 'End trip'}
-                </button>
-              )}
+              {endTripButton}
             </div>
           </div>
         </div>
       </header>
+      )}
 
       {isOfflineSnapshot && (
         <div className="alert alert-success" role="status">
@@ -625,86 +624,23 @@ const TripDetails = () => {
             </div>
 
             {isHost && !isTripEnded && !isOfflineReadOnly && (
-              <form className="rsvp-deadline-form" onSubmit={handleSaveMeetingPoint} style={{ marginBottom: '20px' }}>
-                <div style={{ fontSize: '0.84rem', fontWeight: 700, marginBottom: '10px' }}>
-                  Host Control — Set / Update Meeting Point
-                </div>
-                {meetingActionError && (
-                  <div className="trip-management-message error" role="alert" style={{ marginBottom: '10px' }}>
-                    {meetingActionError}
-                  </div>
-                )}
-                {meetingActionNotice && (
-                  <div className="trip-management-message success" role="status" style={{ marginBottom: '10px' }}>
-                    {meetingActionNotice}
-                  </div>
-                )}
-                <div className="rsvp-deadline-controls" style={{ alignItems: 'flex-end' }}>
-                  <div style={{ flex: '2 1 180px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <label htmlFor="meeting-point-name" style={{ margin: 0, fontSize: '0.78rem', fontWeight: 600 }}>
-                      Location Name
-                    </label>
-                    <input
-                      id="meeting-point-name"
-                      type="text"
-                      placeholder="e.g. Panaji Bus Stand"
-                      value={meetingName}
-                      onChange={(e) => setMeetingName(e.target.value)}
-                    />
-                  </div>
-                  <div style={{ flex: '1 1 110px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <label htmlFor="meeting-point-lat" style={{ margin: 0, fontSize: '0.78rem', fontWeight: 600 }}>
-                      Latitude
-                    </label>
-                    <input
-                      id="meeting-point-lat"
-                      type="number"
-                      step="any"
-                      placeholder="e.g. 15.4909"
-                      value={meetingLat}
-                      onChange={(e) => setMeetingLat(e.target.value)}
-                    />
-                  </div>
-                  <div style={{ flex: '1 1 110px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <label htmlFor="meeting-point-lng" style={{ margin: 0, fontSize: '0.78rem', fontWeight: 600 }}>
-                      Longitude
-                    </label>
-                    <input
-                      id="meeting-point-lng"
-                      type="number"
-                      step="any"
-                      placeholder="e.g. 73.8278"
-                      value={meetingLng}
-                      onChange={(e) => setMeetingLng(e.target.value)}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    aria-expanded={showMeetingPicker}
-                    onClick={() => setShowMeetingPicker((visible) => !visible)}
-                  >
-                    {showMeetingPicker ? 'Hide Map Picker' : 'Pick on Map'}
-                  </button>
-                  <button
-                    type="submit"
-                    className="btn btn-primary btn-sm"
-                    disabled={meetingPointMutation.isPending}
-                  >
-                    {meetingPointMutation.isPending ? 'Saving...' : 'Save Meeting Point'}
-                  </button>
-                </div>
-                {showMeetingPicker && (
-                  <MeetingPointPicker
-                    latitude={meetingLat}
-                    longitude={meetingLng}
-                    onPick={({ latitude, longitude }) => {
-                      setMeetingLat(String(latitude));
-                      setMeetingLng(String(longitude));
-                    }}
-                  />
-                )}
-              </form>
+              <div className="rsvp-deadline-form trip-meeting-editor">
+                <div className="trip-meeting-editor__title">Meeting point</div>
+                {meetingActionError && <div className="trip-management-message error" role="alert">{meetingActionError}</div>}
+                {meetingActionNotice && <div className="trip-management-message success" role="status">{meetingActionNotice}</div>}
+                <LocationField
+                  value={trip.meeting_point_lat != null && trip.meeting_point_lng != null ? {
+                    latitude: trip.meeting_point_lat, longitude: trip.meeting_point_lng, name: trip.meeting_point_name || '',
+                  } : null}
+                  onChange={handleSetMeetingPoint}
+                  allowClear={false}
+                  disabled={meetingPointMutation.isPending}
+                  pickerTitle="Set the meeting point"
+                  confirmLabel="Save meeting point"
+                  emptyText="No meeting point yet — pick one so the convoy can route to it"
+                />
+                {meetingPointMutation.isPending && <p className="field-hint" role="status">Saving meeting point…</p>}
+              </div>
             )}
 
             {!isOfflineReadOnly && (
@@ -843,7 +779,6 @@ const TripDetails = () => {
             tripTitle={trip.title}
             isHost={isHost}
             onTelemetryUpdate={setLiveConvoyMembers}
-            onTripEnded={() => queryClient.invalidateQueries({ queryKey: ['trip', tripId, user?.id] })}
             isEnded={isTripEnded}
             tripStatus={trip.status || (isTripEnded ? 'ended' : 'active')}
             realtimeEpoch={trip.realtime_epoch ?? 1}
@@ -894,17 +829,22 @@ const TripDetails = () => {
       {/* Tab 4: Expenses */}
       {activeTab === 'expenses' && (
         <div className="trip-tab-panel" role="tabpanel" id="trip-section-expenses" aria-labelledby="trip-tab-expenses">
-          <TripCostsPanel key={`${trip.id}:${user.id}`} tripId={trip.id} userId={user.id} canEdit={isHost && !isTripEnded} />
-          <div className="trip-detail-card" style={{ textAlign: 'center', padding: '36px 24px' }}>
-            <DollarSign size={32} style={{ color: 'var(--primary-color)', marginBottom: '10px' }} />
-            <h3 style={{ marginBottom: '8px' }}>Trip Expenses &amp; Settlements</h3>
-            <p style={{ color: 'var(--text-muted)', marginBottom: '20px' }}>
-              Log shared expenses, review splits, dispute entries, or settle balances with your group.
-            </p>
-            <Link to={`/trips/${trip.id}/expenses`} className="btn btn-primary">
-              Open Expense Dashboard &rarr;
-            </Link>
+          <div className={`trip-expenses-callout ${isTripEnded ? 'is-ended' : ''}`}>
+            <div>
+              <h2>Shared expenses &amp; settlements</h2>
+              <p>
+                {isTripEnded
+                  ? 'This trip has ended. Expenses are read-only, but balances, settle-up payments and CSV export stay available.'
+                  : 'Log shared costs, review splits, raise disputes and settle up with your group.'}
+              </p>
+            </div>
+            {!isOfflineReadOnly && (
+              <Link to={`/trips/${trip.id}/expenses`} className="btn btn-primary">
+                Open expenses <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            )}
           </div>
+          <TripCostsPanel key={`${trip.id}:${user.id}`} tripId={trip.id} userId={user.id} canEdit={isHost && !isTripEnded} />
         </div>
       )}
     </div>
