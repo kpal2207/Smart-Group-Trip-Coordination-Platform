@@ -45,6 +45,7 @@ def dev_settings(**overrides) -> dict:
         "SERVE_STATIC_FRONTEND": "false",
         "FRONTEND_DIST_DIR": "",
         "OVERPASS_API_URL": "https://overpass-api.de/api/interpreter",
+        "GEOCODER_BASE_URL": "https://nominatim.openstreetmap.org",
         "OSRM_BASE_URL": "https://router.project-osrm.org",
         "TRIP_FILE_STORAGE": "database",
         "SUPABASE_SERVICE_ROLE_KEY": SERVICE_KEY,
