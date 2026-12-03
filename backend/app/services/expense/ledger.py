@@ -4,6 +4,7 @@ Debt simplification algorithm ('Who Owes Whom'), settlement payments, and ledger
 
 from decimal import Decimal
 from datetime import datetime, timezone
+from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 from fastapi import HTTPException, status
 
@@ -158,6 +159,52 @@ def calculate_balances_and_simplify_debt(
     all_balances_cleared = all(balance.net_balance == 0 for balance in member_balances)
 
     return member_balances, who_owes_whom, total_pending_debt, all_balances_cleared
+
+
+def member_unsettled_balances(db: Session, trip_id: int, user_id: int) -> dict[str, Decimal]:
+    """
+    Return the member's non-zero net balance per currency (positive: the group
+    owes them; negative: they owe the group), counted the same way as
+    calculate_balances_and_simplify_debt. Used to stop a member with an open
+    balance from being removed, which would leave the ledger unable to settle.
+    """
+    net: dict[str, Decimal] = {}
+
+    def add(rows, sign: int) -> None:
+        for currency, total in rows:
+            if total is not None:
+                net[currency] = net.get(currency, Decimal("0.00")) + sign * Decimal(total)
+
+    add(
+        db.query(Expense.currency, func.sum(Expense.amount))
+        .filter(Expense.trip_id == trip_id, Expense.payer_id == user_id)
+        .group_by(Expense.currency)
+        .all(),
+        1,
+    )
+    add(
+        db.query(Expense.currency, func.sum(ExpenseSplit.share_amount))
+        .join(ExpenseSplit, ExpenseSplit.expense_id == Expense.id)
+        .filter(Expense.trip_id == trip_id, ExpenseSplit.user_id == user_id)
+        .group_by(Expense.currency)
+        .all(),
+        -1,
+    )
+    add(
+        db.query(Settlement.currency, func.sum(Settlement.amount))
+        .filter(Settlement.trip_id == trip_id, Settlement.payer_id == user_id)
+        .group_by(Settlement.currency)
+        .all(),
+        1,
+    )
+    add(
+        db.query(Settlement.currency, func.sum(Settlement.amount))
+        .filter(Settlement.trip_id == trip_id, Settlement.payee_id == user_id)
+        .group_by(Settlement.currency)
+        .all(),
+        -1,
+    )
+    return {currency: amount for currency, amount in net.items() if amount != 0}
 
 
 def record_settlement_payment(

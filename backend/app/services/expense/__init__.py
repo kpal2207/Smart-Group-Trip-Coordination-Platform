@@ -24,6 +24,7 @@ from app.services.expense.disputes import (
 )
 from app.services.expense.ledger import (
     calculate_balances_and_simplify_debt,
+    member_unsettled_balances,
     record_settlement_payment,
     get_trip_ledger_dashboard,
     send_host_payment_nudges,
@@ -39,6 +40,7 @@ __all__ = [
     "dispute_expense",
     "review_dispute",
     "calculate_balances_and_simplify_debt",
+    "member_unsettled_balances",
     "record_settlement_payment",
     "get_trip_ledger_dashboard",
     "send_host_payment_nudges",
