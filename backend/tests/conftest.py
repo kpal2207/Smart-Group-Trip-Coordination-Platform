@@ -31,6 +31,7 @@ os.environ.update(
         "SUPABASE_URL": "",
         "OSRM_BASE_URL": "https://router.project-osrm.org",
         "OVERPASS_API_URL": "https://overpass-api.de/api/interpreter",
+        "GEOCODER_BASE_URL": "https://nominatim.openstreetmap.org",
         "ENVIRONMENT": "development",
         "CORS_ORIGINS": "",
         "SERVE_STATIC_FRONTEND": "false",

@@ -7,6 +7,8 @@ Limits are generous for real use and only stop runaway clients or abuse:
 * Trip file uploads: 20 per user per 10 minutes.
 * GPS pings: 30 per user per minute. The app sends at most one every 5 s.
 * SOS alerts: 5 per user per 10 minutes; each one notifies the whole trip.
+* Place searches (map location picker): 30 per user per minute; the picker
+  debounces typing, so this only stops scripted use of the public geocoder.
 
 On PostgreSQL the counters live in ``rate_limit_counters``, so the limit holds
 across Uvicorn workers and Render instances without extra infrastructure. Each
@@ -46,6 +48,7 @@ LIMITS = {
     "join": Limit(5, 60, "Too many trip join attempts. Please try again in {seconds} seconds."),
     "upload": Limit(20, 600, "Too many file uploads. Please try again in {seconds} seconds."),
     "telemetry": Limit(30, 60, "Too many location updates. Please try again in {seconds} seconds."),
+    "geocode": Limit(30, 60, "Too many place searches. Please try again in {seconds} seconds."),
     "sos": Limit(5, 600, "Too many SOS alerts in a short time. Please call local emergency services if you need help."),
 }
 

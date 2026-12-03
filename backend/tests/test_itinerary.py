@@ -251,3 +251,43 @@ def test_timed_activity_requires_local_start_and_preserves_route_details(client,
     assert response.status_code == 201
     assert response.json()["route_details"] == "Use the east trail"
     assert client.get(f"{path}/snapshot", headers=auth_header).json()["stops"] == [response.json()]
+
+
+def test_stops_can_be_pinned_on_the_map_and_keep_pins_on_older_edits(client, auth_header, auth_header_second, plan):
+    trip, path, start, _ = plan
+    trip_path = f"/trips/{trip['id']}"
+    assert client.post("/trips/join", headers=auth_header_second, json={"trip_code": trip["trip_code"]}).status_code == 200
+
+    pinned = add_stop(client, path, auth_header, start, "Fort Aguada", latitude=15.4925, longitude=73.7737)
+    assert (pinned["latitude"], pinned["longitude"]) == (15.4925, 73.7737)
+
+    # Members cannot place pins; invalid coordinates are rejected.
+    member_try = client.post(path, headers=auth_header_second, json={
+        "title": "Sneaky", "stop_date": start.isoformat(), "latitude": 1, "longitude": 1,
+    })
+    assert member_try.status_code == 403
+    for bad in ({"latitude": 91, "longitude": 0}, {"latitude": 15.5}, {"latitude": 0, "longitude": 0}):
+        res = client.post(path, headers=auth_header, json={"title": "Bad pin", "stop_date": start.isoformat(), **bad})
+        assert res.status_code == 422, bad
+
+    # An edit that omits coordinates (older clients) keeps the pin.
+    stop_path = f"{path}/{pinned['id']}"
+    kept = client.put(stop_path, headers=auth_header, json={"title": "Aguada Fort", "stop_date": start.isoformat()}).json()
+    assert (kept["latitude"], kept["longitude"]) == (15.4925, 73.7737)
+
+    # Designated next stop: moving its pin moves the meeting point used for routing.
+    assert client.put(f"{path}/next-stop/{pinned['id']}", headers=auth_header).status_code == 200
+    moved = client.put(stop_path, headers=auth_header, json={
+        "title": "Aguada Fort", "stop_date": start.isoformat(), "latitude": 15.5, "longitude": 73.77,
+    }).json()
+    assert (moved["latitude"], moved["longitude"]) == (15.5, 73.77)
+    trip_data = client.get(trip_path, headers=auth_header_second).json()
+    assert (trip_data["meeting_point_lat"], trip_data["meeting_point_lng"]) == (15.5, 73.77)
+
+    # Clearing the pin of the next stop drops the designation instead of leaving an unroutable meeting point.
+    cleared = client.put(stop_path, headers=auth_header, json={
+        "title": "Aguada Fort", "stop_date": start.isoformat(), "latitude": None, "longitude": None,
+    }).json()
+    assert cleared["latitude"] is None
+    assert client.get(f"{path}/next-stop", headers=auth_header_second).json() is None
+    assert client.get(trip_path, headers=auth_header_second).json()["meeting_point_lat"] is None
