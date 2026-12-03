@@ -13,7 +13,7 @@ from app.dependencies.realtime import install_change_announcements
 from app.http_hardening import install_http_hardening
 from app.routers import (
     admin, auth, bookings, checklists, collaboration, costs, expense, itinerary,
-    geocoding, journal, sos, telemetry, transports, trip, trip_files,
+    geocoding, journal, sos, telemetry, transports, travel_workspace, trip, trip_files,
 )
 
 
@@ -81,6 +81,7 @@ app.include_router(trip_files.router)
 app.include_router(checklists.router)
 app.include_router(collaboration.router)
 app.include_router(journal.router)
+app.include_router(travel_workspace.router)
 app.include_router(expense.router)
 app.include_router(costs.router)
 app.include_router(telemetry.router)

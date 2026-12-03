@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Compass, Plus, RotateCw, UserPlus } from 'lucide-react';
+import TravelNav from '../components/TravelNav';
 import TripCard from '../components/TripCard';
 import { useMyTrips } from '../hooks/useMyTrips';
 import { sortTripsForDisplay, tripPhase } from '../utils/tripTiming';
@@ -30,6 +31,7 @@ const MyTrips = () => {
 
   return (
     <div className="page">
+      <TravelNav />
       {hasCachedSnapshot && (
         <div className="alert alert-info" role="status">
           You’re offline. Showing your saved trips — changes are paused until you reconnect.
