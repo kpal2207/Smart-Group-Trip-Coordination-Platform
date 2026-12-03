@@ -66,3 +66,40 @@ def test_join_attempt_limit_is_scoped_to_authenticated_user(
     assert first_user_first_attempt.status_code == 404
     assert second_user_first_attempt.status_code == 404
     assert first_user_second_attempt.status_code == 429
+
+
+# --- SlidingWindowRateLimiter unit tests -----------------------------------------------
+
+def test_default_limiter_allows_five_attempts_per_minute():
+    now = [500.0]
+    limiter = SlidingWindowRateLimiter(clock=lambda: now[0])
+    assert (limiter.max_attempts, limiter.window_seconds) == (5, 60)
+    assert [limiter.consume("user") for _ in range(5)] == [None] * 5
+    assert limiter.consume("user") == 60
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"max_attempts": 0}, "max_attempts must be at least 1"),
+    ({"window_seconds": 0}, "window_seconds must be at least 1"),
+])
+def test_invalid_limiter_settings_are_refused(kwargs, message):
+    with pytest.raises(ValueError) as caught:
+        SlidingWindowRateLimiter(**kwargs)
+    assert str(caught.value) == message
+
+
+def test_one_second_window_and_one_attempt_are_the_smallest_valid_settings():
+    limiter = SlidingWindowRateLimiter(max_attempts=1, window_seconds=1, clock=lambda: 0.0)
+    assert (limiter.max_attempts, limiter.window_seconds) == (1, 1)
+
+
+def test_retry_after_is_the_time_left_in_the_window():
+    now = [1000.0]
+    limiter = SlidingWindowRateLimiter(max_attempts=1, window_seconds=30, clock=lambda: now[0])
+    assert limiter.consume("user") is None
+    now[0] = 1010.0
+    assert limiter.consume("user") == 20
+    now[0] = 1029.5           # half a second left rounds up to one
+    assert limiter.consume("user") == 1
+    now[0] = 1030.0           # the first attempt has left the window
+    assert limiter.consume("user") is None
