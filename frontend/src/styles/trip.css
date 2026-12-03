@@ -169,6 +169,9 @@
   margin: 20px 0;
   line-height: 1.7;
 }
+.trip-description p {
+  max-width: 72ch;
+}
 
 .trip-description label {
   font-size: 0.85rem;
@@ -650,6 +653,7 @@
   margin: 0;
   font-size: 0.88rem;
   color: var(--text-muted);
+  max-width: 68ch;
 }
 
 .rsvp-locked-banner {
@@ -905,6 +909,7 @@
   margin: 0;
   color: var(--text-muted);
   font-size: 0.86rem;
+  max-width: 68ch;
 }
 
 .trip-member-count {
@@ -1159,6 +1164,11 @@
     width: 100%;
     min-width: 0;
     padding: 20px 14px;
+  }
+
+  .trip-detail-card,
+  .trip-members-panel {
+    padding: 16px;
   }
 
   .trip-page-container .page-header {

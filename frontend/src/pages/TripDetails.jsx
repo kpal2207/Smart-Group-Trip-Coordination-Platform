@@ -500,7 +500,17 @@ const TripDetails = () => {
       )}
       {isOverview && (
       <header className="trip-hero" data-phase={phase}>
-        <div className="trip-hero__art"><DestinationArt destination={trip.destination} title={trip.title} /></div>
+        <div className="trip-hero__art">
+          <DestinationArt
+            destination={trip.destination}
+            title={trip.title}
+            lat={trip.meeting_point_lat}
+            lng={trip.meeting_point_lng}
+            coverUrl={trip.cover_photo_url || trip.cover_image_url}
+            loading="eager"
+            sizes="(max-width: 760px) 100vw, 280px"
+          />
+        </div>
         <div className="trip-hero__body">
           <Link to="/trips" className="trip-workspace-back"><ArrowLeft size={15} aria-hidden="true" /> All trips</Link>
           <div className="trip-hero__row">

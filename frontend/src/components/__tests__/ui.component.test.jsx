@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import ErrorBoundary from '../ui/ErrorBoundary';
 import { FeedbackProvider, useFeedback } from '../ui/FeedbackProvider';
 import TripCard from '../TripCard';
+import DestinationArt from '../ui/DestinationArt';
 import { tripPhase } from '../../utils/tripTiming';
 
 afterEach(cleanup);
@@ -94,5 +95,35 @@ describe('TripCard', () => {
     expect(screen.getByText('Ended')).toBeTruthy();
     expect(screen.queryByText('Host')).toBeNull();
     expect(screen.getByRole('article').getAttribute('data-phase')).toBe('ended');
+  });
+});
+
+describe('DestinationArt', () => {
+  it('renders destination photography for Nashik and Goa without SVG artwork', () => {
+    const { container, rerender } = render(<DestinationArt destination="Nashik, Maharashtra" title="Nashik" />);
+    const img = container.querySelector('img');
+    expect(img).toBeTruthy();
+    expect(img.getAttribute('src')).toBe('/images/destinations/nashik.jpg');
+    expect(container.querySelector('svg')).toBeNull();
+
+    rerender(<DestinationArt destination="Goa, India" title="Goa" />);
+    expect(container.querySelector('img').getAttribute('src')).toBe('/images/destinations/goa-coast.jpg');
+  });
+
+  it('labels nearby-region photos with their actual location', () => {
+    const { container } = render(<DestinationArt destination="Igatpuri, Maharashtra" title="Monsoon Drive" />);
+    expect(container.querySelector('img').getAttribute('src')).toBe('/images/destinations/western-ghats.jpg');
+    expect(screen.getByText('Nearby: Western Ghats, Maharashtra')).toBeTruthy();
+  });
+
+  it('falls back to the neutral travel photo when an image URL fails to load', () => {
+    const { container } = render(
+      <DestinationArt destination="Nashik, Maharashtra" coverUrl="https://invalid.example/broken.jpg" />,
+    );
+    const img = container.querySelector('img');
+    expect(img.getAttribute('src')).toBe('https://invalid.example/broken.jpg');
+    fireEvent.error(img);
+    expect(img.getAttribute('src')).toBe('/images/destinations/neutral-road.jpg');
+    expect(container.querySelector('.destination-art').getAttribute('data-photo-fallback')).toBe('true');
   });
 });
