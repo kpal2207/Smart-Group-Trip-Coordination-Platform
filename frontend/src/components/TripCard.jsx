@@ -16,7 +16,15 @@ const TripCard = ({ trip, userId = null, featured = false }) => {
     <article className={`trip-tile${featured ? ' trip-tile--featured' : ''}`} data-phase={phase}>
       <Link to={`/trips/${trip.id}`} className="trip-tile__link" aria-label={`Open ${trip.title}`}>
         <div className="trip-tile__media">
-          <DestinationArt destination={trip.destination} title={trip.title} />
+          <DestinationArt
+            destination={trip.destination}
+            title={trip.title}
+            lat={trip.meeting_point_lat}
+            lng={trip.meeting_point_lng}
+            coverUrl={trip.cover_photo_url || trip.cover_image_url}
+            loading="lazy"
+            sizes="(max-width: 760px) 100vw, 360px"
+          />
           <span className={`badge ${PHASE_BADGE[phase]} trip-tile__status`}>
             {phase === 'live' && <span className="status-dot status-dot--live" aria-hidden="true" />}
             {phaseLabel(trip)}

@@ -7,7 +7,13 @@ import DestinationArt from './ui/DestinationArt';
 /** Editorial side panel for sign-in and sign-up (decorative on small screens). */
 const AuthLeftPanel = () => (
   <aside className="auth-live-panel" aria-label="About ConvoySync">
-    <DestinationArt destination="Himalaya mountain pass" title="ConvoySync" className="auth-panel-art" />
+    <DestinationArt
+      destination="Himalaya mountain pass"
+      title="ConvoySync"
+      className="auth-panel-art"
+      loading="eager"
+      showLocationBadge={false}
+    />
     <div className="auth-panel-scrim" />
     <div className="auth-panel-content">
       <Link to="/" className="auth-panel-brand"><BrandMark />ConvoySync</Link>

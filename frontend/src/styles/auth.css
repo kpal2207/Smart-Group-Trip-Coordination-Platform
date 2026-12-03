@@ -21,7 +21,8 @@
   min-height: 100vh;
   background: var(--color-surface-3);
 }
-.auth-panel-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.auth-panel-art,
+.destination-art.auth-panel-art { position: absolute; inset: 0; width: 100%; height: 100%; }
 .auth-panel-scrim {
   position: absolute;
   inset: 0;

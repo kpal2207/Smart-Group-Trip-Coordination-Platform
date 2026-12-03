@@ -4,8 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import { downloadTripFile, getTripFiles } from '../api/tripFiles';
 import { indexJournalPhotos } from '../utils/tripFiles';
 import { BookOpen, Plus } from 'lucide-react';
+import DestinationArt from './ui/DestinationArt';
 
-function JourneyCover({ tripId, userId }) {
+function JourneyCover({ tripId, userId, trip }) {
   const files = useQuery({
     queryKey: ['trip-files', tripId, userId],
     queryFn: ({ signal }) => getTripFiles(tripId, { signal }).then(({ data }) => data),
@@ -25,7 +26,22 @@ function JourneyCover({ tripId, userId }) {
     setUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
   }, [photo.data]);
-  return url ? <img className="journey-cover" src={url} alt="" /> : null;
+  if (url) {
+    return <img className="journey-cover" src={url} alt="" loading="lazy" />;
+  }
+  if (!trip) return null;
+  return (
+    <DestinationArt
+      destination={trip.destination}
+      title={trip.title}
+      lat={trip.meeting_point_lat}
+      lng={trip.meeting_point_lng}
+      coverUrl={trip.cover_photo_url || trip.cover_image_url}
+      className="journey-cover"
+      loading="lazy"
+      sizes="(max-width: 760px) 100vw, 360px"
+    />
+  );
 }
 
 function JourneyEditor({ record, trips, tripsReady, save, close, busy }) {
@@ -90,7 +106,7 @@ export default function Journey({ records, trips, tripsReady, userId, save, remo
       {journeys.map(({ id, data }) => {
         const tripIds = data.trip_ids.filter((tripId) => knownTrips.has(tripId));
         return <article className="travel-panel journey-card" key={id}>
-          {tripIds[0] && <JourneyCover key={tripIds[0]} tripId={tripIds[0]} userId={userId} />}
+          {tripIds[0] && <JourneyCover key={tripIds[0]} tripId={tripIds[0]} userId={userId} trip={knownTrips.get(tripIds[0])} />}
           <header>
             <BookOpen size={24} aria-hidden="true" />
             <span>{data.status === 'complete' ? 'Completed' : 'Draft'}</span>
