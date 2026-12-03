@@ -426,3 +426,19 @@ def test_a_row_cannot_hold_both_or_neither_storage_location(db, trip):
 
 def test_get_trip_file_storage_defaults_to_database_storage():
     assert get_trip_file_storage() is None
+
+
+def test_text_allows_tab_line_feed_form_feed_and_carriage_return():
+    assert sniff_content_type(b"page one\x0cpage two\r\n\tend") == "text/plain"
+
+
+@pytest.mark.parametrize("contents", [b"delete\x7fchar", b"bell\x07", b"escape\x1b[0m"])
+def test_text_with_other_control_characters_is_not_text(contents):
+    assert sniff_content_type(contents) is None
+
+
+def test_shortest_webp_header_is_recognised():
+    header = b"RIFF\x04\x00\x00\x00WEBP"
+    assert len(header) == 12
+    assert sniff_content_type(header) == "image/webp"
+    assert sniff_content_type(header[:11]) is None
