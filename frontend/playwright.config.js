@@ -37,6 +37,8 @@ export default defineConfig({
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }, testIgnore: process.env.SCREENSHOTS ? [] : /screens\.spec\.js/ },
     { name: 'mobile', use: { ...devices['Pixel 7'] }, testMatch: /responsive\.spec\.js/ },
+    // Smallest supported phone width (NFR-14).
+    { name: 'small-phone', use: { ...devices['Pixel 7'], viewport: { width: 360, height: 740 } }, testMatch: /responsive\.spec\.js/ },
   ],
   webServer: [
     {
