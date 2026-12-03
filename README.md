@@ -18,6 +18,8 @@ IT314 Software Engineering group project. FastAPI + PostgreSQL backend, React + 
 **Planning together**
 - Trips with join codes, invite links and QR codes; RSVP with optional deadlines
 - Day-by-day itinerary with stops, timed activities, saved places, drive estimates and a planning map
+- Gemini itinerary drafts in the Plan tab. The host reviews and confirms all suggested stops before they are added
+- Configure `GEMINI_API_KEY` in the backend environment to enable AI planning; trip details and entered preferences are sent to Gemini. Keep the key server-side and never use a `VITE_*` variable
 - Bookings (stays, parking, activities), transport legs, packing and task lists
 - Polls, notes and links, group chat, trip files (PDF, text, images) and a post-trip journal
 

@@ -37,6 +37,10 @@ services:
     restart: unless-stopped
     env_file:
       - .env.docker
+    # The shared env file also contains backend-only secrets; keep Gemini's key
+    # out of the frontend development server/container.
+    environment:
+      GEMINI_API_KEY: ""
     ports:
       - "5173:5173"
     volumes:

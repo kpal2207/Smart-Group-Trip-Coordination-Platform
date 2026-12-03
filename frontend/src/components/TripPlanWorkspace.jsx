@@ -17,6 +17,7 @@ import TripPlanPanel from './TripPlanPanel';
 import SavedPlacesPanel from './SavedPlacesPanel';
 import TripMeetingPoint from './TripMeetingPoint';
 import NextStopWeather from './NextStopWeather';
+import AIItineraryAssistant from './AIItineraryAssistant';
 
 const DEFAULT_CENTER = [20.5937, 78.9629];
 const EMPTY_STOPS = [];
@@ -122,6 +123,13 @@ export default function TripPlanWorkspace({
         </button>
       </div>
       <div className="trip-planner-schedule">
+        {canEdit && <AIItineraryAssistant
+          trip={trip}
+          userId={userId}
+          canApply={canEdit}
+          existingStops={itinerary}
+          onApplied={onPlanChanged}
+        />}
         <div className="trip-plan-export trip-plan-actions">
           <button type="button" className="btn btn-secondary btn-sm" disabled={!plan.isSuccess} onClick={() => window.print()}>Print itinerary</button>
           <button type="button" className="btn btn-secondary btn-sm" disabled={!itinerary.length} onClick={() => downloadBlob(

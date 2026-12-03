@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     TRIP_FILE_STORAGE: Literal["database", "supabase"] = "database"
     SUPABASE_SERVICE_ROLE_KEY: SecretStr = SecretStr("")
     SUPABASE_STORAGE_BUCKET: str = Field(default="trip-files", pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
+    # Optional server-side key used only by the Gemini itinerary draft endpoint.
+    GEMINI_API_KEY: SecretStr = SecretStr("")
+    GEMINI_MODEL: str = "gemini-2.5-flash"
 
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parent.parent / ".env",

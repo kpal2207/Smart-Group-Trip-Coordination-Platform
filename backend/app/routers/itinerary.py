@@ -17,12 +17,14 @@ from app.dependencies.trip_access import (
     require_visible_trip_membership,
 )
 from app.models.itinerary import ItineraryStop, SavedPlace, TripNextStop
-from app.models.trip import Trip
+from app.models.trip import Trip, TripMember
 from app.models.user import User
+from app.schemas.ai_planner import AIItineraryApplyRequest, AIItineraryDraft, AIItineraryRequest
 from app.schemas.itinerary import (
     ItineraryDayOrder, ItinerarySnapshot, ItineraryStopInput, ItineraryStopResponse,
     SavedPlaceInput, SavedPlaceResponse, ScheduleSavedPlace,
 )
+from app.services.ai_trip_planner import draft_itinerary
 from app.services.meeting_point import set_meeting_point
 from app.trip_lifecycle import trip_end_reason
 
@@ -65,6 +67,60 @@ def _next_position(db: Session, trip_id: int, day: date) -> int:
     return db.scalar(select(func.coalesce(func.max(ItineraryStop.position), -1)).where(
         ItineraryStop.trip_id == trip_id, ItineraryStop.stop_date == day,
     )) + 1
+
+
+@router.post("/assistant/draft", response_model=AIItineraryDraft)
+async def create_ai_itinerary_draft(
+    payload: AIItineraryRequest,
+    trip_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Return an AI itinerary suggestion without writing any trip data."""
+    trip, _membership = require_visible_trip_membership(db, trip_id, user.id)
+    require_trip_host(trip, user.id, detail="Only the trip host can generate an AI itinerary draft.")
+    if trip_end_reason(trip.trip_status, trip.end_date, today=datetime.now(timezone.utc).date()):
+        raise HTTPException(status_code=409, detail="This trip has ended. AI planning is unavailable.")
+    if (trip.end_date - trip.start_date).days > 30:
+        raise HTTPException(status_code=422, detail="AI itinerary drafts support trips up to 31 days.")
+
+    existing_stops = db.scalars(select(ItineraryStop).where(
+        ItineraryStop.trip_id == trip_id,
+    ).order_by(ItineraryStop.stop_date, ItineraryStop.position).limit(100)).all()
+    member_count = db.scalar(select(func.count()).select_from(TripMember).where(
+        TripMember.trip_id == trip_id,
+    )) or 1
+    return await draft_itinerary(trip, payload, existing_stops, member_count)
+
+
+@router.post("/assistant/apply", response_model=list[ItineraryStopResponse], status_code=status.HTTP_201_CREATED)
+def apply_ai_itinerary_draft(
+    payload: AIItineraryApplyRequest,
+    trip: Trip = Depends(require_trip_plan_editor),
+    db: Session = Depends(get_db),
+):
+    """Save the host-confirmed draft through the same date and ownership rules as planner edits."""
+    next_positions: dict[date, int] = {}
+    for stop_payload in payload.stops:
+        _validate_date(trip, stop_payload.stop_date)
+        if stop_payload.stop_date not in next_positions:
+            next_positions[stop_payload.stop_date] = _next_position(db, trip.id, stop_payload.stop_date)
+
+    stops = []
+    for stop_payload in payload.stops:
+        stop = ItineraryStop(
+            trip_id=trip.id,
+            position=next_positions[stop_payload.stop_date],
+            **stop_payload.model_dump(),
+        )
+        next_positions[stop_payload.stop_date] += 1
+        stops.append(stop)
+
+    db.add_all(stops)
+    db.flush()
+    response = [ItineraryStopResponse.model_validate(stop) for stop in stops]
+    db.commit()
+    return response
 
 
 @router.get("", response_model=list[ItineraryStopResponse])
