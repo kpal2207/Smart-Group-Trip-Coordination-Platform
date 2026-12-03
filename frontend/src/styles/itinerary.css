@@ -104,6 +104,24 @@
   .trip-workspace .trip-tabs-bar { margin-inline: 0; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 }
 
+@media (max-width: 760px) {
+  .trip-hero__row { align-items: flex-start; flex-direction: column; gap: var(--space-3); }
+  .trip-workspace .page-header-actions { width: 100%; }
+  .trip-workspace .page-header-actions > .btn { min-height: 44px; flex: 1 1 auto; justify-content: center; }
+  .trip-workspace .trip-tabs-bar { overscroll-behavior-x: contain; scroll-padding-inline: 8px; }
+  .trip-workspace .trip-tab-btn { min-height: 46px; }
+}
+
+@media (max-width: 420px) {
+  .trip-page-container.trip-workspace { padding: 12px 12px 28px; }
+  .trip-hero__body { padding: 14px; }
+  .trip-hero__title { font-size: clamp(1.35rem, 7vw, 1.8rem); }
+  .trip-workspace .trip-tabs-bar { margin-inline: -12px; border-radius: 0; padding-inline: 10px; }
+  .trip-workspace-section-picker select { max-width: 62%; }
+  .trip-plan-stops { margin-left: 1.5rem; }
+  .trip-plan-meta { gap: 4px 8px; }
+}
+
 .trip-planner {
   display: grid;
   grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr);
