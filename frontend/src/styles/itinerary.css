@@ -1,8 +1,8 @@
 /* Trip workspace: hero + sticky section navigation (mobility focus). */
 .trip-page-container.trip-workspace {
-  width: min(100%, var(--container-wide));
+  width: 100%;
   max-width: none;
-  padding: clamp(14px, 2.5vw, 32px);
+  padding: var(--space-5) clamp(24px, 2.2vw, 40px) var(--space-12);
 }
 
 .trip-hero {
@@ -97,10 +97,11 @@
 .trip-workspace-section-picker { display: none; }
 
 @media (max-width: 760px) {
+  .trip-page-container.trip-workspace { padding: 16px 16px 32px; }
   .trip-hero { grid-template-columns: 1fr; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
   .trip-hero__art { min-height: 110px; aspect-ratio: 16 / 5; }
   .trip-hero__body { padding: var(--space-4); }
-  .trip-workspace .trip-tabs-bar { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+  .trip-workspace .trip-tabs-bar { margin-inline: 0; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 }
 
 .trip-planner {
@@ -112,10 +113,6 @@
 }
 
 @media screen and (min-width: 761px) {
-  .trip-page-container.trip-workspace:has(.trip-planner) {
-    width: min(100%, 1840px);
-  }
-
   .trip-workspace:has(.trip-planner) .trip-hero {
     grid-template-columns: 180px minmax(0, 1fr);
   }

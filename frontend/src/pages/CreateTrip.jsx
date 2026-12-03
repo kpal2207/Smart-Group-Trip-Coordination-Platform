@@ -286,7 +286,7 @@ const CreateTrip = () => {
               <p className="trip-tile__meta"><CalendarDays size={14} aria-hidden="true" />{preview.start_date ? formatTripDates(preview) : 'Pick your dates'}</p>
             </div>
           </article>
-          <p className="field-hint">Artwork is chosen from the destination: coastlines, mountains, cities and more.</p>
+          <p className="field-hint">Cover photography is matched from your destination or nearby region.</p>
         </aside>
       </div>
     </div>

@@ -1,4 +1,4 @@
-"""Seed the Sprint 2 convoy demo data.
+"""Seed a Goa road-trip demo for ConvoySync.
 
 Run from the backend directory:
     python -m scripts.seed_convoy_data
@@ -7,11 +7,13 @@ Run from the backend directory:
     python -m scripts.seed_convoy_data --reset --allow-remote --confirm-trip-code GOASP2DM
 
 The script creates/updates four application users, one demo trip, their four
-memberships, and five identifiable demo telemetry pings. It does NOT create Supabase Auth
+memberships, bookings, transport, checklists, collaboration, and demo GPS pings.
+It does NOT create Supabase Auth
 identities. Users are application records associated by email when an
 authenticated Supabase user reaches the backend.
 
-Normal reruns preserve existing telemetry and add only missing demo pings.
+Normal reruns replace the original Sprint 2 seed pings and preserve other GPS history.
+Demo bookings, checklist items, and collaboration records are added once.
 Use --reset to clear ALL telemetry for the demo trip, including manual GPS pings.
 
 Safety: SQLite is allowed locally. Remote PostgreSQL requires --allow-remote
@@ -25,7 +27,7 @@ import argparse
 import os
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time as local_time, timedelta, timezone
 from pathlib import Path
 
 # Make `app` importable when invoked as `python -m scripts.seed_convoy_data`
@@ -67,24 +69,30 @@ SEED_USERS = [
 ]
 
 SEED_TRIP = {
-    "title": "Ahmedabad → Goa Highway Sprint",
+    "title": "Goa Coastal Weekend",
     "description": (
-        "Sprint 2 demo trip seeded for the location-sharing demonstration. "
-        "Four members, including one Ghost Mode member."
+        "A three-day convoy trip based in Panjim, with a Fontainhas walk, "
+        "a Divar Island ferry outing, and a beach morning before the return drive."
     ),
-    "destination": "Goa",
-    "start_date": datetime(2026, 11, 20).date(),
-    "end_date": datetime(2026, 11, 22).date(),
+    "destination": "Panjim, Goa",
     "trip_code": TRIP_CODE,
 }
 
 # (user_index, latitude, longitude, speed_kmh, heading, ghost_mode, minutes_ago)
 SEED_PINGS = [
-    (0, 21.1702, 72.8311, 85.0, 210.5, False, 0),    # Mrunali — fresh
-    (0, 21.1690, 72.8295, 82.0, 210.0, False, 5),    # Mrunali — 5 min ago
-    (1, 21.1550, 72.8200, 90.0, 212.0, False, 0),    # Kanika — fresh
-    (2, 21.1400, 72.8100, 70.0, 215.0, True, 0),     # Manthan — Ghost Mode
-    (3, 21.0900, 72.7800, 0.0, None, False, 360),    # Rahul — 6 hours ago
+    (0, 15.5142, 73.8396, 38.0, 205.0, False, 0),
+    (0, 15.5233, 73.8427, 44.0, 198.0, False, 3),
+    (1, 15.5224, 73.8441, 41.0, 207.0, False, 0),
+    (2, 15.5351, 73.8467, 37.0, 201.0, True, 0),
+    (3, 15.5519, 73.8571, 0.0, None, False, 360),
+]
+
+LEGACY_PINGS = [
+    (0, 21.1702, 72.8311, 85.0, 210.5, False),
+    (0, 21.1690, 72.8295, 82.0, 210.0, False),
+    (1, 21.1550, 72.8200, 90.0, 212.0, False),
+    (2, 21.1400, 72.8100, 70.0, 215.0, True),
+    (3, 21.0900, 72.7800, 0.0, None, False),
 ]
 
 MEMBER_ROLE_NAMES = ["host", "member", "member", "member"]
@@ -108,19 +116,28 @@ def _get_or_create_user(db, user_data: dict):
     return user
 
 
-def _get_or_create_trip(db, trip_data: dict, host_id: int):
+def _get_or_create_trip(db, trip_data: dict, host_id: int, today):
     """Find the demo trip by its stable trip code, or create it."""
     trip = db.query(Trip).filter(Trip.trip_code == TRIP_CODE).first()
 
     if trip is None:
-        trip = Trip(host_id=host_id, **trip_data)
+        trip = Trip(host_id=host_id, **trip_data, start_date=today, end_date=today + timedelta(days=2))
         db.add(trip)
         db.flush()
     else:
         # Keep the dedicated demo trip aligned with this script's seed data.
+        if trip.title == "Ahmedabad → Goa Highway Sprint" or trip.end_date < today:
+            trip.start_date = today
+            trip.end_date = today + timedelta(days=2)
+            trip.trip_status = "active"
         trip.host_id = host_id
         for field, value in trip_data.items():
             setattr(trip, field, value)
+
+    if trip.meeting_point_lat is None and trip.meeting_point_lng is None:
+        trip.meeting_point_name = "Panjim waterfront"
+        trip.meeting_point_lat = 15.5018
+        trip.meeting_point_lng = 73.8280
 
     return trip
 
@@ -148,6 +165,95 @@ def _ensure_membership(db, trip_id: int, user_id: int, role):
         membership.role = role
 
     return membership
+
+
+def _ensure_demo_row(db, model, identity, **fields):
+    row = db.query(model).filter_by(**identity).first()
+    if row is None:
+        row = model(**identity, **fields)
+        db.add(row)
+    return row
+
+
+def _seed_trip_content(db, trip, users, now):
+    from app.models import TripBooking, TripChecklistItem, TripPoll, TripPollVote, TripPost, TripTransport
+
+    first = trip.start_date
+    second = first + timedelta(days=1)
+    trip_key = {"trip_id": trip.id}
+    bookings = [
+        ("Panjim heritage guesthouse", "lodging", "confirmed", first, trip.end_date, local_time(14), "DEMO-GOA-STAY"),
+        ("Fontainhas guided walk", "activity", "confirmed", first, None, local_time(16), "DEMO-GOA-WALK"),
+        ("Old Goa ferry-side parking", "parking", "planned", second, None, local_time(9), None),
+        ("Miramar beach breakfast", "activity", "planned", trip.end_date, None, local_time(9, 30), None),
+    ]
+    for title, category, status, start, end, at, confirmation in bookings:
+        row = _ensure_demo_row(db, TripBooking, {**trip_key, "title": title},
+                               category=category, status=status, start_date=start,
+                               end_date=end, local_time=at, confirmation=confirmation)
+        row.start_date, row.end_date = start, end
+
+    zone = "Asia/Kolkata"
+    ferry = _ensure_demo_row(db, TripTransport, {**trip_key, "title": "Old Goa to Divar ferry"},
+                            category="ferry", departure=datetime.combine(second, local_time(10)),
+                            arrival=datetime.combine(second, local_time(10, 15)),
+                            departure_zone=zone, arrival_zone=zone,
+                            departure_place="Old Goa ferry ramp", arrival_place="Divar Island ferry ramp")
+    ferry.departure = datetime.combine(second, local_time(10))
+    ferry.arrival = datetime.combine(second, local_time(10, 15))
+
+    checklist = [
+        ("packing", "Refillable water bottles", 0, 4, True),
+        ("packing", "Power banks and charging cables", 1, 2, False),
+        ("packing", "First-aid kit", 2, 1, True),
+        ("packing", "Rain jackets", 3, 4, False),
+        ("task", "Share the pickup order with both cars", 0, None, True),
+        ("task", "Check the Divar ferry schedule", 1, None, False),
+        ("task", "Download the offline maps", 2, None, True),
+        ("task", "Check beach parking before departure", 3, None, False),
+    ]
+    for kind, title, owner, quantity, completed in checklist:
+        due = second if kind == "task" else None
+        row = _ensure_demo_row(db, TripChecklistItem, {**trip_key, "kind": kind, "title": title},
+                               assignee_id=users[owner].id, quantity=quantity, due_date=due, completed=completed)
+        row.due_date = due
+
+    posts = [
+        ("note", 0, "Arrival and check-in", "Meet on the Panjim waterfront, then check in before the Fontainhas walk.", None),
+        ("note", 1, "Divar day plan", "Park near the ferry, share the crossing time in chat, and bring water.", None),
+        ("note", 2, "Goa Tourism guide", None, "https://goatourism.gov.in/"),
+        ("note", 3, "Panjim on OpenStreetMap", None, "https://www.openstreetmap.org/#map=14/15.492/73.818"),
+        ("chat", 0, None, "Car 1 will meet everyone at the Panjim waterfront.", None),
+        ("chat", 1, None, "Power banks are packed. I’ll check the ferry schedule before we leave.", None),
+        ("chat", 2, None, "Offline maps are downloaded on both phones.", None),
+        ("chat", 3, None, "I added Miramar breakfast to the poll. Vote before tonight!", None),
+    ]
+    for index, (kind, owner, title, body, url) in enumerate(posts):
+        identity = {**trip_key, "kind": kind, "author_id": users[owner].id}
+        if title:
+            identity["title"] = title
+        else:
+            identity["body"] = body
+        payload = {"url": url, "created_at": now - timedelta(minutes=len(posts) - index)}
+        if title:
+            payload["body"] = body
+        _ensure_demo_row(db, TripPost, identity, **payload)
+
+    polls = [
+        ("Where should we stop for the last morning?", ["Miramar breakfast", "Dona Paula viewpoint", "Panjim market"],
+         False, [0, 0, 1, 2]),
+        ("Where should the cars meet in Panjim?", ["Waterfront", "Guesthouse"],
+         True, [0, 0, 0, 1]),
+    ]
+    for question, options, closed, votes in polls:
+        poll = _ensure_demo_row(db, TripPoll, {**trip_key, "question": question}, options=options, closed=closed)
+        db.flush()
+        for user, option in zip(users, votes):
+            if option < len(poll.options):
+                _ensure_demo_row(db, TripPollVote, {"poll_id": poll.id, "user_id": user.id}, option_index=option)
+
+    return {"bookings": len(bookings), "transports": 1, "checklist_items": len(checklist),
+            "collaboration_posts": len(posts), "polls": len(polls)}
 
 
 def _safe_database_label(target_url) -> str:
@@ -300,7 +406,8 @@ def seed(
                 print(f" {user.name} ({user.email}, id={user.id})")
 
             print("\n Seeding demo trip...")
-            trip = _get_or_create_trip(db, SEED_TRIP, host_id=users[0].id)
+            now = datetime.now(timezone.utc)
+            trip = _get_or_create_trip(db, SEED_TRIP, host_id=users[0].id, today=now.date())
             db.flush()
             print(f"{trip.title} (code={trip.trip_code})")
 
@@ -310,10 +417,12 @@ def seed(
                 membership = _ensure_membership(db, trip.id, user.id, role)
                 print(f" {user.name} → {role.value} (membership id={membership.id})")
 
+            demo_content = _seed_trip_content(db, trip, users, now)
+
             if reset:
                 print("\nReset requested: clearing ALL telemetry for GOASP2DM, including manually recorded GPS pings, then recreating the five demo seed pings...")
             else:
-                print("\nEnsuring demo telemetry (existing GPS history is preserved)...")
+                print("\nReplacing legacy demo pings and preserving other GPS history...")
 
             if reset:
                 # Explicit reset replaces telemetry for this dedicated demo trip.
@@ -322,7 +431,11 @@ def seed(
                     ConvoyTelemetry.trip_id == trip.id
                 ).delete(synchronize_session=False)
 
-            now = datetime.now(timezone.utc)
+            else:
+                for user_index, lat, lon, speed, heading, ghost in LEGACY_PINGS:
+                    _seed_ping_query(db, ConvoyTelemetry, trip.id, users[user_index].id,
+                                     lat, lon, speed, heading, ghost).delete(synchronize_session=False)
+
             inserted_pings = 0
             preserved_pings = 0
 
@@ -431,6 +544,8 @@ def seed(
             print(f"  Demo seed pings:   {seeded_ping_count} (expected: {len(SEED_PINGS)})")
             print(f"  Total trip pings:  {total_ping_count} (includes rehearsal history)")
             print(f"  Demo Ghost pings:  {seeded_ghost_count} (expected: 1 — Manthan)")
+            for name, count in demo_content.items():
+                print(f"  {name.replace('_', ' ').capitalize()}: {count}")
             print(f"  Added this run:    {inserted_pings}")
             print(f"  Preserved:         {preserved_pings}")
             print(f"  Runtime:           {elapsed:.2f}s (target: under 5s)")
@@ -449,6 +564,7 @@ def seed(
                 "inserted_pings": inserted_pings,
                 "preserved_pings": preserved_pings,
                 "runtime_seconds": elapsed,
+                **demo_content,
             }
         except Exception:
             db.rollback()
@@ -461,7 +577,7 @@ def seed(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Seed and verify the four-member Sprint 2 convoy demo."
+        description="Seed and verify the four-member Goa road-trip demo."
     )
     parser.add_argument(
         "--db-url",

@@ -9,6 +9,7 @@ flows resolve to the same join endpoint.
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
@@ -24,7 +25,7 @@ from app.models.itinerary import TripNextStop
 from app.models.trip import MemberRole, Trip, TripMember
 from app.models.user import User
 from app.schemas.routing import RoutePoint, RouteRequest, RouteResponse
-from app.schemas.smart_stops import SmartStopsResponse
+from app.schemas.smart_stops import SmartStopsRequest, SmartStopsResponse
 from app.schemas.trip import (
 
     HostTransferRequest,
@@ -41,7 +42,9 @@ from app.schemas.trip import (
     TripRSVPSummaryResponse,
 )
 from app.services.routing import get_driving_route
+from app.services.expense import member_unsettled_balances
 from app.services.meeting_point import set_meeting_point
+from app.services.rate_limits import enforce_rate_limit
 from app.services.realtime import publish_trip_changed
 from app.services.smart_stops import find_smart_stops
 from app.services.trip import (
@@ -172,9 +175,12 @@ async def get_trip_route(payload: RouteRequest) -> RouteResponse:
 
 
 @router.post("/{trip_id}/smart-stops", response_model=SmartStopsResponse, dependencies=[Depends(get_trip)])
-async def get_trip_smart_stops(origin: RoutePoint) -> SmartStopsResponse:
+async def get_trip_smart_stops(
+    payload: SmartStopsRequest, current_user: User = Depends(get_current_user),
+) -> SmartStopsResponse:
     """Find nearby stops for an authenticated trip member."""
-    return await find_smart_stops(origin)
+    await run_in_threadpool(enforce_rate_limit, "smart_stops", current_user.id)
+    return await find_smart_stops(payload, category=payload.category)
 
 
 # ---------------------------------------------------------------------------
@@ -352,6 +358,19 @@ def remove_trip_member(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="The requested user is not a member of this trip.",
+        )
+
+    # Removing a member drops them from the trip ledger. With an open balance
+    # the others would keep debts that nobody can be paid, so settle first.
+    unsettled = member_unsettled_balances(db, trip_id, member_user_id)
+    if unsettled:
+        amounts = ", ".join(
+            f"{currency} {abs(amount):.2f} {'owed to them' if amount > 0 else 'they owe'}"
+            for currency, amount in sorted(unsettled.items())
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"This member has an unsettled expense balance ({amounts}). Settle up before removing them.",
         )
 
     db.delete(membership)
