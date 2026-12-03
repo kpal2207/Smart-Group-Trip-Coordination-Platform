@@ -105,18 +105,65 @@
 
 .trip-planner {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  grid-template-areas: "schedule center" "schedule places";
-  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr);
+  grid-template-areas: "schedule center" "places center";
   align-items: start;
-  gap: 16px;
+  gap: 14px;
 }
 
-@media (min-width: 1160px) {
+@media screen and (min-width: 761px) {
+  .trip-page-container.trip-workspace:has(.trip-planner) {
+    width: min(100%, 1840px);
+  }
+
+  .trip-workspace:has(.trip-planner) .trip-hero {
+    grid-template-columns: 180px minmax(0, 1fr);
+  }
+
+  .trip-workspace:has(.trip-planner) .trip-hero__art {
+    min-height: 140px;
+  }
+
+  .trip-workspace:has(.trip-planner) .trip-hero__body {
+    padding-block: var(--space-3);
+  }
+
+  .trip-planner[data-map-expanded='true'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "center";
+  }
+
+  .trip-planner[data-map-expanded='true'] > :is(.trip-planner-schedule, .saved-places) {
+    display: none;
+  }
+}
+
+@media screen and (min-width: 1100px) {
   .trip-planner {
-    grid-template-columns: minmax(320px, 1.05fr) minmax(335px, 1.35fr) minmax(238px, 0.78fr);
+    --planner-height: clamp(480px, 68svh, 820px);
+    grid-template-columns: clamp(248px, 20vw, 324px) minmax(0, 1fr) clamp(232px, 18vw, 292px);
     grid-template-areas: "schedule center places";
-    grid-template-rows: auto;
+  }
+
+  .trip-planner > :is(.trip-planner-schedule, .saved-places, .trip-planner-center) {
+    height: var(--planner-height);
+  }
+
+  .trip-planner > :is(.trip-planner-schedule, .saved-places) {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+
+  .trip-planner .trip-planner-map-canvas {
+    height: auto;
+    min-height: 0;
+    flex: 1;
+    position: relative;
+  }
+
+  .trip-planner .trip-planner-map-canvas .leaflet-container {
+    position: absolute;
+    inset: 0;
   }
 }
 
@@ -139,7 +186,11 @@
   grid-area: center;
   min-width: 0;
   display: grid;
-  gap: 12px;
+}
+
+.trip-planner-destination {
+  margin-top: 16px;
+  background: var(--color-surface-2);
 }
 
 .saved-places {
@@ -147,7 +198,16 @@
 }
 
 .trip-planner-map {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
+}
+
+.trip-planner-map-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .saved-places-header {
@@ -235,6 +295,8 @@
 
 .trip-planner-map-header {
   justify-content: space-between;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .trip-planner-map-header h2,
@@ -243,7 +305,7 @@
 }
 
 .trip-planner-map-canvas {
-  height: clamp(320px, 52vh, 590px);
+  height: clamp(360px, 60svh, 740px);
   background: var(--map-bg);
 }
 
@@ -600,7 +662,11 @@
   }
 
   .trip-planner[data-mobile-view='schedule'] {
-    grid-template-areas: "controls" "schedule" "center";
+    grid-template-areas: "controls" "schedule";
+  }
+
+  .trip-planner .trip-planner-expand {
+    display: none;
   }
 
   .trip-planner[data-mobile-view='map'] {
@@ -613,8 +679,7 @@
 
   .trip-planner:not([data-mobile-view='schedule']) .trip-planner-schedule,
   .trip-planner:not([data-mobile-view='places']) .saved-places,
-  .trip-planner[data-mobile-view='schedule'] .trip-planner-map,
-  .trip-planner[data-mobile-view='places'] .trip-planner-center {
+  .trip-planner:not([data-mobile-view='map']) .trip-planner-center {
     display: none;
   }
 
@@ -624,3 +689,64 @@
     justify-content: center;
   }
 }
+
+/* Slim trip bar: every tab except Overview, so maps and content get the space. */
+.trip-hero.trip-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+}
+.trip-bar__back {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-2);
+}
+.trip-bar__back:hover { background: var(--color-surface-3); color: var(--color-text); }
+.trip-bar__title {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40ch;
+}
+.trip-bar__meta { font-size: var(--text-sm); color: var(--color-text-3); white-space: nowrap; }
+.trip-bar__actions { margin-left: auto; display: flex; gap: var(--space-2); }
+.trip-bar__actions:empty { display: none; }
+@media (max-width: 720px) {
+  .trip-bar__meta { display: none; }
+  .trip-bar__title { max-width: 60vw; font-size: var(--text-md); }
+}
+/* Less space under the tab bar on working tabs. */
+.trip-workspace .trip-tabs-bar { margin-bottom: var(--space-4); }
+
+/* Overview meeting-point editor (map picker) */
+.trip-meeting-editor { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-5); }
+.trip-meeting-editor__title { font-size: var(--text-sm); font-weight: 700; }
+
+/* Expenses tab callout */
+.trip-expenses-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: linear-gradient(120deg, var(--color-accent-soft), var(--color-surface) 70%);
+  animation: rise-in var(--duration-slow) var(--ease-out) both;
+}
+.trip-expenses-callout h2 { font-size: var(--text-md); margin-bottom: 4px; }
+.trip-expenses-callout p { font-size: var(--text-sm); color: var(--color-text-2); max-width: 60ch; }
+.trip-expenses-callout.is-ended { background: var(--color-surface-2); }

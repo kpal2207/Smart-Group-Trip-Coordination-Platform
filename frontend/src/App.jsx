@@ -2,6 +2,7 @@ import React, { lazy } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider } from './context/AuthContext';
+import { LocationSharingProvider } from './context/LocationSharingContext';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
@@ -18,6 +19,7 @@ import './styles/expense.css';
 // Route-level code splitting: heavy or less-visited screens load on demand.
 const CreateTrip = lazy(() => import('./pages/CreateTrip'));
 const JoinTrip = lazy(() => import('./pages/JoinTrip'));
+const TravelWorkspace = lazy(() => import('./pages/TravelWorkspace'));
 const TripDetails = lazy(() => import('./pages/TripDetails'));
 const ExpenseDashboard = lazy(() => import('./pages/ExpenseDashboard'));
 const AddExpense = lazy(() => import('./pages/AddExpense'));
@@ -37,6 +39,7 @@ const queryClient = new QueryClient({
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <AuthProvider>
+      <LocationSharingProvider>
       <FeedbackProvider>
       <div className="app-layout">
         <ServerWakeNotice />
@@ -50,6 +53,9 @@ const App = () => (
             <Route element={<AppShell />}>
               <Route path="/home" element={<Home />} />
               <Route path="/trips" element={<MyTrips />} />
+              {['vacay', 'atlas', 'collections', 'journey'].map((view) => (
+                <Route key={view} path={`/${view}`} element={<TravelWorkspace key={view} view={view} />} />
+              ))}
               <Route path="/trips/create" element={<CreateTrip />} />
               <Route path="/trips/join" element={<JoinTrip />} />
               <Route path="/trips/join/:tripCode" element={<JoinTrip />} />
@@ -67,6 +73,7 @@ const App = () => (
         </Routes>
       </div>
       </FeedbackProvider>
+      </LocationSharingProvider>
     </AuthProvider>
   </QueryClientProvider>
 );

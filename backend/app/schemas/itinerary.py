@@ -14,6 +14,11 @@ class ItineraryStopInput(BaseModel):
     notes: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
     kind: Literal["stop", "activity"] = "stop"
     route_details: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
+    # Optional map pin. Both or neither; (0, 0) is treated as "not set" by the
+    # route and next-stop code, so it is rejected here. On update, omitting
+    # both keeps the stop's existing pin (older clients never send them).
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
 
     @field_validator("local_time")
     @classmethod
@@ -31,7 +36,15 @@ class ItineraryStopInput(BaseModel):
     def validate_activity_time(self) -> Self:
         if self.kind == "activity" and self.local_time is None:
             raise ValueError("Choose a local start time for the activity.")
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Enter both latitude and longitude, or leave both empty.")
+        if self.latitude == 0 and self.longitude == 0:
+            raise ValueError("Choose a real location on the map.")
         return self
+
+    @property
+    def sets_coordinates(self) -> bool:
+        return "latitude" in self.model_fields_set or "longitude" in self.model_fields_set
 
 
 class ItineraryStopResponse(ItineraryStopInput):

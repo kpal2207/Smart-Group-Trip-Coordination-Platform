@@ -88,3 +88,37 @@ def test_payment_nudge_formats_the_expense_currency(client, db, auth_header, tes
     assert response.status_code == 200
     nudge = db.query(Notification).filter_by(trip_id=trip["id"], notification_type="payment_nudge").one()
     assert "INR 100.00" in nudge.message
+
+
+def test_custom_split_rejects_a_four_cent_shortfall(client, auth_header, test_user, second_user, trip):
+    url = f"/trips/{trip['id']}/expenses"
+    payload = {
+        "title": "Fuel", "amount": "500.00", "payer_id": test_user.id, "split_type": "custom",
+        "custom_splits": [
+            {"user_id": test_user.id, "share_amount": "249.96"},
+            {"user_id": second_user.id, "share_amount": "250.00"},
+        ],
+    }
+    assert client.post(url, headers=auth_header, json=payload).status_code == 422
+    payload["custom_splits"][0]["share_amount"] = "249.999"
+    assert client.post(url, headers=auth_header, json=payload).status_code == 422
+    payload["custom_splits"][0]["share_amount"] = "250.00"
+    assert client.post(url, headers=auth_header, json=payload).status_code == 201
+
+
+def test_settlement_leaves_a_one_cent_balance(client, auth_header, auth_header_second, test_user, second_user, trip):
+    ids = [test_user.id, second_user.id]
+    assert _add(client, auth_header, trip, test_user.id, ids, "1000.00", "INR").status_code == 201
+    payments = f"/trips/{trip['id']}/settlements"
+    dashboard = f"/trips/{trip['id']}/expenses/dashboard"
+    payment = {"payee_id": test_user.id, "amount": "499.96"}
+    assert client.post(payments, headers=auth_header_second, json=payment).status_code == 201
+    board = client.get(dashboard, headers=auth_header).json()
+    assert board["all_balances_cleared"] is False
+    assert Decimal(board["pending_balance_amount"]) == Decimal("0.04")
+    for amount, pending in (("0.03", Decimal("0.01")), ("0.01", Decimal("0.00"))):
+        payment["amount"] = amount
+        assert client.post(payments, headers=auth_header_second, json=payment).status_code == 201
+        board = client.get(dashboard, headers=auth_header).json()
+        assert board["all_balances_cleared"] == (pending == 0)
+        assert Decimal(board["pending_balance_amount"]) == pending

@@ -42,7 +42,7 @@ def test_every_model_table_is_secured_by_the_rls_migration():
     # storage_deletion_queue is created and secured by b8c9d0e1f2a3 itself.
     # Later tables are created and secured by their own migrations
     # (b8c9d0e1f2a3, d0e1f2a3b4c5); the PostgreSQL tests check them too.
-    secured = set(_load_migration().APPLICATION_TABLES) | {"storage_deletion_queue", "rate_limit_counters"}
+    secured = set(_load_migration().APPLICATION_TABLES) | {"storage_deletion_queue", "rate_limit_counters", "travel_records"}
     assert set(Base.metadata.tables) - secured == set()
 
 
@@ -296,12 +296,13 @@ def test_only_broadcast_messages_are_authorized_on_convoy_topics(conn, extension
 
 
 @pg_only
-def test_simulation_channel_is_member_writable_for_active_trips_only(conn):
+def test_simulation_channel_is_closed_to_everyone(conn):
+    """Regression: the dev-only simulation must not let members broadcast fake vehicles."""
     topic = f"convoy-sim:{ACTIVE}"
-    assert _can_receive(conn, topic, email=MEMBER) and _can_send(conn, topic, email=MEMBER)
-    assert not _can_receive(conn, topic, email=OUTSIDER) and not _can_send(conn, topic, email=OUTSIDER)
+    for email in (HOST, MEMBER, OUTSIDER):
+        assert not _can_receive(conn, topic, email=email)
+        assert not _can_send(conn, topic, email=email)
     assert not _can_send(conn, f"convoy-sim:{ENDED}", email=HOST)
-    assert not _can_send(conn, topic, email=MEMBER, extension="presence")
 
 
 # --- Realtime: SOS and trip lifecycle ------------------------------------------------

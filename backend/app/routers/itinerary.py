@@ -84,17 +84,22 @@ def get_itinerary_snapshot(trip_id: int, db: Session = Depends(get_db), user: Us
     return ItinerarySnapshot(stops=[row[0] for row in rows], next_stop_id=rows[0][1] if rows else None)
 
 
+def _as_float(value) -> float | None:
+    return None if value is None else round(float(value), 6)
+
+
 def _append_stop(
     db: Session, trip: Trip, payload: ItineraryStopInput, place: SavedPlace | None = None,
 ) -> ItineraryStopResponse:
     _validate_date(trip, payload.stop_date)
+    fields = payload.model_dump()
+    if place is not None and not payload.sets_coordinates:
+        fields.update(latitude=place.latitude, longitude=place.longitude)
     stop = ItineraryStop(
         trip_id=trip.id,
         position=_next_position(db, trip.id, payload.stop_date),
         saved_place_id=place.id if place else None,
-        latitude=place.latitude if place else None,
-        longitude=place.longitude if place else None,
-        **payload.model_dump(),
+        **fields,
     )
     db.add(stop)
     db.flush()
@@ -241,11 +246,20 @@ def update_stop(
     _validate_date(trip, payload.stop_date)
     if stop.stop_date != payload.stop_date:
         stop.position = _next_position(db, trip.id, payload.stop_date)
-    for field, value in payload.model_dump().items():
+    exclude = set() if payload.sets_coordinates else {"latitude", "longitude"}
+    for field, value in payload.model_dump(exclude=exclude).items():
         setattr(stop, field, value)
     link = db.get(TripNextStop, trip.id)
-    if link is not None and link.stop_id == stop.id and trip.meeting_point_name != stop.title:
-        set_meeting_point(db, trip, name=stop.title, latitude=stop.latitude, longitude=stop.longitude)
+    if link is not None and link.stop_id == stop.id:
+        if stop.latitude is None or stop.longitude is None:
+            # The next stop must stay routable: drop the designation, not the pin rule.
+            db.delete(link)
+            db.flush()
+            set_meeting_point(db, trip, name=None, latitude=None, longitude=None)
+        elif (trip.meeting_point_name, _as_float(trip.meeting_point_lat), _as_float(trip.meeting_point_lng)) != (
+            stop.title, _as_float(stop.latitude), _as_float(stop.longitude),
+        ):
+            set_meeting_point(db, trip, name=stop.title, latitude=stop.latitude, longitude=stop.longitude)
     result = ItineraryStopResponse.model_validate(stop)
     db.commit()
     return result

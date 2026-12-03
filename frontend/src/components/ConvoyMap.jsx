@@ -634,13 +634,13 @@ export default function ConvoyMap({
         {markers.length === 0 && sosMarkers.length === 0 && !destinationPosition && routePositions.length === 0 && (
           <div className="convoy-map-empty" role="status">
             <strong>No vehicle locations yet</strong>
-            <span>Start “Simulate Drive” or “Share GPS” to see vehicles on the map.</span>
+            <span>Select “Share GPS” to see your vehicle on the map.</span>
           </div>
         )}
 
         {markers.length === 0 && destinationPosition && (
           <div className="convoy-map-hint-pill" role="status">
-            Showing trip destination — share GPS or start simulation to plot convoy route
+            Showing trip destination — share GPS to plot the convoy route
           </div>
         )}
       </div>

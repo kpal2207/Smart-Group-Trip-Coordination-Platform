@@ -17,6 +17,7 @@ from app.services.expense.common import (
     trip_ledger_currencies,
     get_trip_and_verify_membership,
     get_or_create_settlement_state,
+    require_trip_open_for_expense_changes,
 )
 
 
@@ -47,7 +48,7 @@ def validate_and_compute_splits(
         n = len(member_ids)
 
         # Distribute pennies cleanly
-        cents_total = int(round(total_amount * 100))
+        cents_total = int(total_amount * 100)
         base_cents = cents_total // n
         remainder = cents_total % n
 
@@ -69,7 +70,7 @@ def validate_and_compute_splits(
             computed.append((item.user_id, item.share_amount))
             total_custom += item.share_amount
 
-        if abs(total_custom - total_amount) > Decimal("0.05"):
+        if total_custom != total_amount:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Sum of custom shares ({total_custom}) does not equal total amount ({total_amount})."
@@ -96,14 +97,14 @@ def validate_and_compute_splits(
                 )
 
         total_pct = sum(item.percentage for item in percentage_splits)
-        if abs(total_pct - Decimal("100")) > Decimal("0.001"):
+        if total_pct != Decimal("100"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Percentages must total 100%, got {total_pct}%."
             )
 
         # Decimal arithmetic: Calculate exact shares to the cent
-        cents_total = int(round(total_amount * 100))
+        cents_total = int(total_amount * 100)
         member_shares = []
         for idx, item in enumerate(percentage_splits):
             exact_cents = (Decimal(cents_total) * item.percentage) / Decimal("100")
@@ -142,7 +143,8 @@ def record_expense(db: Session, trip_id: int, expense_data: ExpenseCreate, curre
       Validate -> Calculate shares -> Record in trip ledger -> Update 'WHO OWES WHOM' -> Notify Affected Members
     """
     # Serialize the currency choice and insert across expense writers for this trip.
-    get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
+    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
+    require_trip_open_for_expense_changes(trip)
 
     # Verify payer belongs to trip
     payer_membership = db.query(TripMember).filter(

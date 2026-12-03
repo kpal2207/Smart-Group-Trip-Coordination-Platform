@@ -9,7 +9,6 @@ import {
   SIMULATED_CAR_IDS,
   filterTeardownMembers,
   processFetchedConvoyLocations,
-  broadcastConvoySimulation,
   getEffectiveGpsTelemetry,
   createSimulationSessionId,
   getSimulatedVehicleId,
@@ -383,43 +382,6 @@ describe('4-Car Convoy Highway Simulator (Sprint 2 Issue #3)', () => {
       assert.deepEqual(resultWhenStopped, staleBackendResponse, 'Real locations accepted when simulation is idle');
     });
 
-    it('should broadcast simulation steps using distinct simulation_ping event (not telemetry_ping)', () => {
-      const sentPings = [];
-      const mockChannel = {
-        send: (msg) => sentPings.push(msg),
-      };
-
-      const stepResult = generateConvoySimulationStep(3);
-      const isConnected = true;
-
-      const success = broadcastConvoySimulation(mockChannel, stepResult, isConnected);
-
-      assert.equal(success, true);
-      assert.equal(sentPings.length, 4, 'Must broadcast all 4 vehicles');
-      sentPings.forEach((msg) => {
-        assert.equal(msg.type, 'broadcast');
-        assert.equal(msg.event, 'simulation_ping', 'Must use simulation_ping event to isolate from real telemetry');
-        assert.notEqual(msg.event, 'telemetry_ping', 'Must NEVER use real telemetry_ping event');
-        assert.equal(msg.payload.is_simulated, true);
-        assert.ok(SIMULATED_CAR_IDS.includes(msg.payload.user_id));
-      });
-    });
-
-    it('should defer simulation broadcast when channel is not connected (pending SUBSCRIBED)', () => {
-      const sentPings = [];
-      const mockChannel = {
-        send: (msg) => sentPings.push(msg),
-      };
-
-      const stepResult = generateConvoySimulationStep(0);
-      const isConnected = false;
-
-      const success = broadcastConvoySimulation(mockChannel, stepResult, isConnected);
-
-      assert.equal(success, false);
-      assert.equal(sentPings.length, 0, 'Must not broadcast while connection is pending');
-    });
-
     it('should isolate real GPS and guarantee synthetic coordinates can never be sent as real GPS telemetry', () => {
       // 1. Not broadcasting: returns null
       assert.equal(getEffectiveGpsTelemetry(false, true, { latitude: 15.3, longitude: 74.1 }, false), null);
@@ -668,21 +630,6 @@ describe('4-Car Convoy Highway Simulator (Sprint 2 Issue #3)', () => {
       });
       assert.equal(stepGhostLead.leadVehicle.latitude, null);
       assert.equal(stepGhostLead.leadVehicle.is_ghost_mode, true);
-    });
-
-    it('should include session_id in broadcast simulation_ping payload', () => {
-      const sent = [];
-      const mockChannel = { send: (msg) => sent.push(msg) };
-      const sessionId = 'session-broad-test';
-      const step = generateConvoySimulationStep(0, { sessionId });
-
-      broadcastConvoySimulation(mockChannel, step, true);
-      assert.equal(sent.length, 4);
-      sent.forEach((msg) => {
-        assert.equal(msg.event, 'simulation_ping');
-        assert.equal(msg.payload.session_id, sessionId);
-        assert.ok(msg.payload.user_id.startsWith(sessionId));
-      });
     });
 
     it('should ensure SIMULATED_CAR_IDS fallback teardown cannot accidentally remove vehicles from another session', () => {

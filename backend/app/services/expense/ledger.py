@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from fastapi import HTTPException, status
 
 from app.dependencies.trip_access import require_trip_host
+from app.trip_lifecycle import require_trip_not_ended, trip_has_ended
 from app.models.user import User
 from app.models.trip import TripMember
 from app.models.expense import (
@@ -117,9 +118,9 @@ def calculate_balances_and_simplify_debt(
             )
         )
 
-        if net > Decimal("0.01"):
+        if net > 0:
             creditors.append([u.id, u.name, net])
-        elif net < Decimal("-0.01"):
+        elif net < 0:
             debtors.append([u.id, u.name, -net])
             total_pending_debt += -net
 
@@ -134,14 +135,14 @@ def calculate_balances_and_simplify_debt(
         creditor = creditors[c_idx]
 
         amount = min(debtor[2], creditor[2])
-        if amount > Decimal("0.01"):
+        if amount > 0:
             who_owes_whom.append(
                 WhoOwesWhomItem(
                     from_user_id=debtor[0],
                     from_user_name=debtor[1],
                     to_user_id=creditor[0],
                     to_user_name=creditor[1],
-                    amount=round(amount, 2),
+                    amount=amount,
                     currency=ledger_currency,
                 )
             )
@@ -149,14 +150,12 @@ def calculate_balances_and_simplify_debt(
         debtor[2] -= amount
         creditor[2] -= amount
 
-        if debtor[2] <= Decimal("0.01"):
+        if debtor[2] == 0:
             d_idx += 1
-        if creditor[2] <= Decimal("0.01"):
+        if creditor[2] == 0:
             c_idx += 1
 
-    all_balances_cleared = (len(who_owes_whom) == 0) and (
-        total_pending_debt <= Decimal("0.05")
-    )
+    all_balances_cleared = all(balance.net_balance == 0 for balance in member_balances)
 
     return member_balances, who_owes_whom, total_pending_debt, all_balances_cleared
 
@@ -297,6 +296,7 @@ def get_trip_ledger_dashboard(
         trip_id=trip.id,
         trip_title=trip.title,
         trip_status=trip_state.status.value,
+        trip_lifecycle_status="ended" if trip_has_ended(trip) else "active",
         is_host=(trip.host_id == current_user.id),
         currency=ledger_currency,
         mixed_currencies=mixed_currencies,
@@ -319,20 +319,21 @@ def send_host_payment_nudges(db: Session, trip_id: int, current_user: User) -> d
     """
     trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
     require_trip_host(trip, current_user.id, detail="Only the trip host can send payment nudges to members.")
+    require_trip_not_ended(trip, detail="This trip has ended. Payment reminders are closed.")
     ledger_currency = require_single_ledger_currency(db, trip_id)
 
     member_balances, _, total_pending_debt, all_cleared = (
         calculate_balances_and_simplify_debt(db, trip_id, ledger_currency=ledger_currency)
     )
 
-    if all_cleared or total_pending_debt <= Decimal("0.05"):
+    if all_cleared or total_pending_debt == 0:
         return {
             "message": "All balances are settled. No members have pending payments to nudge.",
             "nudged_count": 0,
             "nudged_users": [],
         }
 
-    debtor_balances = [m for m in member_balances if m.net_balance < Decimal("-0.01")]
+    debtor_balances = [m for m in member_balances if m.net_balance < 0]
     if not debtor_balances:
         return {
             "message": "No members currently owe money. No nudges sent.",

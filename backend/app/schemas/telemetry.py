@@ -2,7 +2,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
 class TelemetryPingCreate(BaseModel):
@@ -13,6 +13,7 @@ class TelemetryPingCreate(BaseModel):
     speed_kmh: float = Field(ge=0, description="Ground speed in kilometres per hour.")
     heading: float | None = Field(default=None, ge=0, le=360, description="Heading clockwise from north.")
     is_ghost_mode: bool = Field(default=False, description="Hide coordinates from other trip members.")
+    client_sent_at: AwareDatetime | None = None
 
 
 class TelemetryPingResponse(BaseModel):
