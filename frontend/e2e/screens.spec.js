@@ -30,7 +30,7 @@ test('capture screens', async ({ browser, request }) => {
           await anon.addInitScript((value) => localStorage.setItem('convoy_theme', value), theme);
           await anon.route((url) => !['127.0.0.1', 'localhost'].includes(url.hostname), (route) => route.abort());
           await anon.goto(name === 'landing' ? '/' : '/login');
-          await anon.waitForTimeout(600);
+          await anon.waitForTimeout(name === 'landing' ? 2200 : 600);
           await anon.screenshot({ path: `test-results/screens/${theme}-${size}-${name}.png`, fullPage: true });
           await anonymous.close();
           continue;
