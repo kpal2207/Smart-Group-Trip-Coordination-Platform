@@ -536,3 +536,84 @@ test.describe('resilience', () => {
     await expect(page).toHaveURL(/\/home$/);
   });
 });
+
+test('Smart Stops searches a chosen location without GPS or a meeting point', async ({ page, request }) => {
+  const host = newUser('smart-stops');
+  const trip = await createTrip(request, host);
+  await signInAs(page, host);
+  await page.route('**/smart-stops', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ latitude: 22.309, longitude: 73.181, category: 'fuel' });
+    await route.fulfill({ json: {
+      source: 'overpass', radius_m: 2000,
+      stops: [{ id: 'node/1', category: 'fuel', name: 'Sample fuel station',
+        latitude: 22.310, longitude: 73.181, distance_m: 111 }],
+    } });
+  });
+  await page.goto(`/trips/${trip.id}?tab=overview`);
+  const find = page.getByRole('button', { name: 'Find nearby stops' });
+  await expect(find).toBeDisabled();
+  await page.getByRole('button', { name: 'Choose search location' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Choose a Smart Stops search location' });
+  const search = dialog.getByRole('combobox', { name: 'Search for a place' });
+  await search.fill('22.309, 73.181');
+  await search.press('Enter');
+  await dialog.getByRole('button', { name: 'Use search location' }).click();
+  await find.click();
+  await expect(page.getByText('Sample fuel station', { exact: true })).toBeVisible();
+  const unchanged = await apiJson(request, host, 'GET', `/trips/${trip.id}`);
+  expect(unchanged.meeting_point_lat).toBeNull();
+});
+
+for (const delayResults of [false, true]) {
+  test(`Smart Stops hides ${delayResults ? 'in-flight' : 'visible'} results after the meeting point changes`, async ({ page, request }) => {
+    const host = newUser('smart-origin');
+    const trip = await createTrip(request, host);
+    await apiJson(request, host, 'PATCH', `/trips/${trip.id}/meeting-point`, {
+      meeting_point_name: 'Original meeting point', meeting_point_lat: 23.2156, meeting_point_lng: 72.6369,
+    });
+    await signInAs(page, host);
+
+    let releaseLookup;
+    const heldLookup = new Promise((resolve) => { releaseLookup = resolve; });
+    await page.route('**/smart-stops', async (route) => {
+      expect(route.request().postDataJSON()).toMatchObject({ latitude: 23.2156, longitude: 72.6369 });
+      if (delayResults) await heldLookup;
+      await route.fulfill({ json: {
+        source: 'overpass', radius_m: 2000,
+        stops: [{ id: 'node/1', category: 'fuel', name: 'Fuel near the original point',
+          latitude: 23.2166, longitude: 72.6369, distance_m: 111 }],
+      } });
+    });
+
+    try {
+      await page.goto(`/trips/${trip.id}?tab=overview`);
+      const find = page.getByRole('button', { name: 'Find nearby stops' });
+      const result = page.getByText('Fuel near the original point', { exact: true });
+      await find.click();
+      if (delayResults) {
+        await expect(page.getByRole('button', { name: 'Searching…' })).toBeVisible();
+      } else {
+        await expect(result).toBeVisible();
+      }
+
+      await page.locator('.location-field').getByRole('button', { name: 'Change' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Set the meeting point' });
+      const search = dialog.getByRole('combobox', { name: 'Search for a place' });
+      await search.fill('22.30, 73.18');
+      await search.press('Enter');
+      await dialog.getByRole('button', { name: 'Save meeting point' }).click();
+      await expect(page.locator('.location-field')).toContainText('22.30000');
+      await expect(find).toBeEnabled();
+
+      if (delayResults) {
+        const finished = page.waitForResponse((response) => response.url().endsWith('/smart-stops'));
+        releaseLookup();
+        expect(await (await finished).finished()).toBeNull();
+      }
+      await expect(result).toHaveCount(0);
+      await expect(page.getByText(/Search near the meeting point by category/)).toBeVisible();
+    } finally {
+      releaseLookup();
+    }
+  });
+}

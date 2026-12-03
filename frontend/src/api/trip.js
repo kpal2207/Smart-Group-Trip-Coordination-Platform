@@ -50,5 +50,9 @@ export const updateTripMeetingPoint = (tripId, payload) =>
 export const endTrip = (tripId) => api.post(`/trips/${tripId}/end`);
 
 // Give Overpass time to respond before the backend returns its fallback.
-export const getTripSmartStops = (tripId, origin) =>
-  api.post(`/trips/${tripId}/smart-stops`, origin, { timeout: 12_000 });
+export const getTripSmartStops = (tripId, { latitude, longitude, category }) =>
+  api.post(
+    `/trips/${tripId}/smart-stops`,
+    category ? { latitude, longitude, category } : { latitude, longitude },
+    { timeout: 12_000 },
+  );
