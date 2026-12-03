@@ -1,0 +1,312 @@
+### file_types #14
+@@ -16,7 +16,7 @@
+     ".png": "image/png",
+     ".webp": "image/webp",
+ }
+-PHOTO_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
++PHOTO_TYPES = frozenset({"XXimage/jpegXX", "image/png", "image/webp"})
+ _TEXT_CONTROL_ALLOWED = {9, 10, 12, 13}
+ 
+ 
+
+
+### file_types #15
+@@ -16,7 +16,7 @@
+     ".png": "image/png",
+     ".webp": "image/webp",
+ }
+-PHOTO_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
++PHOTO_TYPES = frozenset({"image/jpeg", "XXimage/pngXX", "image/webp"})
+ _TEXT_CONTROL_ALLOWED = {9, 10, 12, 13}
+ 
+ 
+
+
+### file_types #16
+@@ -16,7 +16,7 @@
+     ".png": "image/png",
+     ".webp": "image/webp",
+ }
+-PHOTO_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
++PHOTO_TYPES = frozenset({"image/jpeg", "image/png", "XXimage/webpXX"})
+ _TEXT_CONTROL_ALLOWED = {9, 10, 12, 13}
+ 
+ 
+
+
+### file_types #17
+@@ -16,7 +16,7 @@
+     ".png": "image/png",
+     ".webp": "image/webp",
+ }
+-PHOTO_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
++PHOTO_TYPES = None
+ _TEXT_CONTROL_ALLOWED = {9, 10, 12, 13}
+ 
+ 
+
+
+### http_hardening #16
+@@ -26,7 +26,7 @@
+ 
+ 
+ def install_http_hardening(app: FastAPI, *, production: bool) -> None:
+-    @app.middleware("http")
++    @app.middleware("XXhttpXX")
+     async def harden_responses(request, call_next):
+         try:
+             response = await call_next(request)
+
+
+### rate_limits #20
+@@ -49,7 +49,7 @@
+     "upload": Limit(20, 600, "Too many file uploads. Please try again in {seconds} seconds."),
+     "telemetry": Limit(30, 60, "Too many location updates. Please try again in {seconds} seconds."),
+     "geocode": Limit(30, 60, "Too many place searches. Please try again in {seconds} seconds."),
+-    "smart_stops": Limit(10, 60, "Too many Smart Stops searches. Please try again in {seconds} seconds."),
++    "XXsmart_stopsXX": Limit(10, 60, "Too many Smart Stops searches. Please try again in {seconds} seconds."),
+     "sos": Limit(5, 600, "Too many SOS alerts in a short time. Please call local emergency services if you need help."),
+ }
+ 
+
+
+### rate_limits #21
+@@ -49,7 +49,7 @@
+     "upload": Limit(20, 600, "Too many file uploads. Please try again in {seconds} seconds."),
+     "telemetry": Limit(30, 60, "Too many location updates. Please try again in {seconds} seconds."),
+     "geocode": Limit(30, 60, "Too many place searches. Please try again in {seconds} seconds."),
+-    "smart_stops": Limit(10, 60, "Too many Smart Stops searches. Please try again in {seconds} seconds."),
++    "smart_stops": Limit(11, 60, "Too many Smart Stops searches. Please try again in {seconds} seconds."),
+     "sos": Limit(5, 600, "Too many SOS alerts in a short time. Please call local emergency services if you need help."),
+ }
+ 
+
+
+### rate_limits #22
+@@ -49,7 +49,7 @@
+     "upload": Limit(20, 600, "Too many file uploads. Please try again in {seconds} seconds."),
+     "telemetry": Limit(30, 60, "Too many location updates. Please try again in {seconds} seconds."),
+     "geocode": Limit(30, 60, "Too many place searches. Please try again in {seconds} seconds."),
+-    "smart_stops": Limit(10, 60, "Too many Smart Stops searches. Please try again in {seconds} seconds."),
++    "smart_stops": Limit(10, 61, "Too many Smart Stops searches. Please try again in {seconds} seconds."),
+     "sos": Limit(5, 600, "Too many SOS alerts in a short time. Please call local emergency services if you need help."),
+ }
+ 
+
+
+### rate_limits #23
+@@ -49,7 +49,7 @@
+     "upload": Limit(20, 600, "Too many file uploads. Please try again in {seconds} seconds."),
+     "telemetry": Limit(30, 60, "Too many location updates. Please try again in {seconds} seconds."),
+     "geocode": Limit(30, 60, "Too many place searches. Please try again in {seconds} seconds."),
+-    "smart_stops": Limit(10, 60, "Too many Smart Stops searches. Please try again in {seconds} seconds."),
++    "smart_stops": Limit(10, 60, "XXToo many Smart Stops searches. Please try again in {seconds} seconds.XX"),
+     "sos": Limit(5, 600, "Too many SOS alerts in a short time. Please call local emergency services if you need help."),
+ }
+ 
+
+
+### rate_limits #37
+@@ -79,7 +79,7 @@
+         limit = LIMITS[scope]
+         now = self.clock()
+         window = limit.window_seconds
+-        window_start = int(now // window) * window
++        window_start = int(now / window) * window
+         with self.engine.begin() as connection:
+             current = connection.execute(_UPSERT, {
+                 "scope": scope, "subject": subject, "window_start": window_start,
+
+
+### rate_limits #62
+@@ -93,7 +93,7 @@
+         return None
+ 
+ 
+-_shared: SharedRateLimiter | None = None
++_shared: SharedRateLimiter & None = None
+ 
+ 
+ def _shared_limiter() -> SharedRateLimiter | None:
+
+
+### rate_limits #71
+@@ -109,7 +109,7 @@
+ 
+ def enforce_rate_limit(scope: str, user_id: int) -> None:
+     limit = LIMITS[scope]
+-    retry_after = None
++    retry_after = ""
+     shared = _shared_limiter()
+     if shared is not None:
+         try:
+
+
+### ledger #45
+@@ -119,7 +119,7 @@
+             )
+         )
+ 
+-        if net > 0:
++        if net >= 0:
+             creditors.append([u.id, u.name, net])
+         elif net < 0:
+             debtors.append([u.id, u.name, -net])
+
+
+### ledger #47
+@@ -121,7 +121,7 @@
+ 
+         if net > 0:
+             creditors.append([u.id, u.name, net])
+-        elif net < 0:
++        elif net <= 0:
+             debtors.append([u.id, u.name, -net])
+             total_pending_debt += -net
+ 
+
+
+### ledger #48
+@@ -121,7 +121,7 @@
+ 
+         if net > 0:
+             creditors.append([u.id, u.name, net])
+-        elif net < 0:
++        elif net < 1:
+             debtors.append([u.id, u.name, -net])
+             total_pending_debt += -net
+ 
+
+
+### ledger #71
+@@ -136,7 +136,7 @@
+         creditor = creditors[c_idx]
+ 
+         amount = min(debtor[2], creditor[2])
+-        if amount > 0:
++        if amount >= 0:
+             who_owes_whom.append(
+                 WhoOwesWhomItem(
+                     from_user_id=debtor[0],
+
+
+### ledger #86
+@@ -152,7 +152,7 @@
+         creditor[2] -= amount
+ 
+         if debtor[2] == 0:
+-            d_idx += 1
++            d_idx = 1
+         if creditor[2] == 0:
+             c_idx += 1
+ 
+
+
+### ledger #92
+@@ -154,7 +154,7 @@
+         if debtor[2] == 0:
+             d_idx += 1
+         if creditor[2] == 0:
+-            c_idx += 1
++            c_idx = 1
+ 
+     all_balances_cleared = all(balance.net_balance == 0 for balance in member_balances)
+ 
+
+
+### ledger #93
+@@ -154,7 +154,7 @@
+         if debtor[2] == 0:
+             d_idx += 1
+         if creditor[2] == 0:
+-            c_idx += 1
++            c_idx -= 1
+ 
+     all_balances_cleared = all(balance.net_balance == 0 for balance in member_balances)
+ 
+
+
+### ledger #121
+@@ -217,7 +217,7 @@
+         [NO]  -> show pending balance -> Notify Affected Members
+         [YES] -> Mark Settlement Complete (Trip finished)
+     """
+-    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
++    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=False)
+     ledger_currency = require_single_ledger_currency(db, trip_id)
+ 
+     if settlement_data.payee_id == current_user.id:
+
+
+### ledger #165
+@@ -364,7 +364,7 @@
+     Excludes settled members.
+     Rejects non-hosts with HTTP 403 Forbidden.
+     """
+-    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
++    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=False)
+     require_trip_host(trip, current_user.id, detail="Only the trip host can send payment nudges to members.")
+     require_trip_not_ended(trip, detail="This trip has ended. Payment reminders are closed.")
+     ledger_currency = require_single_ledger_currency(db, trip_id)
+
+
+### ledger #183
+@@ -383,7 +383,7 @@
+     debtor_balances = [m for m in member_balances if m.net_balance < 0]
+     if not debtor_balances:
+         return {
+-            "message": "No members currently owe money. No nudges sent.",
++            "XXmessageXX": "No members currently owe money. No nudges sent.",
+             "nudged_count": 0,
+             "nudged_users": [],
+         }
+
+
+### ledger #184
+@@ -383,7 +383,7 @@
+     debtor_balances = [m for m in member_balances if m.net_balance < 0]
+     if not debtor_balances:
+         return {
+-            "message": "No members currently owe money. No nudges sent.",
++            "message": "XXNo members currently owe money. No nudges sent.XX",
+             "nudged_count": 0,
+             "nudged_users": [],
+         }
+
+
+### ledger #185
+@@ -384,7 +384,7 @@
+     if not debtor_balances:
+         return {
+             "message": "No members currently owe money. No nudges sent.",
+-            "nudged_count": 0,
++            "XXnudged_countXX": 0,
+             "nudged_users": [],
+         }
+ 
+
+
+### ledger #186
+@@ -384,7 +384,7 @@
+     if not debtor_balances:
+         return {
+             "message": "No members currently owe money. No nudges sent.",
+-            "nudged_count": 0,
++            "nudged_count": 1,
+             "nudged_users": [],
+         }
+ 
+
+
+### ledger #187
+@@ -385,7 +385,7 @@
+         return {
+             "message": "No members currently owe money. No nudges sent.",
+             "nudged_count": 0,
+-            "nudged_users": [],
++            "XXnudged_usersXX": [],
+         }
+ 
+     nudged_users = []
+
+
