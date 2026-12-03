@@ -143,3 +143,77 @@
   .landing-hero__visual { margin-bottom: 0; }
   .landing-cta { margin-inline: var(--space-4); }
 }
+
+/* ==========================================================================
+   Landing motion: a short, choreographed welcome, then calm.
+   Only transform/opacity/stroke animate; everything settles within ~1.6 s.
+   ========================================================================== */
+.landing-hero__copy > * { animation: rise-in 700ms var(--ease-out) both; }
+.landing-hero__copy > :nth-child(2) { animation-delay: 80ms; }
+.landing-hero__copy > :nth-child(3) { animation-delay: 180ms; }
+.landing-hero__copy > :nth-child(4) { animation-delay: 260ms; }
+.landing-hero__copy > :nth-child(5) { animation-delay: 340ms; }
+.landing-hero__title em { animation: title-glow 1.2s var(--ease-out) 300ms both; }
+@keyframes title-glow {
+  from { opacity: 0; transform: translateY(10px); filter: blur(6px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+
+.landing-hero__art { animation: hero-art-in 900ms var(--ease-out) 120ms both; }
+@keyframes hero-art-in {
+  from { opacity: 0; transform: scale(1.04); clip-path: inset(8% 8% 8% 8% round var(--radius-xl)); }
+  to { opacity: 1; transform: none; clip-path: inset(0 round var(--radius-xl)); }
+}
+.preview { animation: preview-in 800ms var(--ease-spring) 520ms both; }
+@keyframes preview-in {
+  from { opacity: 0; transform: translateY(24px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+/* The route draws itself, then the cars and the meeting point arrive. */
+.preview__route path { stroke-dashoffset: 0; animation: route-draw 1.4s var(--ease-out) 700ms both; }
+@keyframes route-draw {
+  from { stroke-dasharray: 0 400; }
+  to { stroke-dasharray: 5 4; }
+}
+.preview__car, .preview__meet { animation: marker-pop 520ms var(--ease-spring) both; }
+.preview__car:nth-of-type(1) { animation-delay: 1150ms; }
+.preview__car:nth-of-type(2) { animation-delay: 1250ms; }
+.preview__car:nth-of-type(3) { animation-delay: 1350ms; }
+.preview__meet { animation-delay: 1000ms; }
+@keyframes marker-pop {
+  from { opacity: 0; scale: 0.6; }
+  to { opacity: 1; scale: 1; }
+}
+.preview__panel > * { animation: rise-in 500ms var(--ease-out) both; animation-delay: 900ms; }
+.preview__alert { animation: alert-slide 600ms var(--ease-spring) 1500ms both; }
+@keyframes alert-slide {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: none; }
+}
+/* After arriving, the lagging car keeps a gentle status pulse (the only loop). */
+.preview__car--warning .preview__dot { animation: live-pulse 2.4s var(--ease) 2s infinite; }
+
+.landing-feature, .landing-point, .landing-points > li {
+  transition: transform var(--duration) var(--ease-out), box-shadow var(--duration) var(--ease-out), border-color var(--duration) var(--ease);
+}
+.landing-feature:hover { transform: translateY(-4px); box-shadow: var(--shadow-md); border-color: var(--color-border-strong); }
+.landing-feature__icon { transition: transform var(--duration-slow) var(--ease-spring), background-color var(--duration) var(--ease); }
+.landing-feature:hover .landing-feature__icon { transform: rotate(-6deg) scale(1.08); }
+.landing-step__number { transition: transform var(--duration) var(--ease-spring); }
+.landing-step:hover .landing-step__number { transform: scale(1.12); }
+.landing-faq__item { transition: border-color var(--duration) var(--ease), box-shadow var(--duration) var(--ease); }
+.landing-faq__item[open] { border-color: var(--color-border-strong); box-shadow: var(--shadow-sm); }
+.landing-faq__item[open] p { animation: rise-in var(--duration-slow) var(--ease-out) both; }
+
+/* Sections glide up as they scroll into view, where the browser supports it. */
+@keyframes reveal-up { from { transform: translateY(28px); } to { transform: none; } }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .landing-section__head, .landing-feature, .landing-step, .landing-split > *, .landing-faq__item, .landing-cta {
+      /* Movement only: content stays fully visible even if never scrolled to. */
+      animation: reveal-up linear both;
+      animation-timeline: view();
+      animation-range: entry 5% cover 28%;
+    }
+  }
+}

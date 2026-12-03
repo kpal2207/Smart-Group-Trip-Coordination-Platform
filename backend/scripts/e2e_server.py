@@ -36,6 +36,7 @@ def main() -> int:
         "SECRET_KEY": E2E_SECRET_KEY, "ALGORITHM": "HS256", "ACCESS_TOKEN_EXPIRE_MINUTES": "60",
         "FRONTEND_URL": args.frontend_origin, "CORS_ORIGINS": "", "SUPABASE_URL": "",
         "OSRM_BASE_URL": "http://127.0.0.1:9", "OVERPASS_API_URL": "http://127.0.0.1:9/interpreter",
+        "GEOCODER_BASE_URL": "http://127.0.0.1:9",
         "ENVIRONMENT": "development", "SERVE_STATIC_FRONTEND": "false", "FRONTEND_DIST_DIR": "",
         "TRIP_FILE_STORAGE": "database", "SUPABASE_SERVICE_ROLE_KEY": "", "SUPABASE_STORAGE_BUCKET": "trip-files",
     })

@@ -215,6 +215,20 @@ const AddExpense = () => {
     );
   }
 
+  if (ledger?.trip_lifecycle_status === 'ended') {
+    return (
+      <div className="page page--narrow">
+        <div className="empty-state" role="status">
+          <h1 className="empty-state__title">This trip has ended</h1>
+          <p className="empty-state__text">
+            New expenses can’t be added after a trip ends. You can still review balances, settle up and export the ledger.
+          </p>
+          <Link to={`/trips/${tripId}/expenses`} className="btn btn-primary">Back to expenses</Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="trip-page-container">
       <div className="page-header">

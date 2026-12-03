@@ -4,7 +4,8 @@ import DestinationArt from '../components/ui/DestinationArt';
 import { formatTripDates } from '../utils/tripTiming';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { createTrip } from '../api/trip';
+import { createTrip, updateTripMeetingPoint } from '../api/trip';
+import LocationPicker from '../components/LocationPicker';
 
 const CreateTrip = () => {
   const navigate = useNavigate();
@@ -19,6 +20,10 @@ const CreateTrip = () => {
     rsvp_deadline: '',
   });
 
+  const [destinationPin, setDestinationPin] = useState(null);
+  const [useAsMeetingPoint, setUseAsMeetingPoint] = useState(true);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [meetingPointWarning, setMeetingPointWarning] = useState('');
   const [errors, setErrors] = useState({});
   const [apiError, setApiError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -85,7 +90,21 @@ const CreateTrip = () => {
       };
 
       const res = await createTrip(payload);
-      setCreatedTrip(res.data);
+      let created = res.data;
+      setMeetingPointWarning('');
+      if (destinationPin && useAsMeetingPoint) {
+        try {
+          const updated = await updateTripMeetingPoint(created.id, {
+            meeting_point_name: destinationPin.name.slice(0, 200),
+            meeting_point_lat: destinationPin.latitude,
+            meeting_point_lng: destinationPin.longitude,
+          });
+          created = updated?.data?.id ? updated.data : created;
+        } catch {
+          setMeetingPointWarning('The trip was created, but the meeting point could not be saved. Set it from the trip’s Overview tab.');
+        }
+      }
+      setCreatedTrip(created);
       queryClient.invalidateQueries({ queryKey: ['myTrips'] });
     } catch (err) {
       const detail = err.response?.data?.detail;
@@ -134,6 +153,7 @@ const CreateTrip = () => {
             <span className="badge badge--live">Trip created</span>
             <h1 className="page-title">{createdTrip.title}</h1>
             <p className="page-subtitle">{createdTrip.destination} · {formatTripDates(createdTrip)}</p>
+            {meetingPointWarning && <div className="alert alert-warning" role="status">{meetingPointWarning}</div>}
 
             <div className="trip-share-box">
               <h2 className="card-title">Invite your crew</h2>
@@ -197,6 +217,35 @@ const CreateTrip = () => {
             <input id="destination" name="destination" type="text" value={formData.destination} onChange={handleChange}
               aria-invalid={Boolean(errors.destination)} aria-describedby={errors.destination ? 'destination-error' : undefined} maxLength={200} placeholder="e.g. Goa, India" />
             {errors.destination && <span id="destination-error" className="error-text" role="alert">{errors.destination}</span>}
+            <div className="destination-pin-row">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPickerOpen(true)}>
+                {destinationPin ? 'Change map pin' : 'Find on map'}
+              </button>
+              {destinationPin && (
+                <>
+                  <span className="field-hint">Pinned at {destinationPin.latitude.toFixed(4)}, {destinationPin.longitude.toFixed(4)}</span>
+                  <label className="destination-pin-check">
+                    <input type="checkbox" checked={useAsMeetingPoint} onChange={(event) => setUseAsMeetingPoint(event.target.checked)} />
+                    Use this pin as the meeting point
+                  </label>
+                </>
+              )}
+            </div>
+            {pickerOpen && (
+              <LocationPicker
+                open
+                title="Find your destination"
+                confirmLabel="Use this destination"
+                initialValue={destinationPin}
+                onClose={() => setPickerOpen(false)}
+                onConfirm={(picked) => {
+                  setPickerOpen(false);
+                  setDestinationPin(picked);
+                  setFormData((prev) => ({ ...prev, destination: (picked.name || prev.destination).slice(0, 200) }));
+                  setErrors((prev) => ({ ...prev, destination: '' }));
+                }}
+              />
+            )}
           </div>
           <div className="form-row">
           <div className="form-group">

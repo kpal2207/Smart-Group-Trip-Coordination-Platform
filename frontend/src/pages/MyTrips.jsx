@@ -114,7 +114,7 @@ const MyTrips = () => {
       ) : visible.length === 0 ? (
         <p className="muted-note">No {FILTERS.find(({ id }) => id === filter)?.label.toLowerCase()} trips.</p>
       ) : (
-        <div className="trip-grid">
+        <div className="trip-grid stagger">
           {visible.map((trip) => <TripCard key={trip.id} trip={trip} userId={user?.id} />)}
         </div>
       )}

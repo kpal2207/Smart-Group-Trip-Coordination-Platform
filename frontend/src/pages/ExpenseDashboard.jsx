@@ -4,7 +4,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { RotateCw, ArrowLeft, Plus, Tag, CreditCard, Calendar, CheckCircle2, AlertTriangle, Sparkles, Bell } from 'lucide-react';
 import { getTripExpenseDashboard, acceptExpense, nudgePendingMembers } from '../api/expense';
 import { AuthContext } from '../context/AuthContext';
-import { getTripDetails } from '../api/trip';
 import DisputeModal from '../components/DisputeModal';
 import SettleUpModal from '../components/SettleUpModal';
 import TripCostsPanel from '../components/TripCostsPanel';
@@ -51,15 +50,10 @@ const ExpenseDashboard = () => {
     enabled: !!tripId,
   });
 
-  const { data: trip } = useQuery({
-    queryKey: ['trip-costs-lifecycle', tripId, user?.id],
-    queryFn: ({ signal }) => getTripDetails(tripId, { signal }).then(({ data }) => data),
-    enabled: Boolean(tripId && user?.id && dashboard?.is_host),
-    staleTime: 0,
-  });
-  const canEditCaps = Boolean(dashboard?.is_host && trip &&
-    trip.status !== 'ended' && trip.trip_status !== 'ended' &&
-    trip.end_date >= new Date().toISOString().slice(0, 10));
+  // Lifecycle comes from the server's shared rule (host ended it, or the end
+  // date passed); the backend also rejects ended-trip writes on its own.
+  const isTripEnded = dashboard?.trip_lifecycle_status === 'ended';
+  const canEditCaps = Boolean(dashboard?.is_host && dashboard && !isTripEnded);
 
   const handleAcceptExpense = async (expenseId) => {
     try {
@@ -146,6 +140,7 @@ const ExpenseDashboard = () => {
   const myNet = myBalance ? parseFloat(myBalance.net_balance) : 0;
   const money = dashboard.currency;
   const mixedCurrencies = dashboard.mixed_currencies;
+  const hasExpenses = dashboard.expenses.length > 0;
 
   return (
     <div className="trip-page-container">
@@ -154,12 +149,17 @@ const ExpenseDashboard = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <h1>{dashboard.trip_title} — Expenses</h1>
-            <span className={`badge ${!mixedCurrencies && dashboard.trip_status === 'settled' ? 'badge-member' : 'badge-host'}`}>
-              {!mixedCurrencies && dashboard.trip_status === 'settled' ? '✓ Finished & Settled' : '● Active Trip'}
+            <span className={`badge ${isTripEnded ? '' : 'badge--live'}`} data-testid="expense-trip-status">
+              {isTripEnded ? 'Trip ended' : 'Active trip'}
             </span>
+            {!mixedCurrencies && hasExpenses && dashboard.all_balances_cleared && (
+              <span className="badge badge--accent">All settled</span>
+            )}
           </div>
           <p style={{ color: 'var(--text-muted)' }}>
-            Collaborative expense ledger, split tracking, and settlements.
+            {isTripEnded
+              ? 'This trip has ended, so the ledger is read-only. Balances, settle-up payments and CSV export are still available.'
+              : 'Shared expense ledger, split tracking and settlements.'}
           </p>
         </div>
 
@@ -177,7 +177,7 @@ const ExpenseDashboard = () => {
             <ArrowLeft size={14} style={{ marginRight: '4px' }} />
             Trip Details
           </Link>
-          {dashboard.is_host && !mixedCurrencies && (
+          {dashboard.is_host && !mixedCurrencies && !isTripEnded && (
             <button
               type="button"
               onClick={handleNudgeMembers}
@@ -193,15 +193,17 @@ const ExpenseDashboard = () => {
           <button
             type="button"
             onClick={() => handleOpenSettleUp()}
-            disabled={mixedCurrencies}
+            disabled={mixedCurrencies || !hasExpenses}
             className="btn btn-secondary btn-sm"
           >
             Settle Up
           </button>
-          <Link to={`/trips/${tripId}/expenses/add`} className="btn btn-primary btn-sm">
-            <Plus size={14} style={{ marginRight: '4px' }} />
-            Add Expense
-          </Link>
+          {!isTripEnded && (
+            <Link to={`/trips/${tripId}/expenses/add`} className="btn btn-primary btn-sm">
+              <Plus size={14} style={{ marginRight: '4px' }} />
+              Add Expense
+            </Link>
+          )}
         </div>
       </div>
 
@@ -222,7 +224,7 @@ const ExpenseDashboard = () => {
       />
 
       {/* Completion & Pending Status Banners */}
-      {!mixedCurrencies && (dashboard.all_balances_cleared ? (
+      {!mixedCurrencies && hasExpenses && (dashboard.all_balances_cleared ? (
         <div className="settlement-banner-complete">
           {celebration > 0 && (
             <span key={celebration} className="settlement-confetti" aria-hidden="true">
@@ -239,7 +241,7 @@ const ExpenseDashboard = () => {
             </span>
           )}
           <div>
-            <strong>🎉 Settlement Complete!</strong> All member balances have been fully cleared. This trip is finished.
+            <strong>All settled up.</strong> Every member’s balance is cleared.
           </div>
           <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>Zero Outstanding Debt</span>
         </div>
@@ -249,7 +251,7 @@ const ExpenseDashboard = () => {
             <strong>Still to settle:</strong> {formatMoney(dashboard.pending_balance_amount, money)} across the group.
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            {dashboard.is_host && (
+            {dashboard.is_host && !isTripEnded && (
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
@@ -310,18 +312,26 @@ const ExpenseDashboard = () => {
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
             <h2>Trip Ledger</h2>
-            <Link to={`/trips/${tripId}/expenses/add`} className="btn btn-primary btn-sm">
-              + Add Expense
-            </Link>
+            {!isTripEnded && (
+              <Link to={`/trips/${tripId}/expenses/add`} className="btn btn-primary btn-sm">
+                <Plus size={14} aria-hidden="true" /> Add Expense
+              </Link>
+            )}
           </div>
 
           {dashboard.expenses.length === 0 ? (
             <div className="empty-state">
-              <h3>No expenses recorded yet</h3>
-              <p>Add your first trip expense to begin splitting costs among group members.</p>
-              <Link to={`/trips/${tripId}/expenses/add`} className="btn btn-primary" style={{ marginTop: '10px' }}>
-                Add First Expense
-              </Link>
+              <h3>No expenses recorded</h3>
+              {isTripEnded ? (
+                <p>This trip ended without any shared expenses.</p>
+              ) : (
+                <>
+                  <p>Add your first trip expense to begin splitting costs among group members.</p>
+                  <Link to={`/trips/${tripId}/expenses/add`} className="btn btn-primary" style={{ marginTop: '10px' }}>
+                    Add First Expense
+                  </Link>
+                </>
+              )}
             </div>
           ) : (
             <div className="ledger-container">
@@ -419,14 +429,16 @@ const ExpenseDashboard = () => {
                       {/* Non-payer can dispute or accept */}
                       {mySplit && exp.payer_id !== user?.id && !isAccepted && !isDisputed && (
                         <>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            style={{ color: 'var(--error-color)' }}
-                            onClick={() => handleOpenDispute(exp)}
-                          >
-                            Dispute Split
-                          </button>
+                          {!isTripEnded && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ color: 'var(--error-color)' }}
+                              onClick={() => handleOpenDispute(exp)}
+                            >
+                              Dispute Split
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
