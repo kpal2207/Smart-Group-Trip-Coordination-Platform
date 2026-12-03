@@ -1,0 +1,269 @@
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 23%]
+........................................................................ [ 31%]
+........................................................................ [ 39%]
+........................................................................ [ 47%]
+........................................................................ [ 55%]
+........................................................................ [ 63%]
+........................................................................ [ 70%]
+........................................................................ [ 78%]
+........................................................................ [ 86%]
+........................................................................ [ 94%]
+.................................................                        [100%]
+=============================== warnings summary ===============================
+../../../../../../../home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/starlette/testclient.py:40
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+../../../../../../../home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/fastapi/routing.py:233: 194 warnings
+tests/test_http_hardening.py: 2 warnings
+tests/test_production_config.py: 3 warnings
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/fastapi/routing.py:233: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    is_coroutine = asyncio.iscoroutinefunction(dependant.call)
+
+../../../../../../../home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/starlette/_utils.py:39: 198 warnings
+tests/test_admin_reporting.py: 53 warnings
+tests/test_auth.py: 148 warnings
+tests/test_bookings_and_transport.py: 35 warnings
+tests/test_costs.py: 12 warnings
+tests/test_cross_feature_sprint4.py: 14 warnings
+tests/test_expense.py: 31 warnings
+tests/test_expense_currency.py: 19 warnings
+tests/test_geocoding.py: 19 warnings
+tests/test_ghost_mode_acceptance.py: 10 warnings
+tests/test_http_hardening.py: 22 warnings
+tests/test_itinerary.py: 72 warnings
+tests/test_lists_and_collaboration.py: 39 warnings
+tests/test_percentage_and_nudge.py: 18 warnings
+tests/test_production_config.py: 9 warnings
+tests/test_realtime_publishing.py: 41 warnings
+tests/test_route_authorization.py: 875 warnings
+tests/test_routing.py: 17 warnings
+tests/test_rsvp.py: 19 warnings
+tests/test_smart_stops.py: 35 warnings
+tests/test_sos.py: 40 warnings
+tests/test_startup.py: 2 warnings
+tests/test_telemetry.py: 39 warnings
+tests/test_travel_workspace.py: 12 warnings
+tests/test_trip.py: 67 warnings
+tests/test_trip_file_storage.py: 54 warnings
+tests/test_trip_files_and_journal.py: 34 warnings
+tests/test_trip_join_rate_limit.py: 11 warnings
+tests/test_trip_membership_controls.py: 41 warnings
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/starlette/_utils.py:39: DeprecationWarning: 'asyncio.iscoroutinefunction' is deprecated and slated for removal in Python 3.16; use inspect.iscoroutinefunction() instead
+    return asyncio.iscoroutinefunction(obj) or (callable(obj) and asyncio.iscoroutinefunction(obj.__call__))
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe3551e2d40>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe35559f880>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe35559cc70>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe35559e4d0>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb6890>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb67a0>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb6980>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb6a70>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb6b60>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb6c50>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb6d40>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb6e30>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb6f20>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb7010>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb7100>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb71f0>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb72e0>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_smart_stops.py::test_smart_stops_ranks_categories_and_supports_meeting_point_selection
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/util/langhelpers.py:1396: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7fe354bb73d0>
+    kw.update(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_trip_sprint3_model.py::test_sprint3_migration_and_seed_preservation
+tests/test_trip_sprint3_model.py::test_sprint3_migration_and_seed_preservation
+tests/test_trip_sprint3_model.py::test_sprint3_migration_and_seed_preservation
+tests/test_trip_sprint3_model.py::test_sprint3_migration_and_seed_preservation
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/alembic/config.py:604: DeprecationWarning: No path_separator found in configuration; falling back to legacy splitting on spaces, commas, and colons for prepend_sys_path.  Consider adding path_separator=os to Alembic config.
+    util.warn_deprecated(
+
+tests/test_trip_sprint3_model.py: 14 warnings
+  /home/ruhan/College Subjects/Software Engineering/Course Project/Smart-Group-Trip-Coordination-Platform/backend/.venv/lib/python3.14/site-packages/sqlalchemy/engine/default.py:952: DeprecationWarning: The default datetime adapter is deprecated as of Python 3.12; see the sqlite3 documentation for suggested replacement recipes
+    cursor.execute(statement, parameters)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.14.8-final-0 ________________
+
+Name                                            Stmts   Miss Branch BrPart  Cover   Missing
+-------------------------------------------------------------------------------------------
+app/__init__.py                                     0      0      0      0   100%
+app/config.py                                      49      5     16      2    83%   57->59, 71-78
+app/database.py                                    18      5      2      1    70%   29, 51-55
+app/db_bootstrap.py                               107     22     52      8    80%   47, 56, 89, 94, 135, 176, 183, 194-210, 214
+app/dependencies/__init__.py                        0      0      0      0   100%
+app/dependencies/auth.py                           85      4     36      1    96%   116-118, 144
+app/dependencies/realtime.py                       33      3      4      0    92%   38-40
+app/dependencies/trip_access.py                    50     12     16      1    74%   23, 76-81, 87-91
+app/dependencies/trip_collaboration_access.py      22      1      4      1    92%   32
+app/dependencies/trip_records.py                   16      0      2      0   100%
+app/http_hardening.py                              23      0      6      0   100%
+app/main.py                                        59      4     10      5    87%   25, 28->35, 43, 45, 106
+app/models/__init__.py                             17      0      0      0   100%
+app/models/booking.py                              13      0      0      0   100%
+app/models/checklist.py                            12      0      0      0   100%
+app/models/collaboration.py                        28      0      0      0   100%
+app/models/convoy_telemetry.py                     36      1      8      1    95%   47
+app/models/costs.py                                 7      0      0      0   100%
+app/models/expense.py                             114      0      0      0   100%
+app/models/itinerary.py                            31      0      0      0   100%
+app/models/journal.py                              10      0      0      0   100%
+app/models/rate_limit.py                            9      0      0      0   100%
+app/models/sos.py                                  25      0      0      0   100%
+app/models/storage_deletion.py                     20      0      0      0   100%
+app/models/transport.py                            14      0      0      0   100%
+app/models/travel_workspace.py                     10      0      0      0   100%
+app/models/trip.py                                 69      0      6      0   100%
+app/models/trip_file.py                            18      0      0      0   100%
+app/models/user.py                                 14      0      0      0   100%
+app/routers/__init__.py                             0      0      0      0   100%
+app/routers/admin.py                               26      0      0      0   100%
+app/routers/auth.py                                11      0      0      0   100%
+app/routers/bookings.py                            47      0      6      0   100%
+app/routers/checklists.py                          54      0     12      0   100%
+app/routers/collaboration.py                      102      2     22      3    96%   22, 39->38, 97->exit, 127
+app/routers/costs.py                               67      0     12      2    97%   94->97, 108->exit
+app/routers/expense.py                             51     10      2      0    77%   112-113, 183-190, 201-206
+app/routers/geocoding.py                           17      0      0      0   100%
+app/routers/itinerary.py                          169     14     40      4    90%   127-142, 151, 154, 168-171, 259->263
+app/routers/journal.py                             62      1     10      1    97%   48
+app/routers/sos.py                                 95      1     18      3    96%   61->64, 66, 129->exit
+app/routers/telemetry.py                           68      3     22      3    93%   54, 71, 205
+app/routers/transports.py                          46      0      6      0   100%
+app/routers/travel_workspace.py                    54      2     10      2    94%   57, 71
+app/routers/trip.py                               133      3     20      3    96%   280, 338, 358
+app/routers/trip_files.py                         134      0     36      1    99%   142->147
+app/schemas/__init__.py                             6      0      0      0   100%
+app/schemas/admin.py                               17      0      0      0   100%
+app/schemas/auth.py                                 5      0      0      0   100%
+app/schemas/booking.py                             25      0      4      0   100%
+app/schemas/checklist.py                           11      0      0      0   100%
+app/schemas/collaboration.py                       26      0      6      0   100%
+app/schemas/costs.py                                8      0      0      0   100%
+app/schemas/expense.py                            117     10     30     10    86%   21, 33, 62, 77, 84, 87, 95, 102, 158, 177
+app/schemas/geocoding.py                            6      0      0      0   100%
+app/schemas/itinerary.py                           50      0     10      0   100%
+app/schemas/routing.py                             12      0      0      0   100%
+app/schemas/smart_stops.py                         10      0      0      0   100%
+app/schemas/sos.py                                 26      2      4      2    87%   16, 23
+app/schemas/telemetry.py                           14      0      0      0   100%
+app/schemas/transport.py                           33      0      4      0   100%
+app/schemas/travel_workspace.py                    40      1      6      1    96%   40
+app/schemas/trip.py                                90      4     16      4    92%   16, 34, 41, 43
+app/schemas/trip_file.py                            5      0      0      0   100%
+app/services/__init__.py                            0      0      0      0   100%
+app/services/admin.py                              93      0     14      0   100%
+app/services/auth.py                               48     12     10      0    72%   18-29
+app/services/expense/__init__.py                    5      0      0      0   100%
+app/services/expense/common.py                     40      0      8      0   100%
+app/services/expense/disputes.py                   59     10     18      7    78%   32, 43, 61->71, 91, 95, 103, 144-152
+app/services/expense/expenses.py                  107     22     52      8    77%   66, 74, 82, 94, 101, 136, 155, 214-215, 242-264
+app/services/expense/ledger.py                    132      1     50      4    97%   92->89, 139->151, 175->174, 385
+app/services/file_types.py                         27      0     12      0   100%
+app/services/geocoding.py                          96      8     24      5    89%   60-61, 70, 88, 126, 129, 135-136
+app/services/meeting_point.py                       9      0      0      0   100%
+app/services/rate_limits.py                        63      0     12      0   100%
+app/services/realtime.py                           35      2      6      1    93%   54->58, 71-72
+app/services/retention.py                          41      1     10      1    96%   49
+app/services/routing.py                            22      0      0      0   100%
+app/services/smart_stops.py                       130      6     42      6    93%   54-55, 63, 103, 108, 133->131, 147
+app/services/trip.py                               94      6     20      5    90%   34, 54->52, 56, 142-145, 161, 231->233
+app/services/trip_file_storage.py                  83      5     14      2    93%   56-57, 98, 142-143
+app/services/trip_join_rate_limit.py               44      0     12      0   100%
+app/services/trip_notifications.py                  7      0      0      0   100%
+app/trip_lifecycle.py                              15      0      6      0   100%
+-------------------------------------------------------------------------------------------
+TOTAL                                            3696    183    768     98    93%
+913 passed, 2222 warnings in 61.64s (0:01:01)

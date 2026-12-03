@@ -1,0 +1,2335 @@
+TAP version 13
+# Subtest: service worker install precaches offline page and the built app assets
+ok 1 - service worker install precaches offline page and the built app assets
+  ---
+  duration_ms: 29.525493
+  type: 'test'
+  ...
+# Subtest: offline /trips/:id navigation boots the cached app shell for IndexedDB hydration
+ok 2 - offline /trips/:id navigation boots the cached app shell for IndexedDB hydration
+  ---
+  duration_ms: 5.071322
+  type: 'test'
+  ...
+# Subtest: trip navigation falls back to the offline page if the app shell is not cached
+ok 3 - trip navigation falls back to the offline page if the app shell is not cached
+  ---
+  duration_ms: 3.859274
+  type: 'test'
+  ...
+# Subtest: pre-cached JS/CSS assets still match when browser fetch headers vary
+ok 4 - pre-cached JS/CSS assets still match when browser fetch headers vary
+  ---
+  duration_ms: 2.665982
+  type: 'test'
+  ...
+# Subtest: private convoy telemetry GET is not intercepted or cached
+ok 5 - private convoy telemetry GET is not intercepted or cached
+  ---
+  duration_ms: 1.095259
+  type: 'test'
+  ...
+# Subtest: requests with Authorization headers are not intercepted
+ok 6 - requests with Authorization headers are not intercepted
+  ---
+  duration_ms: 2.54701
+  type: 'test'
+  ...
+# Subtest: offline root navigation returns the precached application shell
+ok 7 - offline root navigation returns the precached application shell
+  ---
+  duration_ms: 1.758963
+  type: 'test'
+  ...
+# Subtest: resolveRequestTimeout
+    # Subtest: reads get the read timeout and writes the longer write timeout
+    ok 1 - reads get the read timeout and writes the longer write timeout
+      ---
+      duration_ms: 0.725513
+      type: 'test'
+      ...
+    # Subtest: timeouts cover a ~60 s cold start instead of the old 3 s
+    ok 2 - timeouts cover a ~60 s cold start instead of the old 3 s
+      ---
+      duration_ms: 1.757607
+      type: 'test'
+      ...
+    # Subtest: an explicit per-request timeout is preserved
+    ok 3 - an explicit per-request timeout is preserved
+      ---
+      duration_ms: 0.132699
+      type: 'test'
+      ...
+    1..3
+ok 8 - resolveRequestTimeout
+  ---
+  duration_ms: 3.718004
+  type: 'suite'
+  ...
+# Subtest: shouldRetryRequest
+    # Subtest: retries reads on timeouts, network errors and gateway errors
+    ok 1 - retries reads on timeouts, network errors and gateway errors
+      ---
+      duration_ms: 2.215893
+      type: 'test'
+      ...
+    # Subtest: never retries writes, so SOS or expenses cannot be submitted twice
+    ok 2 - never retries writes, so SOS or expenses cannot be submitted twice
+      ---
+      duration_ms: 0.187214
+      type: 'test'
+      ...
+    # Subtest: does not retry client or auth errors
+    ok 3 - does not retry client or auth errors
+      ---
+      duration_ms: 0.151569
+      type: 'test'
+      ...
+    # Subtest: stops after the retry budget, when offline, or when cancelled
+    ok 4 - stops after the retry budget, when offline, or when cancelled
+      ---
+      duration_ms: 0.159571
+      type: 'test'
+      ...
+    # Subtest: retry delays back off
+    ok 5 - retry delays back off
+      ---
+      duration_ms: 0.100191
+      type: 'test'
+      ...
+    1..5
+ok 9 - shouldRetryRequest
+  ---
+  duration_ms: 3.061523
+  type: 'suite'
+  ...
+# Subtest: waitForRetry
+    # Subtest: resolves after the delay
+    ok 1 - resolves after the delay
+      ---
+      duration_ms: 19.05897
+      type: 'test'
+      ...
+    # Subtest: rejects immediately when aborted
+    ok 2 - rejects immediately when aborted
+      ---
+      duration_ms: 0.873009
+      type: 'test'
+      ...
+    1..2
+ok 10 - waitForRetry
+  ---
+  duration_ms: 20.115739
+  type: 'suite'
+  ...
+# Subtest: createSlowRequestTracker
+    # Subtest: reports slow only after the threshold and clears when requests end
+    ok 1 - reports slow only after the threshold and clears when requests end
+      ---
+      duration_ms: 1.658488
+      type: 'test'
+      ...
+    # Subtest: fast requests never trigger the notice and leave no timers
+    ok 2 - fast requests never trigger the notice and leave no timers
+      ---
+      duration_ms: 0.222786
+      type: 'test'
+      ...
+    1..2
+ok 11 - createSlowRequestTracker
+  ---
+  duration_ms: 3.551805
+  type: 'suite'
+  ...
+# Subtest: warmUpBackend
+    # Subtest: pings /health on the API base URL without credentials
+    ok 1 - pings /health on the API base URL without credentials
+      ---
+      duration_ms: 0.476116
+      type: 'test'
+      ...
+    # Subtest: never throws
+    ok 2 - never throws
+      ---
+      duration_ms: 0.26309
+      type: 'test'
+      ...
+    1..2
+ok 12 - warmUpBackend
+  ---
+  duration_ms: 0.865808
+  type: 'suite'
+  ...
+# Subtest: installApiResilience with a real Axios instance
+    # Subtest: a read that times out while the server wakes is retried and succeeds
+    ok 1 - a read that times out while the server wakes is retried and succeeds
+      ---
+      duration_ms: 4.646793
+      type: 'test'
+      ...
+    # Subtest: a read gives up after the retry budget
+    ok 2 - a read gives up after the retry budget
+      ---
+      duration_ms: 1.440056
+      type: 'test'
+      ...
+    # Subtest: a normal write is sent exactly once with the long timeout
+    ok 3 - a normal write is sent exactly once with the long timeout
+      ---
+      duration_ms: 0.964438
+      type: 'test'
+      ...
+    # Subtest: urgent SOS requests keep their short timeout without cold-start retries
+    ok 4 - urgent SOS requests keep their short timeout without cold-start retries
+      ---
+      duration_ms: 1.024899
+      type: 'test'
+      ...
+    # Subtest: a 401 is returned immediately
+    ok 5 - a 401 is returned immediately
+      ---
+      duration_ms: 0.788755
+      type: 'test'
+      ...
+    # Subtest: offline reads fail fast so offline mode can take over
+    ok 6 - offline reads fail fast so offline mode can take over
+      ---
+      duration_ms: 0.528524
+      type: 'test'
+      ...
+    # Subtest: slow tracking ends on success and failure
+    ok 7 - slow tracking ends on success and failure
+      ---
+      duration_ms: 1.363925
+      type: 'test'
+      ...
+    # Subtest: a request blocked by a later-registered interceptor is never tracked
+    ok 8 - a request blocked by a later-registered interceptor is never tracked
+      ---
+      duration_ms: 0.777762
+      type: 'test'
+      ...
+    1..8
+ok 13 - installApiResilience with a real Axios instance
+  ---
+  duration_ms: 11.912159
+  type: 'suite'
+  ...
+# Subtest: blank VITE_API_URL resolves to empty string for same-origin requests
+ok 14 - blank VITE_API_URL resolves to empty string for same-origin requests
+  ---
+  duration_ms: 0.984944
+  type: 'test'
+  ...
+# Subtest: configured VITE_API_URL is preserved and trimmed
+ok 15 - configured VITE_API_URL is preserved and trimmed
+  ---
+  duration_ms: 1.555911
+  type: 'test'
+  ...
+# Subtest: unset VITE_API_URL falls back to localhost only in development
+ok 16 - unset VITE_API_URL falls back to localhost only in development
+  ---
+  duration_ms: 0.118707
+  type: 'test'
+  ...
+# Subtest: account switching hides identity, cancels requests, and clears previous cache
+ok 17 - account switching hides identity, cancels requests, and clears previous cache
+  ---
+  duration_ms: 3.373772
+  type: 'test'
+  ...
+# Subtest: logout clears the previous account cache
+ok 18 - logout clears the previous account cache
+  ---
+  duration_ms: 0.303976
+  type: 'test'
+  ...
+# Subtest: IndexedDB cleanup failure propagates after old identity is hidden
+ok 19 - IndexedDB cleanup failure propagates after old identity is hidden
+  ---
+  duration_ms: 0.711861
+  type: 'test'
+  ...
+# Subtest: same identity does not trigger cleanup
+ok 20 - same identity does not trigger cleanup
+  ---
+  duration_ms: 0.167638
+  type: 'test'
+  ...
+# Subtest: same-user online/offline trust transition cancels queries but preserves saved trip snapshots
+ok 21 - same-user online/offline trust transition cancels queries but preserves saved trip snapshots
+  ---
+  duration_ms: 0.231345
+  type: 'test'
+  ...
+# Subtest: a second identity transition cannot overtake pending cache deletion
+ok 22 - a second identity transition cannot overtake pending cache deletion
+  ---
+  duration_ms: 0.276876
+  type: 'test'
+  ...
+# Subtest: a rejected cleanup does not prevent the next queued transition from retrying
+ok 23 - a rejected cleanup does not prevent the next queued transition from retrying
+  ---
+  duration_ms: 0.18644
+  type: 'test'
+  ...
+# Subtest: offline identity blocks all backend API calls
+ok 24 - offline identity blocks all backend API calls
+  ---
+  duration_ms: 0.700335
+  type: 'test'
+  ...
+# Subtest: backend API is allowed only after online authentication clears the read-only flag
+ok 25 - backend API is allowed only after online authentication clears the read-only flag
+  ---
+  duration_ms: 0.958841
+  type: 'test'
+  ...
+# Subtest: posts split into notes and links without losing link-only or mixed posts
+ok 26 - posts split into notes and links without losing link-only or mixed posts
+  ---
+  duration_ms: 1.766
+  type: 'test'
+  ...
+# Subtest: hostname and error helpers
+ok 27 - hostname and error helpers
+  ---
+  duration_ms: 1.807686
+  type: 'test'
+  ...
+# Subtest: ConvoyMap helpers
+    # Subtest: getMemberCoordinates
+        # Subtest: reads latitude/longitude without swapping order
+        ok 1 - reads latitude/longitude without swapping order
+          ---
+          duration_ms: 2.557435
+          type: 'test'
+          ...
+        # Subtest: reads lat/lng, lat/lon, [lat, lng] arrays and nested location
+        ok 2 - reads lat/lng, lat/lon, [lat, lng] arrays and nested location
+          ---
+          duration_ms: 0.362651
+          type: 'test'
+          ...
+        # Subtest: accepts numeric strings
+        ok 3 - accepts numeric strings
+          ---
+          duration_ms: 0.153986
+          type: 'test'
+          ...
+        # Subtest: never turns null / blank / undefined into 0,0
+        ok 4 - never turns null / blank / undefined into 0,0
+          ---
+          duration_ms: 0.169413
+          type: 'test'
+          ...
+        # Subtest: rejects NaN, out-of-range values and the 0,0 placeholder
+        ok 5 - rejects NaN, out-of-range values and the 0,0 placeholder
+          ---
+          duration_ms: 0.135577
+          type: 'test'
+          ...
+        # Subtest: treats null latitude/longitude as authoritative (does not fall back to other fields)
+        ok 6 - treats null latitude/longitude as authoritative (does not fall back to other fields)
+          ---
+          duration_ms: 1.8762
+          type: 'test'
+          ...
+        1..6
+    ok 1 - getMemberCoordinates
+      ---
+      duration_ms: 6.507527
+      type: 'suite'
+      ...
+    # Subtest: classifyMember
+        # Subtest: is fresh for a recent ping and stale for an old one
+        ok 1 - is fresh for a recent ping and stale for an old one
+          ---
+          duration_ms: 1.273267
+          type: 'test'
+          ...
+        # Subtest: honours a custom stale threshold
+        ok 2 - honours a custom stale threshold
+          ---
+          duration_ms: 0.159447
+          type: 'test'
+          ...
+        # Subtest: is ghost for is_ghost_mode / ghost_mode / hidden status, even with coordinates
+        ok 3 - is ghost for is_ghost_mode / ghost_mode / hidden status, even with coordinates
+          ---
+          duration_ms: 0.137589
+          type: 'test'
+          ...
+        # Subtest: is unavailable without coordinates, or when freshness cannot be established
+        ok 4 - is unavailable without coordinates, or when freshness cannot be established
+          ---
+          duration_ms: 0.148409
+          type: 'test'
+          ...
+        # Subtest: respects server-reported stale and trusts server-reported fresh when there is no timestamp
+        ok 5 - respects server-reported stale and trusts server-reported fresh when there is no timestamp
+          ---
+          duration_ms: 0.109546
+          type: 'test'
+          ...
+        # Subtest: ignores unparseable timestamps
+        ok 6 - ignores unparseable timestamps
+          ---
+          duration_ms: 0.097502
+          type: 'test'
+          ...
+        1..6
+    ok 2 - classifyMember
+      ---
+      duration_ms: 2.209245
+      type: 'suite'
+      ...
+    # Subtest: buildMapEntries with the simulator stream
+        # Subtest: plots all four simulated cars as fresh and flags the lead
+        ok 1 - plots all four simulated cars as fresh and flags the lead
+          ---
+          duration_ms: 1.493939
+          type: 'test'
+          ...
+        # Subtest: falls back to member.is_lead when no leaderId is given
+        ok 2 - falls back to member.is_lead when no leaderId is given
+          ---
+          duration_ms: 0.257186
+          type: 'test'
+          ...
+        # Subtest: does not invent a position for a Ghost vehicle that has never been seen
+        ok 3 - does not invent a position for a Ghost vehicle that has never been seen
+          ---
+          duration_ms: 0.231562
+          type: 'test'
+          ...
+        # Subtest: removes a Ghost vehicle pin completely even if it was seen earlier or a lastKnown cache is provided
+        ok 4 - removes a Ghost vehicle pin completely even if it was seen earlier or a lastKnown cache is provided
+          ---
+          duration_ms: 0.343368
+          type: 'test'
+          ...
+        # Subtest: re-plots the vehicle once Ghost Mode is turned off
+        ok 5 - re-plots the vehicle once Ghost Mode is turned off
+          ---
+          duration_ms: 0.208285
+          type: 'test'
+          ...
+        # Subtest: marks vehicles stale as time passes without new pings
+        ok 6 - marks vehicles stale as time passes without new pings
+          ---
+          duration_ms: 0.255713
+          type: 'test'
+          ...
+        1..6
+    ok 3 - buildMapEntries with the simulator stream
+      ---
+      duration_ms: 3.107414
+      type: 'suite'
+      ...
+    # Subtest: robustness
+        # Subtest: skips invalid coordinates and non-object entries without throwing
+        ok 1 - skips invalid coordinates and non-object entries without throwing
+          ---
+          duration_ms: 0.26405
+          type: 'test'
+          ...
+        # Subtest: handles a non-array members value
+        ok 2 - handles a non-array members value
+          ---
+          duration_ms: 0.109089
+          type: 'test'
+          ...
+        # Subtest: de-duplicates repeated ids (last one wins)
+        ok 3 - de-duplicates repeated ids (last one wins)
+          ---
+          duration_ms: 0.127546
+          type: 'test'
+          ...
+        # Subtest: getMemberId prefers user_id and stringifies
+        ok 4 - getMemberId prefers user_id and stringifies
+          ---
+          duration_ms: 0.151199
+          type: 'test'
+          ...
+        1..4
+    ok 4 - robustness
+      ---
+      duration_ms: 0.802293
+      type: 'suite'
+      ...
+    # Subtest: getNextStaleAt
+        # Subtest: returns the earliest expiry among fresh markers, or null
+        ok 1 - returns the earliest expiry among fresh markers, or null
+          ---
+          duration_ms: 0.157683
+          type: 'test'
+          ...
+        1..1
+    ok 5 - getNextStaleAt
+      ---
+      duration_ms: 0.22461
+      type: 'suite'
+      ...
+    1..5
+ok 28 - ConvoyMap helpers
+  ---
+  duration_ms: 14.02062
+  type: 'suite'
+  ...
+# Subtest: 4-Car Convoy Highway Simulator (Sprint 2 Issue \#3)
+    # Subtest: Fleet Composition & Synthetic IDs
+        # Subtest: should generate exactly four vehicles with synthetic IDs and safe generic names
+        ok 1 - should generate exactly four vehicles with synthetic IDs and safe generic names
+          ---
+          duration_ms: 9.209814
+          type: 'test'
+          ...
+        # Subtest: should designate Car 1 as the lead vehicle with highest pace
+        ok 2 - should designate Car 1 as the lead vehicle with highest pace
+          ---
+          duration_ms: 0.245443
+          type: 'test'
+          ...
+        1..2
+    ok 1 - Fleet Composition & Synthetic IDs
+      ---
+      duration_ms: 13.748413
+      type: 'suite'
+      ...
+    # Subtest: Vehicle Movement & Trajectory
+        # Subtest: should move all vehicles forward along the highway as step increases
+        ok 1 - should move all vehicles forward along the highway as step increases
+          ---
+          duration_ms: 0.224713
+          type: 'test'
+          ...
+        # Subtest: should keep Cars 2 and 3 close behind Car 1 (< 1.0 km separation)
+        ok 2 - should keep Cars 2 and 3 close behind Car 1 (< 1.0 km separation)
+          ---
+          duration_ms: 0.121675
+          type: 'test'
+          ...
+        1..2
+    ok 2 - Vehicle Movement & Trajectory
+      ---
+      duration_ms: 0.429661
+      type: 'suite'
+      ...
+    # Subtest: Distance Calculation & 2.0 km Lag Warning Threshold
+        # Subtest: should calculate separation in kilometers using Haversine formula
+        ok 1 - should calculate separation in kilometers using Haversine formula
+          ---
+          duration_ms: 0.213953
+          type: 'test'
+          ...
+        # Subtest: should NOT trigger warning when separation is around 1.5 km (< 2.0 km threshold)
+        ok 2 - should NOT trigger warning when separation is around 1.5 km (< 2.0 km threshold)
+          ---
+          duration_ms: 0.092389
+          type: 'test'
+          ...
+        # Subtest: should TRIGGER warning when Car 4 separation exceeds 2.0 km
+        ok 3 - should TRIGGER warning when Car 4 separation exceeds 2.0 km
+          ---
+          duration_ms: 0.124253
+          type: 'test'
+          ...
+        # Subtest: should KEEP warning active while Car 4 remains separated
+        ok 4 - should KEEP warning active while Car 4 remains separated
+          ---
+          duration_ms: 0.155413
+          type: 'test'
+          ...
+        # Subtest: should CLEAR warning when Car 4 regroups back under 2.0 km
+        ok 5 - should CLEAR warning when Car 4 regroups back under 2.0 km
+          ---
+          duration_ms: 0.091204
+          type: 'test'
+          ...
+        1..5
+    ok 3 - Distance Calculation & 2.0 km Lag Warning Threshold
+      ---
+      duration_ms: 0.802431
+      type: 'suite'
+      ...
+    # Subtest: Deterministic Override Modes (Presentation Presets)
+        # Subtest: should reliably produce safe state with forcedPhase: "safe"
+        ok 1 - should reliably produce safe state with forcedPhase: "safe"
+          ---
+          duration_ms: 0.120209
+          type: 'test'
+          ...
+        # Subtest: should reliably produce warning state with forcedPhase: "warning"
+        ok 2 - should reliably produce warning state with forcedPhase: "warning"
+          ---
+          duration_ms: 0.102358
+          type: 'test'
+          ...
+        # Subtest: should reliably produce regrouped state with forcedPhase: "regroup"
+        ok 3 - should reliably produce regrouped state with forcedPhase: "regroup"
+          ---
+          duration_ms: 0.116177
+          type: 'test'
+          ...
+        1..3
+    ok 4 - Deterministic Override Modes (Presentation Presets)
+      ---
+      duration_ms: 0.433103
+      type: 'suite'
+      ...
+    # Subtest: Leaflet Map Compatibility & Data Formats
+        # Subtest: should provide coordinates in all formats expected by Leaflet (lat, lng, latitude, longitude, array)
+        ok 1 - should provide coordinates in all formats expected by Leaflet (lat, lng, latitude, longitude, array)
+          ---
+          duration_ms: 3.262418
+          type: 'test'
+          ...
+        1..1
+    ok 5 - Leaflet Map Compatibility & Data Formats
+      ---
+      duration_ms: 3.356927
+      type: 'suite'
+      ...
+    # Subtest: Ghost Mode & Privacy Safety
+        # Subtest: should mask coordinates when default ghostMode toggle is ON (sim-car-3)
+        ok 1 - should mask coordinates when default ghostMode toggle is ON (sim-car-3)
+          ---
+          duration_ms: 0.250926
+          type: 'test'
+          ...
+        # Subtest: should mask coordinates for Lead Car when ghostCarId is sim-car-1
+        ok 2 - should mask coordinates for Lead Car when ghostCarId is sim-car-1
+          ---
+          duration_ms: 0.139028
+          type: 'test'
+          ...
+        # Subtest: should mask coordinates for Car 2 when ghostCarId is sim-car-2
+        ok 3 - should mask coordinates for Car 2 when ghostCarId is sim-car-2
+          ---
+          duration_ms: 0.1055
+          type: 'test'
+          ...
+        # Subtest: should mask coordinates for Car 3 when ghostCarId is sim-car-3
+        ok 4 - should mask coordinates for Car 3 when ghostCarId is sim-car-3
+          ---
+          duration_ms: 0.102092
+          type: 'test'
+          ...
+        # Subtest: should mask coordinates for Car 4 when ghostCarId is sim-car-4
+        ok 5 - should mask coordinates for Car 4 when ghostCarId is sim-car-4
+          ---
+          duration_ms: 1.16278
+          type: 'test'
+          ...
+        # Subtest: should exclude hidden Car 4 from lag calculation and alert during warning phase
+        ok 6 - should exclude hidden Car 4 from lag calculation and alert during warning phase
+          ---
+          duration_ms: 0.242504
+          type: 'test'
+          ...
+        # Subtest: should suppress warning when forcedPhase is warning but Car 4 is in Ghost Mode
+        ok 7 - should suppress warning when forcedPhase is warning but Car 4 is in Ghost Mode
+          ---
+          duration_ms: 0.127697
+          type: 'test'
+          ...
+        # Subtest: should mask coordinates for Lead Car and suppress lag calculations for followers when Lead Car is in Ghost Mode
+        ok 8 - should mask coordinates for Lead Car and suppress lag calculations for followers when Lead Car is in Ghost Mode
+          ---
+          duration_ms: 0.211697
+          type: 'test'
+          ...
+        1..8
+    ok 6 - Ghost Mode & Privacy Safety
+      ---
+      duration_ms: 3.350225
+      type: 'suite'
+      ...
+    # Subtest: Telemetry Event Payload & Leaflet Contract
+        # Subtest: should include step and stepIndex matching the executed step number
+        ok 1 - should include step and stepIndex matching the executed step number
+          ---
+          duration_ms: 0.161208
+          type: 'test'
+          ...
+        # Subtest: should populate laggingVehicles identifying Car 4 in separation warning phase
+        ok 2 - should populate laggingVehicles identifying Car 4 in separation warning phase
+          ---
+          duration_ms: 0.101956
+          type: 'test'
+          ...
+        # Subtest: should return empty laggingVehicles array during safe pack phase
+        ok 3 - should return empty laggingVehicles array during safe pack phase
+          ---
+          duration_ms: 0.11098
+          type: 'test'
+          ...
+        1..3
+    ok 7 - Telemetry Event Payload & Leaflet Contract
+      ---
+      duration_ms: 0.471829
+      type: 'suite'
+      ...
+    # Subtest: Speed & Physics Calibration (~75 km/h over 3s ticks)
+        # Subtest: should advance vehicles at highway speed matching ~75 km/h (62.5 m / 3s tick)
+        ok 1 - should advance vehicles at highway speed matching ~75 km/h (62.5 m / 3s tick)
+          ---
+          duration_ms: 0.139947
+          type: 'test'
+          ...
+        1..1
+    ok 8 - Speed & Physics Calibration (~75 km/h over 3s ticks)
+      ---
+      duration_ms: 0.190723
+      type: 'suite'
+      ...
+    # Subtest: Simulation Cleanup & Teardown Architecture
+        # Subtest: should remove ONLY specific simulated IDs belonging to stopped simulation and preserve real members and other sessions
+        ok 1 - should remove ONLY specific simulated IDs belonging to stopped simulation and preserve real members and other sessions
+          ---
+          duration_ms: 0.254054
+          type: 'test'
+          ...
+        # Subtest: should safely handle empty teardown lists without modifying members
+        ok 2 - should safely handle empty teardown lists without modifying members
+          ---
+          duration_ms: 0.080108
+          type: 'test'
+          ...
+        # Subtest: should reject stale backend fetch responses when isSimulating is active using processFetchedConvoyLocations
+        ok 3 - should reject stale backend fetch responses when isSimulating is active using processFetchedConvoyLocations
+          ---
+          duration_ms: 0.184365
+          type: 'test'
+          ...
+        # Subtest: should isolate real GPS and guarantee synthetic coordinates can never be sent as real GPS telemetry
+        ok 4 - should isolate real GPS and guarantee synthetic coordinates can never be sent as real GPS telemetry
+          ---
+          duration_ms: 3.584552
+          type: 'test'
+          ...
+        1..4
+    ok 9 - Simulation Cleanup & Teardown Architecture
+      ---
+      duration_ms: 4.259291
+      type: 'suite'
+      ...
+    # Subtest: Geolocation Utilities Integration
+        # Subtest: should integrate seamlessly with checkConvoyLag at safe distance (step 13, ~1.5 km)
+        ok 1 - should integrate seamlessly with checkConvoyLag at safe distance (step 13, ~1.5 km)
+          ---
+          duration_ms: 0.694231
+          type: 'test'
+          ...
+        # Subtest: should integrate seamlessly with checkConvoyLag above threshold (step 18, > 2.0 km)
+        ok 2 - should integrate seamlessly with checkConvoyLag above threshold (step 18, > 2.0 km)
+          ---
+          duration_ms: 0.19314
+          type: 'test'
+          ...
+        # Subtest: should integrate seamlessly with checkConvoyLag on regrouping (step 26, < 2.0 km)
+        ok 3 - should integrate seamlessly with checkConvoyLag on regrouping (step 26, < 2.0 km)
+          ---
+          duration_ms: 0.157785
+          type: 'test'
+          ...
+        # Subtest: should calculate valid convoy centroid across all simulated vehicles
+        ok 4 - should calculate valid convoy centroid across all simulated vehicles
+          ---
+          duration_ms: 0.253947
+          type: 'test'
+          ...
+        # Subtest: should produce coordinates that normalize cleanly with normalizeCoordinates
+        ok 5 - should produce coordinates that normalize cleanly with normalizeCoordinates
+          ---
+          duration_ms: 0.1817
+          type: 'test'
+          ...
+        1..5
+    ok 10 - Geolocation Utilities Integration
+      ---
+      duration_ms: 1.66473
+      type: 'suite'
+      ...
+    # Subtest: Reviewer Feedback Verification (PR \#36: Isolation, Sessions & Version Guards)
+        # Subtest: should keep real convoy members separate from simulated vehicles in state isolation
+        ok 1 - should keep real convoy members separate from simulated vehicles in state isolation
+          ---
+          duration_ms: 0.252955
+          type: 'test'
+          ...
+        # Subtest: should support multiple independent simulation sessions with unique session IDs and scoped vehicle IDs
+        ok 2 - should support multiple independent simulation sessions with unique session IDs and scoped vehicle IDs
+          ---
+          duration_ms: 0.304837
+          type: 'test'
+          ...
+        # Subtest: should preserve Session B vehicles and real members when stopping Session A
+        ok 3 - should preserve Session B vehicles and real members when stopping Session A
+          ---
+          duration_ms: 2.319152
+          type: 'test'
+          ...
+        # Subtest: should handle various teardown payload formats including backwards compatibility
+        ok 4 - should handle various teardown payload formats including backwards compatibility
+          ---
+          duration_ms: 0.225969
+          type: 'test'
+          ...
+        # Subtest: should discard location API responses that arrive after simulation starts
+        ok 5 - should discard location API responses that arrive after simulation starts
+          ---
+          duration_ms: 0.143159
+          type: 'test'
+          ...
+        # Subtest: should identify stale responses when requestId is behind currentRequestId
+        ok 6 - should identify stale responses when requestId is behind currentRequestId
+          ---
+          duration_ms: 0.105258
+          type: 'test'
+          ...
+        # Subtest: should mask coordinates correctly for session-scoped vehicles when Ghost Mode is enabled
+        ok 7 - should mask coordinates correctly for session-scoped vehicles when Ghost Mode is enabled
+          ---
+          duration_ms: 2.558207
+          type: 'test'
+          ...
+        # Subtest: should ensure SIMULATED_CAR_IDS fallback teardown cannot accidentally remove vehicles from another session
+        ok 8 - should ensure SIMULATED_CAR_IDS fallback teardown cannot accidentally remove vehicles from another session
+          ---
+          duration_ms: 0.31852
+          type: 'test'
+          ...
+        # Subtest: should isolate active session vehicles and exclude unrelated concurrent sessions in displayed vehicle selection
+        ok 9 - should isolate active session vehicles and exclude unrelated concurrent sessions in displayed vehicle selection
+          ---
+          duration_ms: 0.268628
+          type: 'test'
+          ...
+        1..9
+    ok 11 - Reviewer Feedback Verification (PR \#36: Isolation, Sessions & Version Guards)
+      ---
+      duration_ms: 6.841219
+      type: 'suite'
+      ...
+    1..11
+ok 29 - 4-Car Convoy Highway Simulator (Sprint 2 Issue \#3)
+  ---
+  duration_ms: 36.295563
+  type: 'suite'
+  ...
+# Subtest: resolveDestinationPhoto
+    # Subtest: prefers host-selected coverUrl over destination matching
+    ok 1 - prefers host-selected coverUrl over destination matching
+      ---
+      duration_ms: 1.179339
+      type: 'test'
+      ...
+    # Subtest: matches exact destinations such as Nashik and Goa
+    ok 2 - matches exact destinations such as Nashik and Goa
+      ---
+      duration_ms: 0.665828
+      type: 'test'
+      ...
+    # Subtest: matches by coordinates when destination text is generic
+    ok 3 - matches by coordinates when destination text is generic
+      ---
+      duration_ms: 1.014153
+      type: 'test'
+      ...
+    # Subtest: falls back to a nearby region photo with actualLocation when destination has no direct photo
+    ok 4 - falls back to a nearby region photo with actualLocation when destination has no direct photo
+      ---
+      duration_ms: 0.743099
+      type: 'test'
+      ...
+    # Subtest: falls back to the neutral travel photo when no destination or region matches
+    ok 5 - falls back to the neutral travel photo when no destination or region matches
+      ---
+      duration_ms: 0.30115
+      type: 'test'
+      ...
+    # Subtest: caches resolved photos for repeated lookups
+    ok 6 - caches resolved photos for repeated lookups
+      ---
+      duration_ms: 1.174132
+      type: 'test'
+      ...
+    1..6
+ok 30 - resolveDestinationPhoto
+  ---
+  duration_ms: 6.807568
+  type: 'suite'
+  ...
+# Subtest: destinations map to fitting scenes
+ok 31 - destinations map to fitting scenes
+  ---
+  duration_ms: 6.364234
+  type: 'test'
+  ...
+# Subtest: a trip always gets the same artwork
+ok 32 - a trip always gets the same artwork
+  ---
+  duration_ms: 0.879369
+  type: 'test'
+  ...
+# Subtest: Geolocation & GIS Utilities (Sprint 2)
+    # Subtest: Constants
+        # Subtest: should use standard Earth radius of 6371 km
+        ok 1 - should use standard Earth radius of 6371 km
+          ---
+          duration_ms: 1.039163
+          type: 'test'
+          ...
+        # Subtest: should have a default convoy lag threshold of 2.0 km
+        ok 2 - should have a default convoy lag threshold of 2.0 km
+          ---
+          duration_ms: 0.170666
+          type: 'test'
+          ...
+        1..2
+    ok 1 - Constants
+      ---
+      duration_ms: 3.024334
+      type: 'suite'
+      ...
+    # Subtest: normalizeCoordinates
+        # Subtest: should normalize { latitude, longitude } object
+        ok 1 - should normalize { latitude, longitude } object
+          ---
+          duration_ms: 1.359405
+          type: 'test'
+          ...
+        # Subtest: should normalize { lat, lng } object (Leaflet format)
+        ok 2 - should normalize { lat, lng } object (Leaflet format)
+          ---
+          duration_ms: 0.153688
+          type: 'test'
+          ...
+        # Subtest: should normalize [lat, lng] array format
+        ok 3 - should normalize [lat, lng] array format
+          ---
+          duration_ms: 0.130317
+          type: 'test'
+          ...
+        # Subtest: should return null for null, undefined, or empty values
+        ok 4 - should return null for null, undefined, or empty values
+          ---
+          duration_ms: 0.136216
+          type: 'test'
+          ...
+        # Subtest: should return null for out-of-range coordinates
+        ok 5 - should return null for out-of-range coordinates
+          ---
+          duration_ms: 0.121413
+          type: 'test'
+          ...
+        1..5
+    ok 2 - normalizeCoordinates
+      ---
+      duration_ms: 2.16272
+      type: 'suite'
+      ...
+    # Subtest: calculateHaversineDistance
+        # Subtest: should return 0 when both coordinates are identical
+        ok 1 - should return 0 when both coordinates are identical
+          ---
+          duration_ms: 0.225971
+          type: 'test'
+          ...
+        # Subtest: should calculate accurate distance for known real-world benchmark (London to Paris)
+        ok 2 - should calculate accurate distance for known real-world benchmark (London to Paris)
+          ---
+          duration_ms: 0.269046
+          type: 'test'
+          ...
+        # Subtest: should calculate accurate 1-degree distance along the Equator
+        ok 3 - should calculate accurate 1-degree distance along the Equator
+          ---
+          duration_ms: 0.122843
+          type: 'test'
+          ...
+        # Subtest: should handle interchangeable coordinate formats
+        ok 4 - should handle interchangeable coordinate formats
+          ---
+          duration_ms: 0.125463
+          type: 'test'
+          ...
+        # Subtest: should return null when any coordinate is invalid or missing
+        ok 5 - should return null when any coordinate is invalid or missing
+          ---
+          duration_ms: 0.291586
+          type: 'test'
+          ...
+        1..5
+    ok 3 - calculateHaversineDistance
+      ---
+      duration_ms: 1.221146
+      type: 'suite'
+      ...
+    # Subtest: calculateConvoyCentroid
+        # Subtest: should calculate the centroid of active convoy members
+        ok 1 - should calculate the centroid of active convoy members
+          ---
+          duration_ms: 0.3148
+          type: 'test'
+          ...
+        # Subtest: should exclude members in Ghost Mode or with null locations
+        ok 2 - should exclude members in Ghost Mode or with null locations
+          ---
+          duration_ms: 0.187214
+          type: 'test'
+          ...
+        # Subtest: should return null if no valid locations exist
+        ok 3 - should return null if no valid locations exist
+          ---
+          duration_ms: 0.115846
+          type: 'test'
+          ...
+        1..3
+    ok 4 - calculateConvoyCentroid
+      ---
+      duration_ms: 0.74749
+      type: 'suite'
+      ...
+    # Subtest: checkConvoyLag
+        # Subtest: should flag SAFE when separation is well within 2.0 km
+        ok 1 - should flag SAFE when separation is well within 2.0 km
+          ---
+          duration_ms: 0.391417
+          type: 'test'
+          ...
+        # Subtest: should flag LAGGING when separation is greater than 2.0 km
+        ok 2 - should flag LAGGING when separation is greater than 2.0 km
+          ---
+          duration_ms: 0.132605
+          type: 'test'
+          ...
+        # Subtest: should support custom threshold
+        ok 3 - should support custom threshold
+          ---
+          duration_ms: 0.147036
+          type: 'test'
+          ...
+        # Subtest: should calculate lag against a member list using convoy centroid
+        ok 4 - should calculate lag against a member list using convoy centroid
+          ---
+          duration_ms: 0.154425
+          type: 'test'
+          ...
+        # Subtest: should safely handle Ghost Mode without throwing
+        ok 5 - should safely handle Ghost Mode without throwing
+          ---
+          duration_ms: 0.101452
+          type: 'test'
+          ...
+        # Subtest: should safely handle missing member location or missing reference
+        ok 6 - should safely handle missing member location or missing reference
+          ---
+          duration_ms: 0.105
+          type: 'test'
+          ...
+        1..6
+    ok 5 - checkConvoyLag
+      ---
+      duration_ms: 1.24651
+      type: 'suite'
+      ...
+    # Subtest: getSpeedBasedPollingInterval
+        # Subtest: should return FAST interval (5s / 5000ms) for speed > 40 km/h
+        ok 1 - should return FAST interval (5s / 5000ms) for speed > 40 km/h
+          ---
+          duration_ms: 0.22893
+          type: 'test'
+          ...
+        # Subtest: should return MODERATE interval (15s / 15000ms) for speed 10–40 km/h
+        ok 2 - should return MODERATE interval (15s / 15000ms) for speed 10–40 km/h
+          ---
+          duration_ms: 0.09608
+          type: 'test'
+          ...
+        # Subtest: should return SLOW interval (30s / 30000ms) for speed < 10 km/h
+        ok 3 - should return SLOW interval (30s / 30000ms) for speed < 10 km/h
+          ---
+          duration_ms: 1.363283
+          type: 'test'
+          ...
+        # Subtest: should return FALLBACK interval for missing or invalid speed
+        ok 4 - should return FALLBACK interval for missing or invalid speed
+          ---
+          duration_ms: 0.122945
+          type: 'test'
+          ...
+        # Subtest: should return SLOW interval for negative speeds (stationary/sensor noise)
+        ok 5 - should return SLOW interval for negative speeds (stationary/sensor noise)
+          ---
+          duration_ms: 0.102716
+          type: 'test'
+          ...
+        1..5
+    ok 6 - getSpeedBasedPollingInterval
+      ---
+      duration_ms: 2.113112
+      type: 'suite'
+      ...
+    # Subtest: calculateBearing
+        # Subtest: should calculate 0° for due North
+        ok 1 - should calculate 0° for due North
+          ---
+          duration_ms: 0.354268
+          type: 'test'
+          ...
+        # Subtest: should calculate 90° for due East
+        ok 2 - should calculate 90° for due East
+          ---
+          duration_ms: 0.102915
+          type: 'test'
+          ...
+        # Subtest: should calculate 180° for due South
+        ok 3 - should calculate 180° for due South
+          ---
+          duration_ms: 0.096079
+          type: 'test'
+          ...
+        # Subtest: should calculate 270° for due West
+        ok 4 - should calculate 270° for due West
+          ---
+          duration_ms: 0.086656
+          type: 'test'
+          ...
+        # Subtest: should return null for invalid coordinates
+        ok 5 - should return null for invalid coordinates
+          ---
+          duration_ms: 0.130516
+          type: 'test'
+          ...
+        1..5
+    ok 7 - calculateBearing
+      ---
+      duration_ms: 0.973342
+      type: 'suite'
+      ...
+    # Subtest: formatDistance
+        # Subtest: should format distances < 1.0 km in meters
+        ok 1 - should format distances < 1.0 km in meters
+          ---
+          duration_ms: 0.220925
+          type: 'test'
+          ...
+        # Subtest: should format distances >= 1.0 km in kilometers
+        ok 2 - should format distances >= 1.0 km in kilometers
+          ---
+          duration_ms: 0.098032
+          type: 'test'
+          ...
+        # Subtest: should return "--" for null or undefined
+        ok 3 - should return "--" for null or undefined
+          ---
+          duration_ms: 0.075067
+          type: 'test'
+          ...
+        1..3
+    ok 8 - formatDistance
+      ---
+      duration_ms: 0.516261
+      type: 'suite'
+      ...
+    # Subtest: buildBroadcastTelemetryPayload & Ghost Mode Masking
+        # Subtest: should retain coordinates when Ghost Mode is OFF
+        ok 1 - should retain coordinates when Ghost Mode is OFF
+          ---
+          duration_ms: 0.485507
+          type: 'test'
+          ...
+        # Subtest: should mask coordinates to null before WebSocket broadcast when Ghost Mode is ON
+        ok 2 - should mask coordinates to null before WebSocket broadcast when Ghost Mode is ON
+          ---
+          duration_ms: 0.130895
+          type: 'test'
+          ...
+        # Subtest: should ensure the next scheduled ping reflects dynamically toggled Ghost Mode setting
+        ok 3 - should ensure the next scheduled ping reflects dynamically toggled Ghost Mode setting
+          ---
+          duration_ms: 0.187756
+          type: 'test'
+          ...
+        1..3
+    ok 9 - buildBroadcastTelemetryPayload & Ghost Mode Masking
+      ---
+      duration_ms: 0.928095
+      type: 'suite'
+      ...
+    # Subtest: getMemberLocationStatus & Realtime Telemetry Aging
+        # Subtest: should return fresh when ping is within 60 seconds
+        ok 1 - should return fresh when ping is within 60 seconds
+          ---
+          duration_ms: 0.315073
+          type: 'test'
+          ...
+        # Subtest: should transition to stale when ping is between 61s and 300s old
+        ok 2 - should transition to stale when ping is between 61s and 300s old
+          ---
+          duration_ms: 0.129841
+          type: 'test'
+          ...
+        # Subtest: should transition to unavailable when ping is older than 5 minutes (300s)
+        ok 3 - should transition to unavailable when ping is older than 5 minutes (300s)
+          ---
+          duration_ms: 0.100874
+          type: 'test'
+          ...
+        # Subtest: should always return hidden when member is in Ghost Mode regardless of age
+        ok 4 - should always return hidden when member is in Ghost Mode regardless of age
+          ---
+          duration_ms: 0.09892
+          type: 'test'
+          ...
+        1..4
+    ok 10 - getMemberLocationStatus & Realtime Telemetry Aging
+      ---
+      duration_ms: 0.791349
+      type: 'suite'
+      ...
+    # Subtest: getValidConvoyVehicles & Expired Ping Drop-Out (Regression Test)
+        # Subtest: should drop an expired vehicle from validVehicles, centroid, and leader when clock advances past 300 seconds
+        ok 1 - should drop an expired vehicle from validVehicles, centroid, and leader when clock advances past 300 seconds
+          ---
+          duration_ms: 0.434641
+          type: 'test'
+          ...
+        # Subtest: should drop a vehicle immediately if it toggles Ghost Mode or has null coordinates
+        ok 2 - should drop a vehicle immediately if it toggles Ghost Mode or has null coordinates
+          ---
+          duration_ms: 0.13469
+          type: 'test'
+          ...
+        1..2
+    ok 11 - getValidConvoyVehicles & Expired Ping Drop-Out (Regression Test)
+      ---
+      duration_ms: 0.668869
+      type: 'suite'
+      ...
+    # Subtest: Convoy Alert Deduplication & Hysteresis (Sprint 3 Issue \#43)
+        # Subtest: should define regroup threshold as 1.8 km and separation threshold as 2.0 km
+        ok 1 - should define regroup threshold as 1.8 km and separation threshold as 2.0 km
+          ---
+          duration_ms: 0.42684
+          type: 'test'
+          ...
+        # Subtest: should emit alert when vehicle newly crosses separation threshold (> 2.0 km)
+        ok 2 - should emit alert when vehicle newly crosses separation threshold (> 2.0 km)
+          ---
+          duration_ms: 0.244143
+          type: 'test'
+          ...
+        # Subtest: should NOT repeatedly emit alerts while vehicle remains separated across repeated ticks
+        ok 3 - should NOT repeatedly emit alerts while vehicle remains separated across repeated ticks
+          ---
+          duration_ms: 0.115467
+          type: 'test'
+          ...
+        # Subtest: should prevent alert flapping in the hysteresis zone (1.8 km to 2.0 km)
+        ok 4 - should prevent alert flapping in the hysteresis zone (1.8 km to 2.0 km)
+          ---
+          duration_ms: 0.11449
+          type: 'test'
+          ...
+        # Subtest: should reset alert state only when vehicle regroups below 1.8 km
+        ok 5 - should reset alert state only when vehicle regroups below 1.8 km
+          ---
+          duration_ms: 0.094027
+          type: 'test'
+          ...
+        # Subtest: should trigger a fresh alert when vehicle separates again after regrouping
+        ok 6 - should trigger a fresh alert when vehicle separates again after regrouping
+          ---
+          duration_ms: 0.086852
+          type: 'test'
+          ...
+        # Subtest: should track multiple vehicles independently in evaluateConvoyAlertRegistry
+        ok 7 - should track multiple vehicles independently in evaluateConvoyAlertRegistry
+          ---
+          duration_ms: 0.490007
+          type: 'test'
+          ...
+        # Subtest: should safely handle missing or null distances without throwing or triggering false alerts
+        ok 8 - should safely handle missing or null distances without throwing or triggering false alerts
+          ---
+          duration_ms: 0.149413
+          type: 'test'
+          ...
+        1..8
+    ok 12 - Convoy Alert Deduplication & Hysteresis (Sprint 3 Issue \#43)
+      ---
+      duration_ms: 1.976055
+      type: 'suite'
+      ...
+    1..12
+ok 33 - Geolocation & GIS Utilities (Sprint 2)
+  ---
+  duration_ms: 17.552746
+  type: 'suite'
+  ...
+# Subtest: members count as sharing live only after a recent server-relayed ping
+ok 34 - members count as sharing live only after a recent server-relayed ping
+  ---
+  duration_ms: 0.233946
+  type: 'test'
+  ...
+# Subtest: a delayed visible ping cannot restore a Ghost Mode marker
+ok 35 - a delayed visible ping cannot restore a Ghost Mode marker
+  ---
+  duration_ms: 3.670507
+  type: 'test'
+  ...
+# Subtest: stopping GPS suppresses pending requests even after sharing restarts
+ok 36 - stopping GPS suppresses pending requests even after sharing restarts
+  ---
+  duration_ms: 1.288718
+  type: 'test'
+  ...
+# Subtest: a completed older ping cannot replace a newer location
+ok 37 - a completed older ping cannot replace a newer location
+  ---
+  duration_ms: 0.181991
+  type: 'test'
+  ...
+# Subtest: a rejected ping triggers error handling without broadcasting coordinates
+ok 38 - a rejected ping triggers error handling without broadcasting coordinates
+  ---
+  duration_ms: 0.141714
+  type: 'test'
+  ...
+# Subtest: a ping accepted after its realtime channel changes is discarded
+ok 39 - a ping accepted after its realtime channel changes is discarded
+  ---
+  duration_ms: 0.177618
+  type: 'test'
+  ...
+# Subtest: GPS speed 75 submits at 5000 ms intervals
+ok 40 - GPS speed 75 submits at 5000 ms intervals
+  ---
+  duration_ms: 0.202332
+  type: 'test'
+  ...
+# Subtest: GPS speed 25 submits at 15000 ms intervals
+ok 41 - GPS speed 25 submits at 15000 ms intervals
+  ---
+  duration_ms: 0.079147
+  type: 'test'
+  ...
+# Subtest: GPS speed 0 submits at 30000 ms intervals
+ok 42 - GPS speed 0 submits at 30000 ms intervals
+  ---
+  duration_ms: 0.060658
+  type: 'test'
+  ...
+# Subtest: GPS speed null submits at 15000 ms intervals
+ok 43 - GPS speed null submits at 15000 ms intervals
+  ---
+  duration_ms: 0.062961
+  type: 'test'
+  ...
+# Subtest: privacy updates bypass GPS throttling and stopping resets the first fix
+ok 44 - privacy updates bypass GPS throttling and stopping resets the first fix
+  ---
+  duration_ms: 0.522924
+  type: 'test'
+  ...
+# Subtest: calendar exports all-day and local time stops, escaping and folding UTF-8 text
+ok 45 - calendar exports all-day and local time stops, escaping and folding UTF-8 text
+  ---
+  duration_ms: 5.851719
+  type: 'test'
+  ...
+# Subtest: does not skip an unlocated stop when estimating adjacent legs
+ok 46 - does not skip an unlocated stop when estimating adjacent legs
+  ---
+  duration_ms: 2.688191
+  type: 'test'
+  ...
+# Subtest: labels routed distances, straight-line fallbacks, and failed requests separately
+ok 47 - labels routed distances, straight-line fallbacks, and failed requests separately
+  ---
+  duration_ms: 0.825913
+  type: 'test'
+  ...
+# Subtest: toLatLng validates ranges, rounds, and rejects (0, 0) and blanks
+ok 48 - toLatLng validates ranges, rounds, and rejects (0, 0) and blanks
+  ---
+  duration_ms: 3.869856
+  type: 'test'
+  ...
+# Subtest: normalizeLongitude wraps panned-around-the-world values
+ok 49 - normalizeLongitude wraps panned-around-the-world values
+  ---
+  duration_ms: 0.227567
+  type: 'test'
+  ...
+# Subtest: parseCoordinateText accepts pasted coordinates only
+ok 50 - parseCoordinateText accepts pasted coordinates only
+  ---
+  duration_ms: 0.449171
+  type: 'test'
+  ...
+# Subtest: buildPickedLocation falls back to coordinates for an unnamed pin and trims long text
+ok 51 - buildPickedLocation falls back to coordinates for an unnamed pin and trims long text
+  ---
+  duration_ms: 0.377675
+  type: 'test'
+  ...
+# Subtest: starting twice for the same trip keeps exactly one watcher
+ok 52 - starting twice for the same trip keeps exactly one watcher
+  ---
+  duration_ms: 1.696098
+  type: 'test'
+  ...
+# Subtest: a fix makes the session live and posts a ping to the server
+ok 53 - a fix makes the session live and posts a ping to the server
+  ---
+  duration_ms: 7.622701
+  type: 'test'
+  ...
+# Subtest: stop clears the watcher and later fixes are ignored
+ok 54 - stop clears the watcher and later fixes are ignored
+  ---
+  duration_ms: 0.710325
+  type: 'test'
+  ...
+# Subtest: switching to another trip replaces the watcher instead of adding one
+ok 55 - switching to another trip replaces the watcher instead of adding one
+  ---
+  duration_ms: 0.168518
+  type: 'test'
+  ...
+# Subtest: Ghost Mode can be set while sharing is off and survives start/stop
+ok 56 - Ghost Mode can be set while sharing is off and survives start/stop
+  ---
+  duration_ms: 1.082375
+  type: 'test'
+  ...
+# Subtest: turning Ghost Mode on while live immediately sends a masked ping
+ok 57 - turning Ghost Mode on while live immediately sends a masked ping
+  ---
+  duration_ms: 0.676486
+  type: 'test'
+  ...
+# Subtest: freshness uses the device timestamp and privacy updates have their own send order
+ok 58 - freshness uses the device timestamp and privacy updates have their own send order
+  ---
+  duration_ms: 0.654632
+  type: 'test'
+  ...
+# Subtest: permission denied stops sharing for good
+ok 59 - permission denied stops sharing for good
+  ---
+  duration_ms: 0.250936
+  type: 'test'
+  ...
+# Subtest: timeouts keep the watcher running and recover on the next fix
+ok 60 - timeouts keep the watcher running and recover on the next fix
+  ---
+  duration_ms: 0.903644
+  type: 'test'
+  ...
+# Subtest: the server ending the trip stops sharing
+ok 61 - the server ending the trip stops sharing
+  ---
+  duration_ms: 2.159091
+  type: 'test'
+  ...
+# Subtest: losing membership stops sharing; network errors only flag a sync problem
+ok 62 - losing membership stops sharing; network errors only flag a sync problem
+  ---
+  duration_ms: 1.92718
+  type: 'test'
+  ...
+# Subtest: missing geolocation support is reported without a watcher
+ok 63 - missing geolocation support is reported without a watcher
+  ---
+  duration_ms: 0.210894
+  type: 'test'
+  ...
+# Subtest: helpers
+ok 64 - helpers
+  ---
+  duration_ms: 1.070259
+  type: 'test'
+  ...
+# Subtest: amounts use their own currency, never a hard-coded dollar sign
+ok 65 - amounts use their own currency, never a hard-coded dollar sign
+  ---
+  duration_ms: 22.546246
+  type: 'test'
+  ...
+# Subtest: balances carry a clear sign
+ok 66 - balances carry a clear sign
+  ---
+  duration_ms: 1.800407
+  type: 'test'
+  ...
+# Subtest: offline identity is restored only for the exact currently authenticated Supabase user
+ok 67 - offline identity is restored only for the exact currently authenticated Supabase user
+  ---
+  duration_ms: 2.629561
+  type: 'test'
+  ...
+# Subtest: incomplete offline identity mappings are rejected
+ok 68 - incomplete offline identity mappings are rejected
+  ---
+  duration_ms: 0.309769
+  type: 'test'
+  ...
+# Subtest: offline refresh failure restores only the last verified active account
+ok 69 - offline refresh failure restores only the last verified active account
+  ---
+  duration_ms: 0.445141
+  type: 'test'
+  ...
+# Subtest: trip cache keys include both the authenticated user and trip identity
+ok 70 - trip cache keys include both the authenticated user and trip identity
+  ---
+  duration_ms: 1.670465
+  type: 'test'
+  ...
+# Subtest: trip details are isolated between users with the same trip id
+ok 71 - trip details are isolated between users with the same trip id
+  ---
+  duration_ms: 0.641219
+  type: 'test'
+  ...
+# Subtest: trip overview lists are scoped to the authenticated user
+ok 72 - trip overview lists are scoped to the authenticated user
+  ---
+  duration_ms: 1.314953
+  type: 'test'
+  ...
+# Subtest: logout cleanup removes only the selected user cache
+ok 73 - logout cleanup removes only the selected user cache
+  ---
+  duration_ms: 0.610968
+  type: 'test'
+  ...
+# Subtest: plan snapshots exclude unexpected data and follow trip eviction and sign-out
+ok 74 - plan snapshots exclude unexpected data and follow trip eviction and sign-out
+  ---
+  duration_ms: 0.625025
+  type: 'test'
+  ...
+# Subtest: TripResponse allowlist preserves static meeting-point coordinates and excludes nested live data
+ok 75 - TripResponse allowlist preserves static meeting-point coordinates and excludes nested live data
+  ---
+  duration_ms: 0.238256
+  type: 'test'
+  ...
+# Subtest: array snapshots apply the allowlist independently to every trip record
+ok 76 - array snapshots apply the allowlist independently to every trip record
+  ---
+  duration_ms: 0.14359
+  type: 'test'
+  ...
+# Subtest: cache rejects snapshots without a user identity
+ok 77 - cache rejects snapshots without a user identity
+  ---
+  duration_ms: 0.326281
+  type: 'test'
+  ...
+# Subtest: refreshing the overview prunes only trips missing from that account
+ok 78 - refreshing the overview prunes only trips missing from that account
+  ---
+  duration_ms: 0.380352
+  type: 'test'
+  ...
+# Subtest: offline plan restores the next stop only for the current identity
+ok 79 - offline plan restores the next stop only for the current identity
+  ---
+  duration_ms: 3.446707
+  type: 'test'
+  ...
+# Subtest: offline overview hydrates the actual saved trip list without calling API
+ok 80 - offline overview hydrates the actual saved trip list without calling API
+  ---
+  duration_ms: 0.651893
+  type: 'test'
+  ...
+# Subtest: offline details hydrates saved TripResponse and retains static meeting point coordinates
+ok 81 - offline details hydrates saved TripResponse and retains static meeting point coordinates
+  ---
+  duration_ms: 0.453973
+  type: 'test'
+  ...
+# Subtest: missing cache is not represented as an empty saved overview
+ok 82 - missing cache is not represented as an empty saved overview
+  ---
+  duration_ms: 0.200182
+  type: 'test'
+  ...
+# Subtest: authorization failure never falls back to stale private cached details
+ok 83 - authorization failure never falls back to stale private cached details
+  ---
+  duration_ms: 0.283538
+  type: 'test'
+  ...
+# Subtest: late response after account switch cannot repopulate previous user cache
+ok 84 - late response after account switch cannot repopulate previous user cache
+  ---
+  duration_ms: 0.245051
+  type: 'test'
+  ...
+# Subtest: cold offline queries hydrate list and detail snapshots through TanStack Query
+ok 85 - cold offline queries hydrate list and detail snapshots through TanStack Query
+  ---
+  duration_ms: 9.41164
+  type: 'test'
+  ...
+# Subtest: an authoritative 403 removes the saved trip and its offline overview entry
+ok 86 - an authoritative 403 removes the saved trip and its offline overview entry
+  ---
+  duration_ms: 0.426497
+  type: 'test'
+  ...
+# Subtest: an authoritative 404 removes the saved trip and its offline overview entry
+ok 87 - an authoritative 404 removes the saved trip and its offline overview entry
+  ---
+  duration_ms: 0.162564
+  type: 'test'
+  ...
+# Subtest: live GPS uses a private, receive-only channel scoped to the trip epoch
+ok 88 - live GPS uses a private, receive-only channel scoped to the trip epoch
+  ---
+  duration_ms: 2.049829
+  type: 'test'
+  ...
+# Subtest: the lifecycle channel is private
+ok 89 - the lifecycle channel is private
+  ---
+  duration_ms: 0.326721
+  type: 'test'
+  ...
+# Subtest: topics match the exact formats the database policies authorize
+ok 90 - topics match the exact formats the database policies authorize
+  ---
+  duration_ms: 0.338222
+  type: 'test'
+  ...
+# Subtest: no simulation channel exists: the dev simulation never uses Realtime
+ok 91 - no simulation channel exists: the dev simulation never uses Realtime
+  ---
+  duration_ms: 0.401587
+  type: 'test'
+  ...
+# Subtest: SOS alert deduplication and map marker building
+    # Subtest: deduplicates alerts by sos.id and drops cancelled/resolved alerts
+    ok 1 - deduplicates alerts by sos.id and drops cancelled/resolved alerts
+      ---
+      duration_ms: 2.209676
+      type: 'test'
+      ...
+    # Subtest: supports multiple simultaneous SOS alerts on the map and filters invalid coordinates
+    ok 2 - supports multiple simultaneous SOS alerts on the map and filters invalid coordinates
+      ---
+      duration_ms: 0.527413
+      type: 'test'
+      ...
+    # Subtest: updates existing cached alert with latest server response including newer updated_at on acknowledgement
+    ok 3 - updates existing cached alert with latest server response including newer updated_at on acknowledgement
+      ---
+      duration_ms: 0.240634
+      type: 'test'
+      ...
+    # Subtest: removes cancelled or resolved alerts immediately via removeSosAlertById and upsertSosAlert
+    ok 4 - removes cancelled or resolved alerts immediately via removeSosAlertById and upsertSosAlert
+      ---
+      duration_ms: 0.2183
+      type: 'test'
+      ...
+    # Subtest: classifies Postgres Changes payloads accurately
+    ok 5 - classifies Postgres Changes payloads accurately
+      ---
+      duration_ms: 0.275247
+      type: 'test'
+      ...
+    1..5
+ok 92 - SOS alert deduplication and map marker building
+  ---
+  duration_ms: 4.792396
+  type: 'suite'
+  ...
+# Subtest: Supabase Realtime SOS receiver controller
+    # Subtest: subscribes to trip-specific Broadcast and Postgres Changes channels and refetches on SUBSCRIBED
+    ok 1 - subscribes to trip-specific Broadcast and Postgres Changes channels and refetches on SUBSCRIBED
+      ---
+      duration_ms: 24.668302
+      type: 'test'
+      ...
+    # Subtest: deduplicates duplicate Broadcast and Postgres Changes events for the same alert
+    ok 2 - deduplicates duplicate Broadcast and Postgres Changes events for the same alert
+      ---
+      duration_ms: 0.770203
+      type: 'test'
+      ...
+    # Subtest: removes SOS markers immediately on cancellation and resolution
+    ok 3 - removes SOS markers immediately on cancellation and resolution
+      ---
+      duration_ms: 0.360886
+      type: 'test'
+      ...
+    # Subtest: recovers a missed refresh after the matching Realtime delivery was deduplicated
+    ok 4 - recovers a missed refresh after the matching Realtime delivery was deduplicated
+      ---
+      duration_ms: 3.086667
+      type: 'test'
+      ...
+    # Subtest: keeps SOS banner and map pin visible when closure broadcast arrives if server still shows active or refresh fails
+    ok 5 - keeps SOS banner and map pin visible when closure broadcast arrives if server still shows active or refresh fails
+      ---
+      duration_ms: 1.568455
+      type: 'test'
+      ...
+    # Subtest: cleans up subscription on trip switch/unmount and handles API errors safely
+    ok 6 - cleans up subscription on trip switch/unmount and handles API errors safely
+      ---
+      duration_ms: 2.227516
+      type: 'test'
+      ...
+    1..6
+ok 93 - Supabase Realtime SOS receiver controller
+  ---
+  duration_ms: 33.155794
+  type: 'suite'
+  ...
+# Subtest: SOS sender trigger controller (2s hold + 5s cancel window)
+    # Subtest: rejects a short tap (<2000ms) and clears timers cleanly
+    ok 1 - rejects a short tap (<2000ms) and clears timers cleanly
+      ---
+      duration_ms: 1.301781
+      type: 'test'
+      ...
+    # Subtest: arms into 5s cancel countdown after 2s hold and cancels cleanly within 5s
+    ok 2 - arms into 5s cancel countdown after 2s hold and cancels cleanly within 5s
+      ---
+      duration_ms: 0.274831
+      type: 'test'
+      ...
+    # Subtest: dispatches exactly once after the 5s cancel window elapses
+    ok 3 - dispatches exactly once after the 5s cancel window elapses
+      ---
+      duration_ms: 0.190159
+      type: 'test'
+      ...
+    # Subtest: supports immediate send during countdown without duplicate dispatches
+    ok 4 - supports immediate send during countdown without duplicate dispatches
+      ---
+      duration_ms: 0.137023
+      type: 'test'
+      ...
+    # Subtest: clears all pending timers on dispose()
+    ok 5 - clears all pending timers on dispose()
+      ---
+      duration_ms: 0.165978
+      type: 'test'
+      ...
+    1..5
+ok 94 - SOS sender trigger controller (2s hold + 5s cancel window)
+  ---
+  duration_ms: 2.993872
+  type: 'suite'
+  ...
+# Subtest: Offline SOS SMS draft and coordinate extraction
+    # Subtest: validates real GPS coordinates and rejects placeholders
+    ok 1 - validates real GPS coordinates and rejects placeholders
+      ---
+      duration_ms: 2.062785
+      type: 'test'
+      ...
+    # Subtest: formats SMS draft with GPS coordinates and maps link
+    ok 2 - formats SMS draft with GPS coordinates and maps link
+      ---
+      duration_ms: 0.354771
+      type: 'test'
+      ...
+    # Subtest: revalidates GPS at SMS-app opening time and never carries an expired cached fix into the URI
+    ok 3 - revalidates GPS at SMS-app opening time and never carries an expired cached fix into the URI
+      ---
+      duration_ms: 0.746436
+      type: 'test'
+      ...
+    # Subtest: builds safe fallback SMS text when coordinates are unavailable
+    ok 4 - builds safe fallback SMS text when coordinates are unavailable
+      ---
+      duration_ms: 0.102086
+      type: 'test'
+      ...
+    # Subtest: rejects expired, missing-timestamp, or invalid GPS fixes in extractFreshSosCoordinates and SMS drafts
+    ok 5 - rejects expired, missing-timestamp, or invalid GPS fixes in extractFreshSosCoordinates and SMS drafts
+      ---
+      duration_ms: 0.25382
+      type: 'test'
+      ...
+    1..5
+ok 95 - Offline SOS SMS draft and coordinate extraction
+  ---
+  duration_ms: 3.691622
+  type: 'suite'
+  ...
+# Subtest: Server-confirmed SOS dispatch & siren helper
+    # Subtest: configures a private, receive-only SOS channel and an RLS-checked postgres_changes filter
+    ok 1 - configures a private, receive-only SOS channel and an RLS-checked postgres_changes filter
+      ---
+      duration_ms: 0.191969
+      type: 'test'
+      ...
+    # Subtest: confirms only what the server guarantees
+    ok 2 - confirms only what the server guarantees
+      ---
+      duration_ms: 0.17213
+      type: 'test'
+      ...
+    # Subtest: syncs Supabase Realtime auth token safely
+    ok 3 - syncs Supabase Realtime auth token safely
+      ---
+      duration_ms: 0.195963
+      type: 'test'
+      ...
+    # Subtest: saves the SOS through the API and never broadcasts from the browser
+    ok 4 - saves the SOS through the API and never broadcasts from the browser
+      ---
+      duration_ms: 0.209559
+      type: 'test'
+      ...
+    # Subtest: rejects an API response without a saved alert
+    ok 5 - rejects an API response without a saved alert
+      ---
+      duration_ms: 0.457313
+      type: 'test'
+      ...
+    # Subtest: fetches authorized alert details on minimal broadcast receipt instead of trusting payload data
+    ok 6 - fetches authorized alert details on minimal broadcast receipt instead of trusting payload data
+      ---
+      duration_ms: 0.20904
+      type: 'test'
+      ...
+    # Subtest: surfaces API failures so the offline SMS fallback can open
+    ok 7 - surfaces API failures so the offline SMS fallback can open
+      ---
+      duration_ms: 0.17025
+      type: 'test'
+      ...
+    # Subtest: starts and stops Web Audio siren cleanly and tolerates missing AudioContext
+    ok 8 - starts and stops Web Audio siren cleanly and tolerates missing AudioContext
+      ---
+      duration_ms: 0.425101
+      type: 'test'
+      ...
+    1..8
+ok 96 - Server-confirmed SOS dispatch & siren helper
+  ---
+  duration_ms: 2.255912
+  type: 'suite'
+  ...
+# Subtest: storage files open the signed link
+ok 97 - storage files open the signed link
+  ---
+  duration_ms: 3.591385
+  type: 'test'
+  ...
+# Subtest: database files fall back to the API download on 409
+ok 98 - database files fall back to the API download on 409
+  ---
+  duration_ms: 0.381932
+  type: 'test'
+  ...
+# Subtest: other link errors are surfaced, not hidden by a fallback
+ok 99 - other link errors are surfaced, not hidden by a fallback
+  ---
+  duration_ms: 0.411977
+  type: 'test'
+  ...
+# Subtest: links that are not our Supabase signed URLs are never opened
+ok 100 - links that are not our Supabase signed URLs are never opened
+  ---
+  duration_ms: 0.424589
+  type: 'test'
+  ...
+# Subtest: validateTripFile rejects empty and oversized files and accepts valid sizes
+ok 101 - validateTripFile rejects empty and oversized files and accepts valid sizes
+  ---
+  duration_ms: 2.928259
+  type: 'test'
+  ...
+# Subtest: canDeleteTripFile enforces writable trip and uploader or host authorization
+ok 102 - canDeleteTripFile enforces writable trip and uploader or host authorization
+  ---
+  duration_ms: 0.24489
+  type: 'test'
+  ...
+# Subtest: formatFileSizeKiB rounds to at least 1 KiB
+ok 103 - formatFileSizeKiB rounds to at least 1 KiB
+  ---
+  duration_ms: 0.147706
+  type: 'test'
+  ...
+# Subtest: indexJournalPhotos filters only supported photo extensions and maps by id
+ok 104 - indexJournalPhotos filters only supported photo extensions and maps by id
+  ---
+  duration_ms: 1.129022
+  type: 'test'
+  ...
+# Subtest: buildJournalPayload converts selected photo ids to numbers
+ok 105 - buildJournalPayload converts selected photo ids to numbers
+  ---
+  duration_ms: 0.210746
+  type: 'test'
+  ...
+# Subtest: Sprint 3 Trip Overview & Glance Card Utilities
+    # Subtest: formatPingAge
+        # Subtest: formats seconds, minutes, and hours cleanly
+        ok 1 - formats seconds, minutes, and hours cleanly
+          ---
+          duration_ms: 0.941573
+          type: 'test'
+          ...
+        # Subtest: returns null for missing or invalid timestamps
+        ok 2 - returns null for missing or invalid timestamps
+          ---
+          duration_ms: 0.182121
+          type: 'test'
+          ...
+        1..2
+    ok 1 - formatPingAge
+      ---
+      duration_ms: 2.016039
+      type: 'suite'
+      ...
+    # Subtest: formatMemberGlanceStatus
+        # Subtest: formats fresh, stale, unavailable, and hidden (Ghost) states accurately
+        ok 1 - formats fresh, stale, unavailable, and hidden (Ghost) states accurately
+          ---
+          duration_ms: 0.390252
+          type: 'test'
+          ...
+        1..1
+    ok 2 - formatMemberGlanceStatus
+      ---
+      duration_ms: 0.493805
+      type: 'suite'
+      ...
+    # Subtest: formatMemberGlanceDistance
+        # Subtest: formats fresh distance, stale distance, missing position, and ghost mode safely
+        ok 1 - formats fresh distance, stale distance, missing position, and ghost mode safely
+          ---
+          duration_ms: 0.569852
+          type: 'test'
+          ...
+        1..1
+    ok 3 - formatMemberGlanceDistance
+      ---
+      duration_ms: 0.667232
+      type: 'suite'
+      ...
+    # Subtest: formatRsvpDeadline
+        # Subtest: detects open, closed, and unset deadlines
+        ok 1 - detects open, closed, and unset deadlines
+          ---
+          duration_ms: 16.327442
+          type: 'test'
+          ...
+        1..1
+    ok 4 - formatRsvpDeadline
+      ---
+      duration_ms: 16.532602
+      type: 'suite'
+      ...
+    # Subtest: buildTripGlanceSummary
+        # Subtest: aggregates RSVP counts and convoy stale/missing/ghost snapshots
+        ok 1 - aggregates RSVP counts and convoy stale/missing/ghost snapshots
+          ---
+          duration_ms: 1.67747
+          type: 'test'
+          ...
+        1..1
+    ok 5 - buildTripGlanceSummary
+      ---
+      duration_ms: 1.797703
+      type: 'suite'
+      ...
+    # Subtest: validateMeetingPointInput
+        # Subtest: rejects blank or whitespace-only coordinates instead of coercing to 0
+        ok 1 - rejects blank or whitespace-only coordinates instead of coercing to 0
+          ---
+          duration_ms: 0.517954
+          type: 'test'
+          ...
+        # Subtest: allows explicitly entered 0 for latitude or longitude
+        ok 2 - allows explicitly entered 0 for latitude or longitude
+          ---
+          duration_ms: 0.182567
+          type: 'test'
+          ...
+        # Subtest: rejects (0, 0) Null Island consistently with route map validation
+        ok 3 - rejects (0, 0) Null Island consistently with route map validation
+          ---
+          duration_ms: 0.134113
+          type: 'test'
+          ...
+        # Subtest: rejects out-of-range coordinates and blank names
+        ok 4 - rejects out-of-range coordinates and blank names
+          ---
+          duration_ms: 0.112458
+          type: 'test'
+          ...
+        # Subtest: preserves validated meeting-point snapshot for ended trips
+        ok 5 - preserves validated meeting-point snapshot for ended trips
+          ---
+          duration_ms: 0.375222
+          type: 'test'
+          ...
+        1..5
+    ok 6 - validateMeetingPointInput
+      ---
+      duration_ms: 1.526511
+      type: 'suite'
+      ...
+    1..6
+ok 106 - Sprint 3 Trip Overview & Glance Card Utilities
+  ---
+  duration_ms: 23.852268
+  type: 'suite'
+  ...
+# Subtest: Realtime refreshes only the user-scoped trip query on subscribe and row events
+ok 107 - Realtime refreshes only the user-scoped trip query on subscribe and row events
+  ---
+  duration_ms: 2.48476
+  type: 'test'
+  ...
+# Subtest: Realtime cleanup removes the old channel and a replacement subscription supports reconnect
+ok 108 - Realtime cleanup removes the old channel and a replacement subscription supports reconnect
+  ---
+  duration_ms: 0.373753
+  type: 'test'
+  ...
+# Subtest: membership changes also refresh the roster, RSVPs and trip list
+ok 109 - membership changes also refresh the roster, RSVPs and trip list
+  ---
+  duration_ms: 0.178365
+  type: 'test'
+  ...
+# Subtest: the lifecycle channel only listens for server broadcasts
+ok 110 - the lifecycle channel only listens for server broadcasts
+  ---
+  duration_ms: 0.214736
+  type: 'test'
+  ...
+# Subtest: area changes refetch only that area for this trip, whatever the id type
+ok 111 - area changes refetch only that area for this trip, whatever the id type
+  ---
+  duration_ms: 0.21968
+  type: 'test'
+  ...
+# Subtest: buildBookingPayload normalizes optional fields without stop_id
+ok 112 - buildBookingPayload normalizes optional fields without stop_id
+  ---
+  duration_ms: 2.7608
+  type: 'test'
+  ...
+# Subtest: buildTransportPayload trims text fields and preserves IANA zones
+ok 113 - buildTransportPayload trims text fields and preserves IANA zones
+  ---
+  duration_ms: 0.202086
+  type: 'test'
+  ...
+# Subtest: time and date formatters strip seconds safely
+ok 114 - time and date formatters strip seconds safely
+  ---
+  duration_ms: 0.283427
+  type: 'test'
+  ...
+# Subtest: extractApiErrorDetail handles FastAPI string and validation arrays
+ok 115 - extractApiErrorDetail handles FastAPI string and validation arrays
+  ---
+  duration_ms: 0.138289
+  type: 'test'
+  ...
+# Subtest: tripRouteUtils
+    # Subtest: resolveTripDestination
+        # Subtest: returns validated meeting-point coordinates and name
+        ok 1 - returns validated meeting-point coordinates and name
+          ---
+          duration_ms: 1.940857
+          type: 'test'
+          ...
+        # Subtest: falls back to trip.destination when meeting_point_name is blank
+        ok 2 - falls back to trip.destination when meeting_point_name is blank
+          ---
+          duration_ms: 0.239969
+          type: 'test'
+          ...
+        # Subtest: returns null when meeting-point coordinates are missing or invalid (never geocodes text)
+        ok 3 - returns null when meeting-point coordinates are missing or invalid (never geocodes text)
+          ---
+          duration_ms: 0.136807
+          type: 'test'
+          ...
+        1..3
+    ok 1 - resolveTripDestination
+      ---
+      duration_ms: 3.177299
+      type: 'suite'
+      ...
+    # Subtest: resolveRouteOrigin
+        # Subtest: prefers the current user live location over the convoy leader
+        ok 1 - prefers the current user live location over the convoy leader
+          ---
+          duration_ms: 1.163046
+          type: 'test'
+          ...
+        # Subtest: falls back to convoy leader when current user is in Ghost Mode or unavailable
+        ok 2 - falls back to convoy leader when current user is in Ghost Mode or unavailable
+          ---
+          duration_ms: 0.484464
+          type: 'test'
+          ...
+        # Subtest: rejects stale, ghost, and unavailable coordinates instead of treating them as live
+        ok 3 - rejects stale, ghost, and unavailable coordinates instead of treating them as live
+          ---
+          duration_ms: 2.491561
+          type: 'test'
+          ...
+        # Subtest: follows ConvoyTracker leader selection instead of automatically selecting the trip host
+        ok 4 - follows ConvoyTracker leader selection instead of automatically selecting the trip host
+          ---
+          duration_ms: 0.268926
+          type: 'test'
+          ...
+        # Subtest: falls back to the fastest valid vehicle when a designated leader is in Ghost Mode
+        ok 5 - falls back to the fastest valid vehicle when a designated leader is in Ghost Mode
+          ---
+          duration_ms: 0.279366
+          type: 'test'
+          ...
+        1..5
+    ok 2 - resolveRouteOrigin
+      ---
+      duration_ms: 4.933544
+      type: 'suite'
+      ...
+    # Subtest: convertGeoJsonLineStringToLatLngs
+        # Subtest: converts GeoJSON [longitude, latitude] into Leaflet [latitude, longitude]
+        ok 1 - converts GeoJSON [longitude, latitude] into Leaflet [latitude, longitude]
+          ---
+          duration_ms: 0.270937
+          type: 'test'
+          ...
+        # Subtest: returns empty array for invalid, non-LineString, or incomplete geometries
+        ok 2 - returns empty array for invalid, non-LineString, or incomplete geometries
+          ---
+          duration_ms: 0.129967
+          type: 'test'
+          ...
+        1..2
+    ok 3 - convertGeoJsonLineStringToLatLngs
+      ---
+      duration_ms: 0.499626
+      type: 'suite'
+      ...
+    # Subtest: buildRouteRenderState (both render paths and edge states)
+        # Subtest: renders successful OSRM road route without fallback warning
+        ok 1 - renders successful OSRM road route without fallback warning
+          ---
+          duration_ms: 0.394728
+          type: 'test'
+          ...
+        # Subtest: renders straight_line fallback with explicit fallback label and omits unavailable metrics
+        ok 2 - renders straight_line fallback with explicit fallback label and omits unavailable metrics
+          ---
+          duration_ms: 0.132427
+          type: 'test'
+          ...
+        # Subtest: distinguishes unexpected API errors from valid straight_line fallback responses
+        ok 3 - distinguishes unexpected API errors from valid straight_line fallback responses
+          ---
+          duration_ms: 0.179005
+          type: 'test'
+          ...
+        # Subtest: handles missing destination, missing origin, loading, and invalid geometry
+        ok 4 - handles missing destination, missing origin, loading, and invalid geometry
+          ---
+          duration_ms: 0.126618
+          type: 'test'
+          ...
+        1..4
+    ok 4 - buildRouteRenderState (both render paths and edge states)
+      ---
+      duration_ms: 0.977863
+      type: 'suite'
+      ...
+    # Subtest: buildSimulatedTimeoutRouteResponse (pair demo parity)
+        # Subtest: produces straight_line response keeping identical origin and destination coordinates
+        ok 1 - produces straight_line response keeping identical origin and destination coordinates
+          ---
+          duration_ms: 0.267547
+          type: 'test'
+          ...
+        1..1
+    ok 5 - buildSimulatedTimeoutRouteResponse (pair demo parity)
+      ---
+      duration_ms: 0.339282
+      type: 'suite'
+      ...
+    # Subtest: formatRouteDistance and formatRouteDuration
+        # Subtest: formats positive values and rejects null/negative values
+        ok 1 - formats positive values and rejects null/negative values
+          ---
+          duration_ms: 0.116967
+          type: 'test'
+          ...
+        1..1
+    ok 6 - formatRouteDistance and formatRouteDuration
+      ---
+      duration_ms: 0.178957
+      type: 'suite'
+      ...
+    1..6
+ok 116 - tripRouteUtils
+  ---
+  duration_ms: 11.047077
+  type: 'suite'
+  ...
+# Subtest: RSVP submission is blocked in offline read-only mode before its API callback runs
+ok 117 - RSVP submission is blocked in offline read-only mode before its API callback runs
+  ---
+  duration_ms: 2.209
+  type: 'test'
+  ...
+# Subtest: deadline save is blocked in offline read-only mode before its API callback runs
+ok 118 - deadline save is blocked in offline read-only mode before its API callback runs
+  ---
+  duration_ms: 0.134587
+  type: 'test'
+  ...
+# Subtest: deadline clear is blocked in offline read-only mode before its API callback runs
+ok 119 - deadline clear is blocked in offline read-only mode before its API callback runs
+  ---
+  duration_ms: 0.086483
+  type: 'test'
+  ...
+# Subtest: RSVP writes are allowed after leaving offline read-only mode
+ok 120 - RSVP writes are allowed after leaving offline read-only mode
+  ---
+  duration_ms: 0.121195
+  type: 'test'
+  ...
+# Subtest: phases follow the backend end-of-trip rule
+ok 121 - phases follow the backend end-of-trip rule
+  ---
+  duration_ms: 2.831425
+  type: 'test'
+  ...
+# Subtest: labels explain timing in plain words
+ok 122 - labels explain timing in plain words
+  ---
+  duration_ms: 1.14716
+  type: 'test'
+  ...
+# Subtest: dates read naturally
+ok 123 - dates read naturally
+  ---
+  duration_ms: 0.362589
+  type: 'test'
+  ...
+# Subtest: live trips lead, then the soonest upcoming, then recent history
+ok 124 - live trips lead, then the soonest upcoming, then recent history
+  ---
+  duration_ms: 0.310261
+  type: 'test'
+  ...
+# Subtest: isTripEnded follows host closure and the UTC end date
+ok 125 - isTripEnded follows host closure and the UTC end date
+  ---
+  duration_ms: 0.297385
+  type: 'test'
+  ...
+1..125
+# tests 309
+# suites 57
+# pass 309
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 392.268529
+# start of coverage report
+# ---------------------------------------------------------------------------------------------------------------------------------------------------
+# file                             | line % | branch % | funcs % | uncovered lines
+# ---------------------------------------------------------------------------------------------------------------------------------------------------
+# scripts                          |        |          |         | 
+#  pwa-offline.test.mjs            |  93.44 |    91.67 |   72.22 | 35-38 57-62 134-135
+# src                              |        |          |         | 
+#  utils                           |        |          |         | 
+#   apiResilience.js               |  98.51 |    89.02 |   92.00 | 189-191
+#   apiResilience.test.js          | 100.00 |   100.00 |   94.12 | 
+#   apiUrl.js                      | 100.00 |   100.00 |  100.00 | 
+#   apiUrl.test.js                 | 100.00 |   100.00 |  100.00 | 
+#   authIdentityTransition.js      |  97.56 |    82.35 |  100.00 | 30
+#   authIdentityTransition.test.js | 100.00 |   100.00 |  100.00 | 
+#   backendApiAccess.js            | 100.00 |   100.00 |  100.00 | 
+#   backendApiAccess.test.js       | 100.00 |    83.33 |  100.00 | 
+#   collaboration.js               | 100.00 |   100.00 |  100.00 | 
+#   collaboration.test.js          | 100.00 |   100.00 |  100.00 | 
+#   convoyMapUtils.js              |  99.60 |    89.62 |  100.00 | 93
+#   convoyMapUtils.test.js         | 100.00 |   100.00 |  100.00 | 
+#   convoySimulator.js             |  98.73 |    91.07 |  100.00 | 85-88 463-464
+#   convoySimulator.test.js        | 100.00 |    98.80 |  100.00 | 
+#   destinationPhotos.js           | 100.00 |    90.00 |  100.00 | 
+#   destinationPhotos.test.js      | 100.00 |   100.00 |  100.00 | 
+#   destinationScene.js            | 100.00 |   100.00 |  100.00 | 
+#   destinationScene.test.js       | 100.00 |   100.00 |  100.00 | 
+#   geolocation.js                 |  95.28 |    85.86 |   95.24 | 220-227 283-290 429-430 645-651 674 676-683
+#   geolocation.test.js            | 100.00 |   100.00 |   98.55 | 
+#   gpsTelemetry.js                | 100.00 |   100.00 |  100.00 | 
+#   gpsTelemetry.test.js           | 100.00 |   100.00 |  100.00 | 
+#   itineraryCalendar.js           | 100.00 |    90.91 |  100.00 | 
+#   itineraryCalendar.test.js      | 100.00 |   100.00 |  100.00 | 
+#   itineraryDrive.js              |  95.00 |    78.57 |  100.00 | 31-32
+#   itineraryDrive.test.js         | 100.00 |   100.00 |   83.33 | 
+#   locationPicker.js              | 100.00 |    93.55 |  100.00 | 
+#   locationPicker.test.js         | 100.00 |   100.00 |  100.00 | 
+#   locationSharingSession.js      | 100.00 |    78.67 |   95.45 | 
+#   locationSharingSession.test.js | 100.00 |   100.00 |   96.43 | 
+#   money.js                       | 100.00 |    86.67 |  100.00 | 
+#   money.test.js                  | 100.00 |   100.00 |  100.00 | 
+#   offlineAuthProfile.js          | 100.00 |   100.00 |  100.00 | 
+#   offlineAuthProfile.test.js     | 100.00 |   100.00 |  100.00 | 
+#   offlineTripCache.js            |  68.00 |    86.49 |   68.00 | 28-29 56-57 84-85 134-147 152-154 158-165 168-176 180-187 191-200 204-214 218-220
+#   offlineTripCache.test.js       | 100.00 |   100.00 |   93.75 | 
+#   offlineTripQueries.js          |  77.72 |    66.07 |   92.86 | 24-27 46-51 54-61 90-91 95-97 128 130-140 147-148 173-174 182-183
+#   offlineTripQueries.test.js     |  97.51 |    94.44 |   71.79 | 22-23 34-36
+#   realtimeChannels.js            | 100.00 |   100.00 |  100.00 | 
+#   realtimeChannels.test.js       | 100.00 |   100.00 |  100.00 | 
+#   sosReceiver.js                 |  93.59 |    71.09 |   86.67 | 144-148 212-213 216-218 246-249 261-262 283-284 294-296 310 315
+#   sosReceiver.test.js            |  98.11 |    95.92 |   91.11 | 65-69 72-76
+#   sosSender.js                   |  92.51 |    76.69 |   75.00 | 165-168 214-215 225-226 282 322-323 342-344 462-463 522-529 533-541 545-553
+#   sosSender.test.js              |  99.16 |    98.36 |   90.57 | 90 117 399 408
+#   tripFileDownload.js            |  93.75 |    92.86 |  100.00 | 15-16
+#   tripFileDownload.test.js       | 100.00 |   100.00 |  100.00 | 
+#   tripFiles.js                   | 100.00 |    78.95 |  100.00 | 
+#   tripFiles.test.js              | 100.00 |   100.00 |  100.00 | 
+#   tripOverview.js                |  93.31 |    75.86 |  100.00 | 84-90 164-165 180-181 225-229
+#   tripOverview.test.js           | 100.00 |   100.00 |  100.00 | 
+#   tripRealtime.js                | 100.00 |    90.48 |   90.00 | 
+#   tripRealtime.test.js           | 100.00 |   100.00 |   93.33 | 
+#   tripRecords.js                 | 100.00 |    60.00 |  100.00 | 
+#   tripRecords.test.js            | 100.00 |   100.00 |  100.00 | 
+#   tripRouteUtils.js              |  93.38 |    84.76 |   91.67 | 99-101 132-137 201-206 224-225 354-365
+#   tripRouteUtils.test.js         | 100.00 |   100.00 |  100.00 | 
+#   tripRsvpWriteGuard.js          | 100.00 |    83.33 |  100.00 | 
+#   tripRsvpWriteGuard.test.js     | 100.00 |   100.00 |   75.00 | 
+#   tripTiming.js                  | 100.00 |    76.74 |  100.00 | 
+#   tripTiming.test.js             | 100.00 |   100.00 |  100.00 | 
+# ---------------------------------------------------------------------------------------------------------------------------------------------------
+# all files                        |  96.97 |    87.91 |   92.56 | 
+# ---------------------------------------------------------------------------------------------------------------------------------------------------
+# end of coverage report

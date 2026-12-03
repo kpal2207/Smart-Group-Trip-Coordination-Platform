@@ -1,0 +1,30 @@
+### trip_join_rate_limit #1
+-DEFAULT_MAX_ATTEMPTS = 5
++DEFAULT_MAX_ATTEMPTS = 6
+### trip_join_rate_limit #2
+-DEFAULT_MAX_ATTEMPTS = 5
++DEFAULT_MAX_ATTEMPTS = None
+### trip_join_rate_limit #3
+-DEFAULT_WINDOW_SECONDS = 60
++DEFAULT_WINDOW_SECONDS = 61
+### trip_join_rate_limit #4
+-DEFAULT_WINDOW_SECONDS = 60
++DEFAULT_WINDOW_SECONDS = None
+### trip_join_rate_limit #7
+-            raise ValueError("max_attempts must be at least 1")
++            raise ValueError("XXmax_attempts must be at least 1XX")
+### trip_join_rate_limit #8
+-        if window_seconds < 1:
++        if window_seconds <= 1:
+### trip_join_rate_limit #9
+-        if window_seconds < 1:
++        if window_seconds < 2:
+### trip_join_rate_limit #10
+-            raise ValueError("window_seconds must be at least 1")
++            raise ValueError("XXwindow_seconds must be at least 1XX")
+### trip_join_rate_limit #25
+-                remaining = self.window_seconds - (now - timestamps[0])
++                remaining = self.window_seconds + (now - timestamps[0])
+### trip_join_rate_limit #29
+-                return max(1, ceil(remaining))
++                return max(2, ceil(remaining))

@@ -1,0 +1,87 @@
+{
+  "members": 20,
+  "concurrency": 1,
+  "scenarios": [
+    {
+      "scenario": "GET /trips/ (my trips)",
+      "requests": 400,
+      "success_rate_pct": 100.0,
+      "p50_ms": 3.5,
+      "p95_ms": 8.1,
+      "p99_ms": 9.2,
+      "mean_ms": 4.2,
+      "throughput_rps": 238.7
+    },
+    {
+      "scenario": "GET /trips/{id} (trip details)",
+      "requests": 400,
+      "success_rate_pct": 100.0,
+      "p50_ms": 3.3,
+      "p95_ms": 5.0,
+      "p99_ms": 6.1,
+      "mean_ms": 3.5,
+      "throughput_rps": 288.7
+    },
+    {
+      "scenario": "POST /trips/{id}/telemetry (GPS ping)",
+      "requests": 400,
+      "success_rate_pct": 100.0,
+      "p50_ms": 5.3,
+      "p95_ms": 8.7,
+      "p99_ms": 10.2,
+      "mean_ms": 5.6,
+      "throughput_rps": 178.0
+    },
+    {
+      "scenario": "GET /trips/{id}/convoy/locations",
+      "requests": 400,
+      "success_rate_pct": 100.0,
+      "p50_ms": 5.0,
+      "p95_ms": 9.7,
+      "p99_ms": 11.6,
+      "mean_ms": 5.5,
+      "throughput_rps": 180.8
+    },
+    {
+      "scenario": "GET /trips/{id}/expenses/dashboard (40 expenses)",
+      "requests": 200,
+      "success_rate_pct": 100.0,
+      "p50_ms": 27.6,
+      "p95_ms": 84.1,
+      "p99_ms": 92.6,
+      "mean_ms": 31.9,
+      "throughput_rps": 31.3
+    },
+    {
+      "scenario": "POST /trips/{id}/collaboration/chat",
+      "requests": 200,
+      "success_rate_pct": 100.0,
+      "p50_ms": 5.2,
+      "p95_ms": 10.3,
+      "p99_ms": 12.1,
+      "mean_ms": 6.1,
+      "throughput_rps": 163.6
+    }
+  ],
+  "rate_limit": {
+    "pings_sent": 35,
+    "accepted": 10,
+    "rejected_429": 25,
+    "retry_after_header": true
+  },
+  "access_control": {
+    "no_token": 401,
+    "tampered_token": 401,
+    "outsider_trip": 404,
+    "outsider_locations": 403,
+    "outsider_sos": 403
+  },
+  "security_headers": {
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+    "permissions-policy": "geolocation=(), camera=(), microphone=()",
+    "content-security-policy": "MISSING",
+    "cross-origin-opener-policy": "MISSING"
+  }
+}
