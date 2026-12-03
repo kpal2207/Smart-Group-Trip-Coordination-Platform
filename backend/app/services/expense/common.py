@@ -10,6 +10,9 @@ from app.models.user import User
 from app.models.trip import Trip, TripMember
 from app.models.expense import TripSettlementState, TripSettlementStatus
 from app.schemas.expense import TripMemberItem
+from app.trip_lifecycle import require_trip_not_ended
+
+EXPENSES_READ_ONLY_DETAIL = "This trip has ended. Expenses are read-only; you can still record settlement payments."
 
 
 def get_trip_and_verify_membership(
@@ -20,6 +23,11 @@ def get_trip_and_verify_membership(
         db, trip_id, current_user.id, missing_detail="You are not a member of this trip."
     )
     return trip, membership
+
+
+def require_trip_open_for_expense_changes(trip: Trip) -> None:
+    """Ended trips keep their ledger, but new charges and split changes are closed."""
+    require_trip_not_ended(trip, detail=EXPENSES_READ_ONLY_DETAIL)
 
 
 def get_or_create_settlement_state(db: Session, trip_id: int) -> TripSettlementState:
