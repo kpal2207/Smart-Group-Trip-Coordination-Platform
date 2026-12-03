@@ -189,13 +189,12 @@ const SosSenderPanel = ({
       try {
         navigator.geolocation.getCurrentPosition(
           (pos) => {
-            const capturedAt = new Date().toISOString();
             resolve(
               extractFreshSosCoordinates(
                 {
                   latitude: pos.coords.latitude,
                   longitude: pos.coords.longitude,
-                  recorded_at: capturedAt,
+                  timestamp: pos.timestamp,
                 },
                 { now: Date.now() }
               )

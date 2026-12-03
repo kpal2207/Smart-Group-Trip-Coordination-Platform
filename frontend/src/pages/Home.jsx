@@ -104,7 +104,7 @@ const Home = () => {
 
       <section className="section" aria-labelledby="capabilities-title">
         <h2 id="capabilities-title" className="sr-only">What you can do</h2>
-        <div className="feature-strip">
+        <div className="feature-strip stagger">
           <div className="feature-strip__item"><span className="feature-strip__icon"><CalendarDays size={18} aria-hidden="true" /></span><div><strong>Shared plan</strong><p>Itinerary, bookings and lists everyone can see.</p></div></div>
           <div className="feature-strip__item"><span className="feature-strip__icon"><Radio size={18} aria-hidden="true" /></span><div><strong>Live convoy</strong><p>See each car on the map, with private ghost mode.</p></div></div>
           <div className="feature-strip__item"><span className="feature-strip__icon"><Wallet size={18} aria-hidden="true" /></span><div><strong>Fair splits</strong><p>Track costs and settle up with fewer payments.</p></div></div>
@@ -117,7 +117,7 @@ const Home = () => {
             <h2 id="more-trips-title" className="section-title">{featured ? 'More trips' : 'Past trips'}</h2>
             <Link to="/trips" className="section-link">View all trips</Link>
           </div>
-          <div className="trip-grid">
+          <div className="trip-grid stagger">
             {others.map((trip) => <TripCard key={trip.id} trip={trip} userId={user?.id} />)}
           </div>
         </section>

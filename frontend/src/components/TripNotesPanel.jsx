@@ -1,65 +1,95 @@
 import React, { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { addTripNote, deleteTripNote, getTripNotes } from '../api/collaboration';
+import { FileText, Link2, Plus, Trash2, X } from 'lucide-react';
+import { requestErrorText, safeHostname, splitPosts } from '../utils/collaboration';
 
-export default function TripNotesPanel({ tripId, userId, isHost, canWrite }) {
-  const queryClient = useQueryClient();
-  const queryKey = ['trip-notes', tripId, userId];
-  const [editor, setEditor] = useState(false);
-  const [deleteId, setDeleteId] = useState(null);
-  const notes = useQuery({
-    queryKey, staleTime: 0, refetchInterval: 60_000, // server change signals refresh notes sooner
-    queryFn: ({ signal }) => getTripNotes(tripId, { signal }).then(({ data }) => data),
-  });
-  const change = useMutation({
-    mutationFn: (request) => request(), networkMode: 'always',
-    onSuccess: () => { setEditor(false); setDeleteId(null); },
-    onSettled: () => queryClient.invalidateQueries({ queryKey }),
-  });
+/** Notes column: posts with text. A note's optional link shows as a chip. */
+export default function TripNotesPanel({ notes, addPost, removePost, canWrite, canDelete }) {
+  const [editing, setEditing] = useState(false);
+  const [confirmId, setConfirmId] = useState(null);
+  const items = notes.isSuccess ? splitPosts(notes.data).notes : [];
+
   const save = (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    change.mutate(() => addTripNote(tripId, {
-      title: form.get('title'), body: form.get('body').trim() || null, url: form.get('url').trim() || null,
-    }));
+    addPost.mutate({
+      title: String(form.get('title')).trim(),
+      body: String(form.get('body')).trim() || null,
+      url: String(form.get('url') || '').trim() || null,
+    }, { onSuccess: () => setEditing(false) });
   };
-  const error = change.error?.response?.data?.detail;
 
   return (
-    <section className="trip-plan" aria-labelledby="trip-notes-heading">
-      <div className="trip-plan-heading">
-        <h2 id="trip-notes-heading">Shared notes and links</h2>
-        {canWrite && !editor && <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditor(true)}>Share a note</button>}
+    <section className="collab-card collab-card--notes" aria-labelledby="trip-notes-heading">
+      <header className="collab-card__header">
+        <h2 id="trip-notes-heading"><FileText size={16} aria-hidden="true" /> Notes
+          {notes.isSuccess && <span className="collab-count">{items.length}</span>}
+        </h2>
+        {canWrite && !editing && (
+          <button type="button" className="btn btn-secondary btn-sm collab-pill-btn" onClick={() => { addPost.reset(); setEditing(true); }}>
+            <Plus size={14} aria-hidden="true" /> New note
+          </button>
+        )}
+      </header>
+      <div className="collab-card__body">
+        {editing && (
+          <form className="collab-form" aria-label="New note" onSubmit={save}>
+            <fieldset disabled={addPost.isPending}>
+              <input className="input" name="title" maxLength={200} required pattern={'.*\\S.*'} placeholder="Title" aria-label="Note title" autoFocus />
+              <textarea className="input" name="body" rows={4} maxLength={3000} required placeholder="Write a note for the group…" aria-label="Note" />
+              <input className="input" name="url" type="url" maxLength={2083} placeholder="Link (optional)" aria-label="Link (optional)" />
+              {addPost.isError && <p className="error-text" role="alert">{requestErrorText(addPost.error, 'Could not save the note.')}</p>}
+              <div className="collab-form__actions">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary btn-sm">{addPost.isPending ? 'Saving…' : 'Share note'}</button>
+              </div>
+            </fieldset>
+          </form>
+        )}
+        {notes.isPending && <div className="collab-note-grid" aria-label="Loading notes" role="status"><span className="skeleton collab-skeleton" /><span className="skeleton collab-skeleton" /></div>}
+        {notes.isError && (
+          <div className="collab-empty" role="alert">
+            <p>Notes couldn’t be loaded.</p>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => notes.refetch()}>Retry</button>
+          </div>
+        )}
+        {notes.isSuccess && items.length === 0 && !editing && (
+          <div className="collab-empty"><FileText size={22} aria-hidden="true" /><p>No notes yet. Share packing tips, plans or reminders.</p></div>
+        )}
+        {items.length > 0 && (
+          <div className="collab-note-grid stagger">
+            {items.map((note) => (
+              <article key={note.id} className="collab-note">
+                <header>
+                  <h3>{note.title}</h3>
+                  {canDelete(note) && (confirmId === note.id ? (
+                    <span className="collab-confirm">
+                      <button type="button" className="btn btn-danger btn-sm" disabled={removePost.isPending}
+                        onClick={() => removePost.mutate(note.id, { onSuccess: () => setConfirmId(null) })}>Delete</button>
+                      <button type="button" className="btn btn-ghost btn-icon btn-sm" aria-label="Keep note" onClick={() => setConfirmId(null)}>
+                        <X size={14} aria-hidden="true" />
+                      </button>
+                    </span>
+                  ) : (
+                    <button type="button" className="collab-icon-btn" aria-label={`Delete ${note.title}`} onClick={() => setConfirmId(note.id)}>
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  ))}
+                </header>
+                <p className="collab-note__body">{note.body}</p>
+                <footer>
+                  <span className="collab-note__author">{note.author ?? 'Former member'}</span>
+                  {note.url && (
+                    <a className="collab-chip" href={note.url} target="_blank" rel="noreferrer noopener">
+                      <Link2 size={12} aria-hidden="true" /> {safeHostname(note.url)}
+                    </a>
+                  )}
+                </footer>
+              </article>
+            ))}
+          </div>
+        )}
+        {removePost.isError && <p className="error-text" role="alert">{requestErrorText(removePost.error, 'Could not delete.')}</p>}
       </div>
-      {notes.isPending && <p role="status">Loading notes…</p>}
-      {notes.isError && <p role="alert">Could not load notes. <button type="button" className="btn btn-secondary btn-sm" onClick={() => notes.refetch()}>Retry</button></p>}
-      {change.isError && <p role="alert" className="error-text">{typeof error === 'string' ? error : error?.[0]?.msg ?? 'Could not save note.'}</p>}
-      {canWrite && editor && <form className="trip-plan-editor" aria-label="Share a note" onSubmit={save}>
-        <fieldset disabled={change.isPending}>
-          <label className="trip-plan-wide">Title<input name="title" maxLength={200} required pattern={'.*\\S.*'} /></label>
-          <label className="trip-plan-wide">Note<textarea name="body" rows={4} maxLength={3000} /></label>
-          <label className="trip-plan-wide">Link<input name="url" type="url" maxLength={2083} /></label>
-          <div className="trip-plan-actions trip-plan-wide">
-            <button type="submit" className="btn btn-primary btn-sm">Share note</button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setEditor(false); change.reset(); }}>Cancel</button>
-          </div>
-        </fieldset>
-      </form>}
-      {notes.isSuccess && !notes.data.length && !editor && <p className="trip-plan-empty">No shared notes yet.</p>}
-      {notes.isSuccess && notes.data.map((note) => <article key={note.id} className="trip-plan-day">
-        <h3>{note.title}</h3>
-        <small>{note.author ?? 'Former member'}</small>
-        {note.body && <p className="trip-plan-notes">{note.body}</p>}
-        {note.url && <p><a href={note.url} target="_blank" rel="noreferrer">Open link</a> · {new URL(note.url).hostname}</p>}
-        {canWrite && (isHost || Number(note.author_id) === Number(userId)) && (deleteId === note.id ? (
-          <div className="trip-plan-actions">
-            <button type="button" className="btn btn-secondary btn-sm trip-plan-delete" disabled={change.isPending}
-              onClick={() => change.mutate(() => deleteTripNote(tripId, note.id))}>Confirm deletion</button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDeleteId(null)}>Cancel</button>
-          </div>
-        ) : <button type="button" className="btn btn-secondary btn-sm" aria-label={`Delete ${note.title}`} disabled={change.isPending}
-          onClick={() => setDeleteId(note.id)}>Delete</button>)}
-      </article>)}
     </section>
   );
 }

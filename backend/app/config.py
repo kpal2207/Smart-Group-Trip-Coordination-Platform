@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     FRONTEND_DIST_DIR: str = ""
     OVERPASS_API_URL: AnyHttpUrl = AnyHttpUrl("https://overpass-api.de/api/interpreter")
     OSRM_BASE_URL: AnyHttpUrl = AnyHttpUrl("https://router.project-osrm.org")
+    # Nominatim-compatible geocoder for the map location picker (see services/geocoding.py).
+    GEOCODER_BASE_URL: AnyHttpUrl = AnyHttpUrl("https://nominatim.openstreetmap.org")
     # Where new trip files are stored. "database" keeps the original PostgreSQL
     # storage; "supabase" stores them in a private Supabase Storage bucket and
     # needs SUPABASE_URL plus the server-only service-role (secret) key.

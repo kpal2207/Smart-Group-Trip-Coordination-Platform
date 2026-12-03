@@ -14,7 +14,10 @@ from app.models.expense import (
     ExpenseStatus, DisputeStatus
 )
 from app.schemas.expense import DisputeCreate, DisputeReview
-from app.services.expense.common import get_trip_and_verify_membership
+from app.services.expense.common import (
+    get_trip_and_verify_membership,
+    require_trip_open_for_expense_changes,
+)
 from app.services.expense.expenses import validate_and_compute_splits
 
 
@@ -28,7 +31,8 @@ def dispute_expense(db: Session, expense_id: int, dispute_data: DisputeCreate, c
     if not expense:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found.")
 
-    get_trip_and_verify_membership(db, expense.trip_id, current_user)
+    trip, _ = get_trip_and_verify_membership(db, expense.trip_id, current_user, for_update=True)
+    require_trip_open_for_expense_changes(trip)
 
     # Verify user is affected by this expense
     is_affected = db.query(ExpenseSplit).filter(

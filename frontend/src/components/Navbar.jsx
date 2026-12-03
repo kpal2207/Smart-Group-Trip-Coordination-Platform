@@ -6,6 +6,7 @@ import { canViewAdminReports } from '../utils/adminAccess';
 import NotificationCenter from './NotificationCenter';
 import ThemeToggle from './ThemeToggle';
 import BrandMark from './ui/BrandMark';
+import LocationSharingIndicator from './LocationSharingIndicator';
 
 export function initialsOf(name = '') {
   const parts = String(name).trim().split(/\s+/).filter(Boolean);
@@ -77,6 +78,7 @@ const Navbar = () => {
           <div className="navbar-links">
             {isAuthenticated ? (
               <>
+                <LocationSharingIndicator />
                 <Link to="/trips/create" className="btn btn-primary btn-sm navbar-cta">
                   <PlusCircle size={16} aria-hidden="true" /><span>New trip</span>
                 </Link>

@@ -5,6 +5,7 @@ Separate schema module for the Expense Splitting feature.
 """
 
 from datetime import datetime
+from typing import Literal
 from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -234,7 +235,11 @@ class TripMemberItem(BaseModel):
 class TripLedgerDashboard(BaseModel):
     trip_id: int
     trip_title: str
-    trip_status: str  # 'active' or 'settled'
+    trip_status: str  # ledger settlement state: 'active' or 'settled'
+    # Trip lifecycle (shared rule in app.trip_lifecycle): 'ended' means the host
+    # ended the trip or its end date passed; the ledger is then read-only
+    # except for settlement payments.
+    trip_lifecycle_status: Literal["active", "ended"] = "active"
     is_host: bool
     currency: str
     # True only for legacy trips whose expenses use several currencies; their
