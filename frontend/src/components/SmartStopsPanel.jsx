@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { getTripSmartStops } from '../api/trip';
+import LocationPicker from './LocationPicker';
 
 const CATEGORY_OPTIONS = [
   { value: 'fuel', label: 'Fuel' },
@@ -27,7 +28,12 @@ export default function SmartStopsPanel({
   tripId, origin, originLabel, canSetMeetingPoint, isSaving, onSelect, onSave,
 }) {
   const [category, setCategory] = useState('fuel');
+  const [manualOrigin, setManualOrigin] = useState(null);
+  const [pickingOrigin, setPickingOrigin] = useState(false);
+  const searchOrigin = manualOrigin ?? origin;
+  const searchLabel = manualOrigin?.name ?? originLabel;
   const lookup = useMutation({
+    networkMode: 'always',
     mutationFn: ({ latitude, longitude, category: stopCategory }) =>
       getTripSmartStops(tripId, { latitude, longitude, category: stopCategory }).then((response) => response.data),
   });
@@ -48,7 +54,7 @@ export default function SmartStopsPanel({
             <select
               value={category}
               disabled={lookup.isPending}
-              onChange={(event) => setCategory(event.target.value)}
+              onChange={(event) => { setCategory(event.target.value); lookup.reset(); }}
             >
               {CATEGORY_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
@@ -58,27 +64,45 @@ export default function SmartStopsPanel({
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={!origin || lookup.isPending}
-            onClick={() => lookup.mutate({ ...origin, category, label: originLabel })}
+            disabled={!searchOrigin || lookup.isPending}
+            onClick={() => lookup.mutate({ ...searchOrigin, category, label: searchLabel })}
           >
             {lookup.isPending ? 'Searching…' : 'Find nearby stops'}
           </button>
         </div>
       </div>
-      {!origin && (
-        <p role="status">Search is available when you have a live location or the trip has a meeting point.</p>
+      <div className="smart-stops-controls">
+        <button type="button" className="btn btn-secondary btn-sm" disabled={lookup.isPending} onClick={() => setPickingOrigin(true)}>
+          {manualOrigin ? 'Change search location' : 'Choose search location'}
+        </button>
+        {manualOrigin && origin && (
+          <button type="button" className="btn btn-ghost btn-sm" disabled={lookup.isPending}
+            onClick={() => { setManualOrigin(null); lookup.reset(); }}>
+            Use default location
+          </button>
+        )}
+      </div>
+      {pickingOrigin && (
+        <LocationPicker open title="Choose a Smart Stops search location" initialValue={searchOrigin}
+          confirmLabel="Use search location" onClose={() => setPickingOrigin(false)}
+          onConfirm={(location) => {
+            setManualOrigin(location);
+            lookup.reset();
+            setPickingOrigin(false);
+          }} />
       )}
-      {origin && lookup.isPending && (
+      {!searchOrigin && <p role="status">Choose a point on the map to find nearby stops.</p>}
+      {searchOrigin && lookup.isPending && (
         <p role="status">
           Searching for {SEARCH_LABELS[lookup.variables?.category] || activeSearchLabel} near{' '}
-          {lookup.variables?.label || originLabel}…
+          {lookup.variables?.label || searchLabel}…
         </p>
       )}
-      {origin && !lookup.isPending && !result && !lookup.isError && (
-        <p>Search near {originLabel} by category (2 km first, expanding to 5 km if needed).</p>
+      {searchOrigin && !lookup.isPending && !result && !lookup.isError && (
+        <p>Search near {searchLabel} by category (2 km first, expanding to 5 km if needed).</p>
       )}
       {isUnavailable && (
-        <p role="status">Smart Stops is temporarily unavailable. Try again in a moment.</p>
+        <p role="status">Nearby place results are temporarily unavailable. Try again shortly.</p>
       )}
       {hasStopsResult && (
         <>
