@@ -216,12 +216,116 @@ test.describe('planning together', () => {
     await page.getByRole('button', { name: 'Settle Up', exact: true }).click();
     await page.getByLabel(/Amount \(INR\)/).fill('0.04');
     await page.getByRole('button', { name: 'Record Payment' }).click();
-    await expect(page.locator('.settlement-banner-complete')).toContainText('Settlement Complete!');
+    await expect(page.locator('.settlement-banner-complete')).toContainText('All settled up.');
     await expect(confetti).toHaveCount(1);
 
     await page.reload();
     await expect(page.locator('.settlement-banner-complete')).toBeVisible();
     await expect(confetti).toHaveCount(0);
+  });
+
+  test('an ended trip keeps its expense history read-only but still settles up', async ({ page, request }) => {
+    const host = newUser('closer', 'Closing Host');
+    const member = newUser('payer', 'Late Payer');
+    const trip = await createTrip(request, host);
+    await joinTrip(request, member, trip);
+    const hostId = (await apiJson(request, host, 'GET', '/auth/me')).id;
+    const memberId = (await apiJson(request, member, 'GET', '/auth/me')).id;
+    expect((await api(request, host, 'POST', `/trips/${trip.id}/expenses`, {
+      title: 'Fuel', payer_id: hostId, amount: '400.00', currency: 'INR', category: 'Fuel',
+      split_type: 'equal', member_ids: [hostId, memberId],
+    })).status()).toBe(201);
+    expect((await api(request, host, 'POST', `/trips/${trip.id}/end`)).status()).toBe(200);
+
+    await signInAs(page, member);
+    await page.goto(`/trips/${trip.id}/expenses`);
+    await expect(page.getByTestId('expense-trip-status')).toHaveText('Trip ended');
+    await expect(page.getByText('Active trip')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Add Expense/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Dispute Split' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Settle Up' })).toBeEnabled();
+    await expect(page.getByText('Fuel').first()).toBeVisible();
+
+    await page.goto(`/trips/${trip.id}/expenses/add`);
+    await expect(page.getByRole('heading', { name: 'This trip has ended' })).toBeVisible();
+    expect((await api(request, member, 'POST', `/trips/${trip.id}/expenses`, {
+      title: 'Late snack', payer_id: memberId, amount: '10.00', currency: 'INR', category: 'Food',
+      split_type: 'equal', member_ids: [memberId],
+    })).status()).toBe(409);
+  });
+
+  test('the host sets the meeting point with the map picker, even when place search is down', async ({ page, request }) => {
+    const host = newUser('picker', 'Picking Host');
+    const trip = await createTrip(request, host);
+    await signInAs(page, host);
+    await page.goto(`/trips/${trip.id}?tab=overview`);
+    await page.getByRole('button', { name: 'Pick on map' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Set the meeting point' });
+    await expect(dialog).toBeVisible();
+
+    // The e2e backend points the geocoder at a closed port: search degrades gracefully.
+    const search = dialog.getByRole('combobox', { name: 'Search for a place' });
+    await search.fill('Panaji bus stand');
+    await search.press('Enter');
+    await expect(dialog.getByText(/Place search is unavailable right now/)).toBeVisible();
+
+    await search.fill('15.4989, 73.8278');
+    await search.press('Enter');
+    await dialog.getByPlaceholder('Name this place').fill('Panaji bus stand');
+    await dialog.getByRole('button', { name: 'Save meeting point' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.location-field').getByText('Panaji bus stand')).toBeVisible();
+    const saved = await apiJson(request, host, 'GET', `/trips/${trip.id}`);
+    expect([saved.meeting_point_name, saved.meeting_point_lat, saved.meeting_point_lng]).toEqual(['Panaji bus stand', 15.4989, 73.8278]);
+
+    // Hold the reverse lookup open so confirmation happens before a new name arrives.
+    let completeLookup;
+    const lookup = new Promise((resolve) => { completeLookup = resolve; });
+    await page.route('**/geocode/reverse?*', async (route) => {
+      await lookup;
+      await route.fulfill({ json: { result: null, available: false } });
+    });
+    try {
+      await page.locator('.location-field').getByRole('button', { name: 'Change' }).click();
+      await search.fill('16.25, 74.25');
+      await search.press('Enter');
+      await expect(dialog.getByText('Looking up the address…')).toBeVisible();
+      await dialog.getByRole('button', { name: 'Save meeting point' }).click();
+      await expect(dialog).toBeHidden();
+      const moved = await apiJson(request, host, 'GET', `/trips/${trip.id}`);
+      expect([moved.meeting_point_name, moved.meeting_point_lat, moved.meeting_point_lng]).toEqual(['16.25000, 74.25000', 16.25, 74.25]);
+    } finally {
+      completeLookup();
+    }
+  });
+
+  test('collaboration board: chat, notes and links each have their own column', async ({ page, request }) => {
+    const host = newUser('talker', 'Talking Host');
+    const trip = await createTrip(request, host);
+    await signInAs(page, host);
+    await page.goto(`/trips/${trip.id}?tab=collaboration`);
+    await expect(page.getByRole('heading', { name: /What.s Next/i })).toHaveCount(0);
+
+    await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Leaving at 6 sharp');
+    await page.getByRole('button', { name: 'Send message' }).click();
+    await expect(page.locator('.collab-chat__message.is-mine')).toContainText('Leaving at 6 sharp');
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
+
+    await page.getByRole('button', { name: 'New note' }).click();
+    await page.getByLabel('Note title').fill('Packing');
+    await page.getByLabel('Note', { exact: true }).fill('Rain jackets for everyone');
+    await page.getByRole('button', { name: 'Share note' }).click();
+    await expect(page.locator('.collab-note')).toContainText('Rain jackets for everyone');
+
+    await page.getByRole('button', { name: 'Add link' }).click();
+    await page.getByLabel('Link URL').fill('https://www.example.com/road-status');
+    await page.getByLabel('Link title').fill('Road status');
+    await page.locator('form[aria-label="Add link"]').getByRole('button', { name: 'Add link' }).click();
+    const link = page.locator('.collab-link').filter({ hasText: 'Road status' });
+    await expect(link).toContainText('example.com');
+    await expect(link.getByRole('link').first()).toHaveAttribute('rel', /noopener/);
+    // A link-only post is not shown as an empty note.
+    await expect(page.locator('.collab-note')).toHaveCount(1);
   });
 
   test('6. members share a file and the host downloads it', async ({ page, browser, request }) => {
@@ -275,6 +379,49 @@ test.describe('on the road', () => {
     const ghost = locations.find((row) => row.name === 'Tail Driver');
     expect([ghost.latitude, ghost.longitude, ghost.location_status]).toEqual([null, null, 'hidden']);
     expect(locations.find((row) => row.name === 'stranger')).toBeUndefined();
+  });
+
+  test('location sharing keeps running across tabs and Ghost Mode survives GPS toggles', async ({ page, context, request }) => {
+    const host = newUser('sharer', 'Sharing Host');
+    const member = newUser('watcher', 'Watching Member');
+    const trip = await createTrip(request, host);
+    await joinTrip(request, member, trip);
+    await context.grantPermissions(['geolocation']);
+    await context.setGeolocation({ latitude: 15.5004, longitude: 73.8277, accuracy: 12 });
+    await signInAs(page, host);
+    await page.goto(`/trips/${trip.id}?tab=convoy`);
+
+    const toggle = (testId) => page.locator('label').filter({ has: page.getByTestId(testId) });
+    const share = page.getByTestId('share-location-switch');
+    const ghost = page.getByTestId('ghost-mode-switch');
+    const hostRow = async () => (await apiJson(request, member, 'GET', `/trips/${trip.id}/convoy/locations`))
+      .find((row) => row.name === 'Sharing Host');
+
+    await toggle('share-location-switch').click();
+    await expect(share).toBeChecked();
+    await expect.poll(async () => (await hostRow())?.latitude ?? null).not.toBeNull();
+
+    // Leaving the convoy tab must not stop sharing (one app-level watcher).
+    await page.getByRole('tab', { name: 'Plan' }).click();
+    await expect(page.locator('.sharing-indicator')).toBeVisible();
+    await page.getByRole('tab', { name: 'Live Convoy' }).click();
+    await expect(share).toBeChecked();
+
+    // Ghost Mode hides coordinates from other members immediately...
+    await toggle('ghost-mode-switch').click();
+    await expect(ghost).toBeChecked();
+    await expect.poll(async () => (await hostRow())?.location_status).toBe('hidden');
+    expect([(await hostRow()).latitude, (await hostRow()).longitude]).toEqual([null, null]);
+
+    // ...and stays on when GPS sharing is switched off and on again.
+    await toggle('share-location-switch').click();
+    await expect(share).not.toBeChecked();
+    await expect(page.locator('.sharing-indicator')).toHaveCount(0);
+    await expect(ghost).toBeChecked();
+    await toggle('share-location-switch').click();
+    await expect(share).toBeChecked();
+    await expect(ghost).toBeChecked();
+    expect((await hostRow()).latitude).toBeNull();
   });
 
   test('the development build can start and stop the convoy simulation', async ({ page, request }) => {

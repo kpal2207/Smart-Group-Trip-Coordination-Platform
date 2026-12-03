@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createSavedPlace, deleteSavedPlace, getSavedPlaces, itineraryQueryKey, scheduleSavedPlace } from '../api/itinerary';
 import SmartStopsPanel from './SmartStopsPanel';
+import { LocationField } from './LocationPicker';
 
 const categories = {
   fuel: 'Fuel', ev: 'EV charging', food: 'Food', rest: 'Rest stop', lodging: 'Lodging', sight: 'Sight', other: 'Other',
@@ -15,6 +16,7 @@ export default function SavedPlacesPanel({ trip, userId, canEdit, searchOrigin, 
   const queryClient = useQueryClient();
   const placesKey = ['trip-saved-places', trip.id, userId];
   const [showManual, setShowManual] = useState(false);
+  const [manualPin, setManualPin] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [search, setSearch] = useState('');
@@ -25,7 +27,7 @@ export default function SavedPlacesPanel({ trip, userId, canEdit, searchOrigin, 
   });
   const change = useMutation({
     mutationFn: ({ request }) => request(), networkMode: 'always',
-    onSuccess: () => { setShowManual(false); setConfirmRemove(false); },
+    onSuccess: () => { setShowManual(false); setManualPin(null); setConfirmRemove(false); },
     onSettled: () => Promise.all([
       queryClient.invalidateQueries({ queryKey: placesKey }),
       queryClient.invalidateQueries({ queryKey: itineraryQueryKey(trip.id, userId) }),
@@ -40,9 +42,9 @@ export default function SavedPlacesPanel({ trip, userId, canEdit, searchOrigin, 
     const fields = Object.fromEntries(new FormData(event.currentTarget));
     const payload = {
       ...fields,
-      location: fields.location.trim() || null,
-      latitude: fields.latitude === '' ? null : Number(fields.latitude),
-      longitude: fields.longitude === '' ? null : Number(fields.longitude),
+      location: fields.location.trim() || manualPin?.address?.slice(0, 200) || null,
+      latitude: manualPin?.latitude ?? null,
+      longitude: manualPin?.longitude ?? null,
     };
     change.mutate({ request: () => createSavedPlace(trip.id, payload), notice: 'Place saved.' });
   };
@@ -67,8 +69,10 @@ export default function SavedPlacesPanel({ trip, userId, canEdit, searchOrigin, 
                   <label className="trip-plan-wide">Name<input name="name" required pattern={'.*\\S.*'} maxLength={200} /></label>
                   <label className="trip-plan-wide">Location (optional)<input name="location" maxLength={200} /></label>
                   <label className="trip-plan-wide">Category<select name="category" defaultValue="other"><CategoryOptions /></select></label>
-                  <label>Latitude (optional)<input name="latitude" type="number" min="-90" max="90" step="any" /></label>
-                  <label>Longitude (optional)<input name="longitude" type="number" min="-180" max="180" step="any" /></label>
+                  <div className="trip-plan-wide">
+                    <LocationField label="Map pin (optional)" value={manualPin} onChange={setManualPin}
+                      pickerTitle="Pin this place on the map" />
+                  </div>
                   <div className="trip-plan-wide"><button type="submit" className="btn btn-primary btn-sm">Save place</button></div>
                 </fieldset>
               </form>

@@ -39,3 +39,12 @@ test('live trips lead, then the soonest upcoming, then recent history', () => {
   ], NOW).map(({ id }) => id);
   assert.deepEqual(ordered, ['live', 'soon', 'later', 'recent', 'old']);
 });
+
+test('isTripEnded follows host closure and the UTC end date', async () => {
+  const { isTripEnded } = await import('./tripTiming.js');
+  const now = new Date('2026-12-03T12:00:00Z');
+  assert.equal(isTripEnded({ status: 'ended', start_date: '2026-12-01', end_date: '2027-01-01' }, now), true);
+  assert.equal(isTripEnded({ status: 'active', start_date: '2026-11-01', end_date: '2026-12-02' }, now), true);
+  assert.equal(isTripEnded({ status: 'active', start_date: '2026-12-01', end_date: '2026-12-03' }, now), false);
+  assert.equal(isTripEnded(null, now), false);
+});

@@ -164,3 +164,33 @@ def test_two_minute_old_ping_is_stale_with_visible_coordinates(
     assert member["location_status"] == "stale"
     assert member["latitude"] == pytest.approx(VALID_PING["latitude"])
     assert member["longitude"] == pytest.approx(VALID_PING["longitude"])
+
+
+def test_late_visible_ping_cannot_replace_a_newer_ghost_ping(client, auth_header):
+    trip_id = _trip_id(client, auth_header)
+    path = f"/trips/{trip_id}/telemetry"
+    sent_at = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+
+    def send(offset, ghost_mode):
+        return client.post(path, headers=auth_header, json={
+            **VALID_PING,
+            "is_ghost_mode": ghost_mode,
+            "client_sent_at": (sent_at + timedelta(seconds=offset)).isoformat(),
+        })
+
+    with patch("app.routers.telemetry.publish") as publish:
+        ghost = send(1, True)
+        late = send(0, False)
+        assert ghost.status_code == late.status_code == 201
+        assert late.json() == ghost.json()
+        assert publish.call_count == 1
+        assert publish.call_args.args[-1]["latitude"] is None
+
+        locations = client.get(f"/trips/{trip_id}/convoy/locations", headers=auth_header).json()
+        assert locations[0]["location_status"] == "hidden"
+        assert locations[0]["latitude"] is None
+
+        visible = send(2, False)
+        assert visible.status_code == 201
+        assert visible.json()["latitude"] == VALID_PING["latitude"]
+        assert publish.call_count == 2

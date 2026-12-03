@@ -5,6 +5,7 @@ import App from './App.jsx';
 import ErrorBoundary from './components/ui/ErrorBoundary';
 import { ThemeProvider } from './context/ThemeContext';
 import './styles/index.css';
+import './styles/motion.css';
 import { registerServiceWorker } from './utils/registerServiceWorker';
 import { warmUpBackend } from './utils/apiResilience';
 import { API_URL } from './api/auth';

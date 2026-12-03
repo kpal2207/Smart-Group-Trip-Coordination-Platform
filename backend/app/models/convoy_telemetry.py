@@ -78,6 +78,7 @@ class ConvoyTelemetry(Base):
         default=False,
         server_default=text("false"),
     )
+    client_sent_at = Column(UTCDateTime(), nullable=True)
     recorded_at = Column(
         UTCDateTime(),
         nullable=False,
