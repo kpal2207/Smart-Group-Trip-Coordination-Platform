@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { getSupabaseAuthStorageKey } from './offlineSupabaseSession';
 
 const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
 const supabaseAnonKey = (
@@ -7,7 +8,9 @@ const supabaseAnonKey = (
   ''
 ).trim();
 
+export const supabaseAuthStorageKey = supabaseUrl ? getSupabaseAuthStorageKey(supabaseUrl) : null;
+
 export const supabase =
   supabaseUrl && supabaseAnonKey
-    ? createClient(supabaseUrl, supabaseAnonKey)
+    ? createClient(supabaseUrl, supabaseAnonKey, { auth: { storageKey: supabaseAuthStorageKey } })
     : null;

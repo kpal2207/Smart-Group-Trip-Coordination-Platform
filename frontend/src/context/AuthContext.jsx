@@ -1,10 +1,16 @@
 import React, { createContext, useState, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { getMe } from '../api/auth';
-import { supabase } from '../utils/supabase';
+import { supabase, supabaseAuthStorageKey } from '../utils/supabase';
 import { offlineTripCache } from '../utils/offlineTripCache';
 import { transitionPrivateIdentity } from '../utils/authIdentityTransition';
 import { restoreOfflineUserFromProfile } from '../utils/offlineAuthProfile';
+import {
+  clearSupabaseAuthStorage,
+  getStoredOfflineIdentity,
+  isSupabaseCredentialsRejected,
+  signOutAndClearSupabaseStorage,
+} from '../utils/offlineSupabaseSession';
 
 export const AuthContext = createContext();
 
@@ -195,15 +201,69 @@ export const AuthProvider = ({ children }) => {
     let subscription = null;
     let mounted = true;
 
+    const restoreOfflineIdentity = async (error) => {
+      const isOnline = typeof navigator === 'undefined' || navigator.onLine;
+      const storedIdentity = getStoredOfflineIdentity({
+        storage: localStorage,
+        storageKey: supabaseAuthStorageKey,
+        profileKey: OFFLINE_AUTH_PROFILE_KEY,
+        error,
+        isOnline,
+      });
+
+      if (storedIdentity && mounted) {
+        // The stored Supabase session only establishes which cached account is
+        // being viewed. It never supplies backend credentials or write access.
+        clearBackendCredentials();
+        localStorage.setItem(ACTIVE_SUPABASE_USER_KEY, storedIdentity.supabaseUserId);
+        localStorage.setItem(OFFLINE_READ_ONLY_KEY, 'true');
+        const installed = await setAuthenticatedUser(storedIdentity.user, () => mounted);
+        return installed ? storedIdentity.user : null;
+      }
+
+      // A rejected refresh/session is not an offline case. Remove its mapping
+      // and persisted Supabase credentials so it cannot be restored later.
+      if (isSupabaseCredentialsRejected(error)) {
+        clearBackendCredentials();
+        try {
+          await clearSupabaseAuthStorage(localStorage, supabaseAuthStorageKey);
+        } catch (cleanupError) {
+          console.warn('Could not clear rejected Supabase session storage:', cleanupError);
+        }
+        localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
+        localStorage.removeItem(OFFLINE_AUTH_PROFILE_KEY);
+        localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
+        await setAuthenticatedUser(null, () => mounted).catch((cleanupError) => {
+          console.warn('Could not clear rejected backend identity:', cleanupError);
+        });
+      }
+      return null;
+    };
+
     const restoreCurrentSession = async () => {
       if (!supabase?.auth) return;
+      let session = null;
+      let sessionError = null;
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (mounted && session?.access_token) {
-          await syncBackendUser(session.access_token, session.user?.id);
-        }
+        const result = await supabase.auth.getSession();
+        session = result?.data?.session ?? null;
+        sessionError = result?.error ?? null;
       } catch (error) {
-        console.warn('Supabase session check failed:', error);
+        sessionError = error;
+      }
+
+      if (!mounted) return;
+      if (session?.access_token) {
+        await syncBackendUser(session.access_token, session.user?.id);
+        return;
+      }
+
+      // getSession may fail before /auth/me when an expired refresh token cannot
+      // be refreshed offline. Only a matching persisted Supabase account plus
+      // the last verified mapping can restore the app, and only read-only.
+      const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (sessionError || (!session && isBrowserOffline)) {
+        await restoreOfflineIdentity(sessionError);
       }
     };
 
@@ -307,10 +367,24 @@ export const AuthProvider = ({ children }) => {
     syncAbortControllerRef.current?.abort();
     clearBackendCredentials();
     try {
-      if (supabase?.auth) await supabase.auth.signOut();
+      await signOutAndClearSupabaseStorage({
+        auth: supabase?.auth,
+        storage: localStorage,
+        storageKey: supabaseAuthStorageKey,
+        onError: (error) => console.warn('Supabase local sign-out could not be confirmed:', error),
+      });
     } finally {
-      await setAuthenticatedUser(null);
+      // Explicit logout invalidates the offline mapping as well as the local
+      // Supabase session, so a reload cannot silently restore this account.
       localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
+      localStorage.removeItem(OFFLINE_AUTH_PROFILE_KEY);
+      localStorage.removeItem(OFFLINE_READ_ONLY_KEY);
+      try {
+        await setAuthenticatedUser(null);
+      } finally {
+        clearBackendCredentials();
+        localStorage.removeItem(ACTIVE_SUPABASE_USER_KEY);
+      }
     }
   };
 

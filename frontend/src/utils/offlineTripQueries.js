@@ -1,4 +1,5 @@
 export const ACTIVE_USER_STORAGE_KEY = 'convoysync:active-user-id';
+export const OFFLINE_SNAPSHOT_QUERY_NETWORK_MODE = 'always';
 
 export class OfflineSnapshotUnavailableError extends Error {
   constructor(message) {
