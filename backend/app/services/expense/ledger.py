@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from fastapi import HTTPException, status
 
 from app.dependencies.trip_access import require_trip_host
+from app.trip_lifecycle import require_trip_not_ended, trip_has_ended
 from app.models.user import User
 from app.models.trip import TripMember
 from app.models.expense import (
@@ -295,6 +296,7 @@ def get_trip_ledger_dashboard(
         trip_id=trip.id,
         trip_title=trip.title,
         trip_status=trip_state.status.value,
+        trip_lifecycle_status="ended" if trip_has_ended(trip) else "active",
         is_host=(trip.host_id == current_user.id),
         currency=ledger_currency,
         mixed_currencies=mixed_currencies,
@@ -317,6 +319,7 @@ def send_host_payment_nudges(db: Session, trip_id: int, current_user: User) -> d
     """
     trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
     require_trip_host(trip, current_user.id, detail="Only the trip host can send payment nudges to members.")
+    require_trip_not_ended(trip, detail="This trip has ended. Payment reminders are closed.")
     ledger_currency = require_single_ledger_currency(db, trip_id)
 
     member_balances, _, total_pending_debt, all_cleared = (

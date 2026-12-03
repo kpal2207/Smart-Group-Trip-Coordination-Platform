@@ -17,6 +17,7 @@ from app.services.expense.common import (
     trip_ledger_currencies,
     get_trip_and_verify_membership,
     get_or_create_settlement_state,
+    require_trip_open_for_expense_changes,
 )
 
 
@@ -142,7 +143,8 @@ def record_expense(db: Session, trip_id: int, expense_data: ExpenseCreate, curre
       Validate -> Calculate shares -> Record in trip ledger -> Update 'WHO OWES WHOM' -> Notify Affected Members
     """
     # Serialize the currency choice and insert across expense writers for this trip.
-    get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
+    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
+    require_trip_open_for_expense_changes(trip)
 
     # Verify payer belongs to trip
     payer_membership = db.query(TripMember).filter(
