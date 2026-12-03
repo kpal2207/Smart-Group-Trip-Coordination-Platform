@@ -68,7 +68,7 @@ All trip channels are **private**; Supabase Realtime admits a subscriber only if
 ## Data model and migrations
 
 - Linear Alembic chain in `backend/alembic/versions/`. Supabase-specific SQL (roles, `auth.jwt()`, `realtime.*`, `storage.buckets`) is guarded so the same migrations run on plain PostgreSQL (CI) and SQLite.
-- Security-relevant revisions: `e5f6a7b8c9d0` (RLS on every table, revoke Data API grants, Realtime policies), `f6a7b8c9d0e1` (private Storage), `a7b8c9d0e1f2` (server-attested Realtime + epoch), `b8c9d0e1f2a3` (storage deletion queue), `a8c3e1f5d7b9` (account binding), `d0e1f2a3b4c5` (shared rate-limit counters).
+- Security-relevant revisions: `e5f6a7b8c9d0` (RLS on every table, revoke Data API grants, Realtime policies), `f6a7b8c9d0e1` (private Storage), `a7b8c9d0e1f2` (server-attested Realtime + epoch), `b8c9d0e1f2a3` (storage deletion queue), `a8c3e1f5d7b9` (account binding), `d0e1f2a3b4c5` (shared rate-limit counters), `b9c0d1e2f3a4` (closes the member-writable `convoy-sim` simulation channel).
 - New tables must enable RLS and revoke `anon`/`authenticated` privileges in their migration; `tests/test_database_security.py` fails otherwise.
 
 ## Frontend

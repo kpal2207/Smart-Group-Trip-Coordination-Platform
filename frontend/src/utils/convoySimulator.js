@@ -446,41 +446,6 @@ export function processFetchedConvoyLocations(currentMembers, fetchedLocations, 
 }
 
 /**
- * Broadcasts simulation state to connected peers using a distinct Realtime event.
- * Uses 'simulation_ping' to keep fake vehicle coordinates completely separate from real live GPS telemetry.
- *
- * @param {Object} channel - Supabase Realtime channel
- * @param {Object} stepResult - Result from generateConvoySimulationStep
- * @param {boolean} isConnected - Current connection status ref
- * @returns {boolean} True if broadcast was sent, false otherwise
- */
-export function broadcastConvoySimulation(channel, stepResult, isConnected) {
-  if (!channel || !isConnected || !stepResult || !Array.isArray(stepResult.vehicles)) {
-    return false;
-  }
-  stepResult.vehicles.forEach((veh) => {
-    channel.send({
-      type: 'broadcast',
-      event: 'simulation_ping',
-      payload: {
-        user_id: veh.user_id,
-        name: veh.name,
-        latitude: veh.latitude,
-        longitude: veh.longitude,
-        speed_kmh: veh.speed_kmh,
-        heading: veh.heading,
-        is_ghost_mode: Boolean(veh.is_ghost_mode),
-        is_simulated: true,
-        session_id: veh.session_id || stepResult.sessionId || null,
-        step: stepResult.step,
-        recorded_at: veh.recorded_at || new Date().toISOString(),
-      },
-    });
-  });
-  return true;
-}
-
-/**
  * Pure helper to validate and format real device GPS telemetry before emitting.
  * Guarantees that synthetic coordinates can NEVER be sent as real GPS telemetry.
  *
