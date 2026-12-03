@@ -1,0 +1,9 @@
+### trip_lifecycle #5
+-    if end_date is not None and end_date < today:
++    if end_date is not None and end_date <= today:
+### trip_lifecycle #7
+-        return "scheduled"
++        return "XXscheduledXX"
+### trip_lifecycle #11
+-def require_trip_not_ended(trip, *, detail: str = "This trip has ended and is read-only.") -> None:
++def require_trip_not_ended(trip, *, detail: str = "XXThis trip has ended and is read-only.XX") -> None:

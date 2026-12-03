@@ -1,0 +1,87 @@
+{
+  "members": 20,
+  "concurrency": 20,
+  "scenarios": [
+    {
+      "scenario": "GET /trips/ (my trips)",
+      "requests": 400,
+      "success_rate_pct": 100.0,
+      "p50_ms": 69.8,
+      "p95_ms": 113.6,
+      "p99_ms": 165.2,
+      "mean_ms": 73.7,
+      "throughput_rps": 266.0
+    },
+    {
+      "scenario": "GET /trips/{id} (trip details)",
+      "requests": 400,
+      "success_rate_pct": 100.0,
+      "p50_ms": 76.8,
+      "p95_ms": 108.1,
+      "p99_ms": 114.4,
+      "mean_ms": 78.4,
+      "throughput_rps": 250.6
+    },
+    {
+      "scenario": "POST /trips/{id}/telemetry (GPS ping)",
+      "requests": 400,
+      "success_rate_pct": 100.0,
+      "p50_ms": 100.6,
+      "p95_ms": 479.7,
+      "p99_ms": 855.9,
+      "mean_ms": 147.3,
+      "throughput_rps": 131.7
+    },
+    {
+      "scenario": "GET /trips/{id}/convoy/locations",
+      "requests": 400,
+      "success_rate_pct": 100.0,
+      "p50_ms": 196.5,
+      "p95_ms": 274.8,
+      "p99_ms": 308.3,
+      "mean_ms": 197.2,
+      "throughput_rps": 100.5
+    },
+    {
+      "scenario": "GET /trips/{id}/expenses/dashboard (40 expenses)",
+      "requests": 200,
+      "success_rate_pct": 100.0,
+      "p50_ms": 1962.6,
+      "p95_ms": 3285.8,
+      "p99_ms": 3417.3,
+      "mean_ms": 2231.5,
+      "throughput_rps": 8.8
+    },
+    {
+      "scenario": "POST /trips/{id}/collaboration/chat",
+      "requests": 200,
+      "success_rate_pct": 100.0,
+      "p50_ms": 102.8,
+      "p95_ms": 618.2,
+      "p99_ms": 1110.5,
+      "mean_ms": 160.7,
+      "throughput_rps": 112.7
+    }
+  ],
+  "rate_limit": {
+    "pings_sent": 35,
+    "accepted": 10,
+    "rejected_429": 25,
+    "retry_after_header": true
+  },
+  "access_control": {
+    "no_token": 401,
+    "tampered_token": 401,
+    "outsider_trip": 404,
+    "outsider_locations": 403,
+    "outsider_sos": 403
+  },
+  "security_headers": {
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+    "permissions-policy": "geolocation=(), camera=(), microphone=()",
+    "content-security-policy": "MISSING",
+    "cross-origin-opener-policy": "MISSING"
+  }
+}

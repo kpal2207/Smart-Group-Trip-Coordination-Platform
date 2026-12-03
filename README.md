@@ -4,14 +4,15 @@ ConvoySync helps a group plan a trip together and then travel as one: a shared i
 
 IT314 Software Engineering group project. FastAPI + PostgreSQL backend, React + Vite PWA frontend, Supabase for Auth, Realtime and Storage.
 
+The full project documentation (requirements, design, testing reports and slides, each as PDF and Markdown) is in [docs/submission/](docs/submission/); start with [00_README](docs/submission/00_README.md).
+
 | Document | What it covers |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | System overview, data model, auth model, Realtime and Storage design |
-| [docs/deployment.md](docs/deployment.md) | Vercel, Render and Supabase configuration, migrations, health checks |
-| [docs/security.md](docs/security.md) | Access-control model, RLS, secrets, threat notes and known limits |
-| [docs/testing.md](docs/testing.md) | Test suites, how to run them, what they do and do not cover |
-| [docs/design-system.md](docs/design-system.md) | Design tokens, components and the A + C + D design direction |
-| [docs/ERD.md](docs/ERD.md) | Entity-relationship diagram (Sprint 2 baseline) |
+| [01 Software Requirements Specification](docs/submission/01_SRS.pdf) | Scope, functional and non-functional requirements, use cases |
+| [04 System Design](docs/submission/04_System_Design.pdf) | Architecture, deployment, real-time design, security architecture |
+| [06 Database Design](docs/submission/06_Database_Design.pdf) | ER diagrams, schema, integrity rules, row-level security |
+| [08 Unit Testing](docs/submission/08_Unit_Testing.pdf) to [12 Non-Functional Testing](docs/submission/12_NonFunctional_Testing.pdf) | Test suites, coverage, mutation, GUI and non-functional results |
+| [14 UI/UX Design](docs/submission/14_UI_UX_Design.pdf) | Design goals, wireframes, design system, delivered screens |
 
 ## Features
 
@@ -63,7 +64,7 @@ cp .env.example .env            # VITE_API_URL, VITE_SUPABASE_URL, VITE_SUPABASE
 npm run dev                     # http://localhost:5173
 ```
 
-Environment variables are listed in [docs/deployment.md](docs/deployment.md#environment-variables).
+Environment variables are listed, with placeholder values, in `backend/.env.example` and `frontend/.env.example`; deployment is described in [04 System Design](docs/submission/04_System_Design.pdf).
 
 ## Tests
 
@@ -75,7 +76,7 @@ cd frontend && npx playwright test                             # browser user jo
 cd frontend && npm run build                                   # production build + PWA precache
 ```
 
-Details, including what is emulated and what still needs a real Supabase project, are in [docs/testing.md](docs/testing.md).
+Details and results are in the testing reports [08](docs/submission/08_Unit_Testing.pdf) to [12](docs/submission/12_NonFunctional_Testing.pdf).
 
 ## Repository layout
 
@@ -95,7 +96,7 @@ frontend/
   src/utils/        pure, unit-tested logic (realtime, offline cache, geolocation, money, timing…)
   src/styles/       tokens.css (design tokens) + per-area stylesheets
   e2e/              Playwright journeys, responsive/a11y checks, screenshot capture
-docs/               architecture, deployment, security, testing, design system, ERD, SRS
+docs/submission/    final project documents 00-15 (PDF + Markdown), screenshots, test artifacts
 ```
 
 ## Team and workflow

@@ -1,0 +1,21 @@
+### http_hardening #1
+-logger = logging.getLogger("app.errors")
++logger = logging.getLogger("XXapp.errorsXX")
+### http_hardening #9
+-    "Cross-Origin-Resource-Policy": "same-site",
++    "XXCross-Origin-Resource-PolicyXX": "same-site",
+### http_hardening #10
+-    "Cross-Origin-Resource-Policy": "same-site",
++    "Cross-Origin-Resource-Policy": "XXsame-siteXX",
+### http_hardening #11
+-    "Permissions-Policy": "geolocation=(), camera=(), microphone=()",
++    "XXPermissions-PolicyXX": "geolocation=(), camera=(), microphone=()",
+### http_hardening #12
+-    "Permissions-Policy": "geolocation=(), camera=(), microphone=()",
++    "Permissions-Policy": "XXgeolocation=(), camera=(), microphone=()XX",
+### http_hardening #16
+-    @app.middleware("http")
++    @app.middleware("XXhttpXX")
+### http_hardening #21
+-            logger.exception("Unhandled error %s on %s %s", reference, request.method, request.url.path)
++            logger.exception("XXUnhandled error %s on %s %sXX", reference, request.method, request.url.path)

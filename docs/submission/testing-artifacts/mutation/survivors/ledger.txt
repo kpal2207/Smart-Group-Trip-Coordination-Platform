@@ -1,0 +1,168 @@
+### ledger #1
+-        .join(User, TripMember.user_id == User.id)
++        .join(User, TripMember.user_id != User.id)
+### ledger #4
+-    if ledger_currency is None:
++    if ledger_currency is not None:
+### ledger #5
+-        ledger_currency = require_single_ledger_currency(db, trip_id)
++        ledger_currency = None
+### ledger #16
+-            user_totals[exp.payer_id]["total_paid"] += exp.amount
++            user_totals[exp.payer_id]["total_paid"] = exp.amount
+### ledger #20
+-                user_totals[s.user_id]["total_share"] += s.share_amount
++                user_totals[s.user_id]["total_share"] = s.share_amount
+### ledger #45
+-        if net > 0:
++        if net >= 0:
+### ledger #46
+-        if net > 0:
++        if net > 1:
+### ledger #47
+-        elif net < 0:
++        elif net <= 0:
+### ledger #48
+-        elif net < 0:
++        elif net < 1:
+### ledger #50
+-            total_pending_debt += -net
++            total_pending_debt = -net
+### ledger #56
+-    debtors.sort(key=lambda x: x[2], reverse=True)
++    debtors.sort(key=lambda x: x[2], reverse=False)
+### ledger #58
+-    creditors.sort(key=lambda x: x[2], reverse=True)
++    creditors.sort(key=lambda x: None, reverse=True)
+### ledger #59
+-    creditors.sort(key=lambda x: x[2], reverse=True)
++    creditors.sort(key=lambda x: x[2], reverse=False)
+### ledger #63
+-    while d_idx < len(debtors) and c_idx < len(creditors):
++    while d_idx <= len(debtors) and c_idx < len(creditors):
+### ledger #64
+-    while d_idx < len(debtors) and c_idx < len(creditors):
++    while d_idx < len(debtors) and c_idx <= len(creditors):
+### ledger #65
+-    while d_idx < len(debtors) and c_idx < len(creditors):
++    while d_idx < len(debtors) or c_idx < len(creditors):
+### ledger #71
+-        if amount > 0:
++        if amount >= 0:
+### ledger #72
+-        if amount > 0:
++        if amount > 1:
+### ledger #78
+-        debtor[2] -= amount
++        debtor[2] = amount
+### ledger #79
+-        debtor[2] -= amount
++        debtor[2] += amount
+### ledger #81
+-        creditor[2] -= amount
++        creditor[2] = amount
+### ledger #82
+-        creditor[2] -= amount
++        creditor[2] += amount
+### ledger #86
+-            d_idx += 1
++            d_idx = 1
+### ledger #87
+-            d_idx += 1
++            d_idx -= 1
+### ledger #88
+-            d_idx += 1
++            d_idx += 2
+### ledger #90
+-        if creditor[2] == 0:
++        if creditor[2] != 0:
+### ledger #91
+-        if creditor[2] == 0:
++        if creditor[2] == 1:
+### ledger #92
+-            c_idx += 1
++            c_idx = 1
+### ledger #93
+-            c_idx += 1
++            c_idx -= 1
+### ledger #94
+-            c_idx += 1
++            c_idx += 2
+### ledger #98
+-    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
++    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=False)
+### ledger #102
+-            detail="You cannot record a settlement payment to yourself.",
++            detail="XXYou cannot record a settlement payment to yourself.XX",
+### ledger #104
+-            TripMember.user_id == settlement_data.payee_id,
++            TripMember.user_id != settlement_data.payee_id,
+### ledger #107
+-            detail="The payee is not a member of this trip.",
++            detail="XXThe payee is not a member of this trip.XX",
+### ledger #112
+-        trip_state.settled_at = datetime.now(timezone.utc)
++        trip_state.settled_at = None
+### ledger #113
+-        all_members = db.query(TripMember).filter(TripMember.trip_id == trip_id).all()
++        all_members = db.query(TripMember).filter(TripMember.trip_id != trip_id).all()
+### ledger #115
+-                    notification_type="trip_settled",
++                    notification_type="XXtrip_settledXX",
+### ledger #116
+-                    message=f"All balances cleared for trip '{trip.title}'! Settlement is complete and trip is marked finished.",
++                    message=f"XXAll balances cleared for trip '{trip.title}'! Settlement is complete and trip is marked finished.XX",
+### ledger #117
+-                notification_type="settlement_made",
++                notification_type="XXsettlement_madeXX",
+### ledger #118
+-                message=f"{current_user.name} paid you {settlement.currency} {settlement.amount:.2f}. Pending trip balance remaining: {settlement.currency} {pending_balance:.2f}.",
++                message=f"XX{current_user.name} paid you {settlement.currency} {settlement.amount:.2f}. Pending trip balance remaining: {settlement.currency} {pending_balance:.2f}.XX",
+### ledger #141
+-        is_host=(trip.host_id == current_user.id),
++        is_host=(trip.host_id != current_user.id),
+### ledger #142
+-    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=True)
++    trip, _ = get_trip_and_verify_membership(db, trip_id, current_user, for_update=False)
+### ledger #144
+-    require_trip_host(trip, current_user.id, detail="Only the trip host can send payment nudges to members.")
++    require_trip_host(trip, current_user.id, detail="XXOnly the trip host can send payment nudges to members.XX")
+### ledger #145
+-    require_trip_not_ended(trip, detail="This trip has ended. Payment reminders are closed.")
++    require_trip_not_ended(trip, detail="XXThis trip has ended. Payment reminders are closed.XX")
+### ledger #149
+-    if all_cleared or total_pending_debt == 0:
++    if all_cleared or total_pending_debt == 1:
+### ledger #150
+-    if all_cleared or total_pending_debt == 0:
++    if all_cleared and total_pending_debt == 0:
+### ledger #152
+-            "message": "All balances are settled. No members have pending payments to nudge.",
++            "message": "XXAll balances are settled. No members have pending payments to nudge.XX",
+### ledger #155
+-            "nudged_users": [],
++            "XXnudged_usersXX": [],
+### ledger #160
+-            "message": "No members currently owe money. No nudges sent.",
++            "XXmessageXX": "No members currently owe money. No nudges sent.",
+### ledger #161
+-            "message": "No members currently owe money. No nudges sent.",
++            "message": "XXNo members currently owe money. No nudges sent.XX",
+### ledger #162
+-            "nudged_count": 0,
++            "XXnudged_countXX": 0,
+### ledger #163
+-            "nudged_count": 0,
++            "nudged_count": 1,
+### ledger #164
+-            "nudged_users": [],
++            "XXnudged_usersXX": [],
+### ledger #168
+-                f"Reminder from trip host {current_user.name}: You have an outstanding balance "
++                f"XXReminder from trip host {current_user.name}: You have an outstanding balance XX"
+### ledger #169
+-                f"of {ledger_currency} {debt_amount:.2f} for trip '{trip.title}'. Please settle your pending balance."
++                f"XXof {ledger_currency} {debt_amount:.2f} for trip '{trip.title}'. Please settle your pending balance.XX"
+### ledger #172
+-        "message": f"Successfully sent payment nudges to {len(nudged_users)} member(s).",
++        "message": f"XXSuccessfully sent payment nudges to {len(nudged_users)} member(s).XX",
