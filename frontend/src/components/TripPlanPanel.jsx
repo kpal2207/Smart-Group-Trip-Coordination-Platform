@@ -10,6 +10,7 @@ import {
   updateItineraryStop,
 } from '../api/itinerary';
 import { validateLatLngPair } from '../utils/tripRouteUtils';
+import { LocationField } from './LocationPicker';
 import '../styles/itinerary.css';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' });
@@ -54,13 +55,28 @@ export default function TripPlanPanel({
       notes: stop?.notes ?? '',
       kind: stop?.kind ?? 'stop',
       route_details: stop?.route_details ?? '',
+      pin: validateLatLngPair(stop?.latitude, stop?.longitude)
+        ? { latitude: stop.latitude, longitude: stop.longitude, name: stop.location || stop.title }
+        : null,
     });
   };
+
+  // Picking a pin fills an empty Location field with the place's address.
+  const setPin = (picked) => setForm((current) => ({
+    ...current,
+    pin: picked,
+    location: current.location || (picked ? (picked.address || picked.name).slice(0, 200) : current.location),
+  }));
 
   const saveStop = (event) => {
     event.preventDefault();
     const fields = Object.fromEntries(new FormData(event.currentTarget));
-    const payload = { ...fields, local_time: fields.local_time || null };
+    const payload = {
+      ...fields,
+      local_time: fields.local_time || null,
+      latitude: form.pin?.latitude ?? null,
+      longitude: form.pin?.longitude ?? null,
+    };
     change.mutate(() => form.id == null
       ? createItineraryStop(trip.id, payload)
       : updateItineraryStop(trip.id, form.id, payload));
@@ -115,8 +131,18 @@ export default function TripPlanPanel({
             </label>
             <label className="trip-plan-wide">
               Location (optional)
-              <input name="location" defaultValue={form.location} maxLength={200} />
+              <input name="location" value={form.location} maxLength={200}
+                onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))} />
             </label>
+            <div className="trip-plan-wide">
+              <LocationField
+                label="Map pin (optional)"
+                value={form.pin}
+                onChange={setPin}
+                pickerTitle="Pin this stop on the map"
+                emptyText="Not on the map yet — pin it to show it on the planning map and route to it"
+              />
+            </div>
             <label className="trip-plan-wide">
               Notes (optional)
               <textarea name="notes" defaultValue={form.notes} maxLength={2000} rows={3} />

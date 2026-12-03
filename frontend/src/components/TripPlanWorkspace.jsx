@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, Map, MapPin, Navigation } from 'lucide-react';
+import { CalendarDays, Map, MapPin, Maximize2, Minimize2, Navigation } from 'lucide-react';
 import { CircleMarker, MapContainer, Marker, TileLayer, Tooltip, useMap } from 'react-leaflet';
 import { divIcon } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -49,7 +49,8 @@ export default function TripPlanWorkspace({
   trip, user, canEdit, destination, isOfflineReadOnly, cacheTripId,
   onOpenConvoy, onPlanChanged, searchOrigin, searchOriginLabel,
 }) {
-  const [mobileView, setMobileView] = useState('schedule');
+  const [mobileView, setMobileView] = useState('map');
+  const [mapExpanded, setMapExpanded] = useState(false);
   const [chosenDay, setChosenDay] = useState(null);
   const [chosenStop, setChosenStop] = useState(null);
   const [showEstimates, setShowEstimates] = useState(false);
@@ -92,6 +93,7 @@ export default function TripPlanWorkspace({
 
   const highlightRow = (stopId) => {
     setChosenStop(stopId);
+    setMapExpanded(false);
     setMobileView('schedule');
     requestAnimationFrame(() => document.getElementById(`itinerary-stop-${stopId}`)?.scrollIntoView({ block: 'nearest' }));
   };
@@ -107,7 +109,7 @@ export default function TripPlanWorkspace({
   }
 
   return (
-    <div className="trip-planner" data-mobile-view={mobileView}>
+    <div className="trip-planner" data-mobile-view={mobileView} data-map-expanded={mapExpanded}>
       <div className="trip-planner-view-switch" role="group" aria-label="Planner view">
         <button type="button" aria-pressed={mobileView === 'schedule'} onClick={() => setMobileView('schedule')}>
           <CalendarDays size={16} aria-hidden="true" /> Schedule
@@ -145,14 +147,27 @@ export default function TripPlanWorkspace({
           mappedDay={day} onSelectDay={showMapDay}
           onSelectStop={(stop) => showMapDay(stop.stop_date, stop.id)}
         />
+        {(destination || nextStop) && (
+          <div className="trip-planner-destination">
+            <TripMeetingPoint destination={destination} nextStop={nextStop} />
+            {nextStop && <NextStopWeather key={`${nextStop.id}:${nextStop.stop_date}`} tripId={trip.id} userId={userId} stop={nextStop} />}
+          </div>
+        )}
       </div>
       <div className="trip-planner-center">
         <section className="trip-planner-map" aria-labelledby="trip-planner-map-title">
           <div className="trip-planner-map-header">
             <h2 id="trip-planner-map-title">Planning map</h2>
-            <button className="btn btn-secondary btn-sm" type="button" onClick={onOpenConvoy}>
-              <Navigation size={15} aria-hidden="true" /> Live Convoy
-            </button>
+            <div className="trip-planner-map-actions">
+              <button className="btn btn-secondary btn-sm" type="button" onClick={onOpenConvoy}>
+                <Navigation size={15} aria-hidden="true" /> Live Convoy
+              </button>
+              <button className="btn btn-secondary btn-sm trip-planner-expand" type="button" aria-pressed={mapExpanded}
+                onClick={() => setMapExpanded((expanded) => !expanded)}>
+                {mapExpanded ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+                {mapExpanded ? 'Show panels' : 'Expand map'}
+              </button>
+            </div>
             {days.length > 0 && (
               <label className="trip-planner-day-picker">
                 Map day
@@ -186,10 +201,6 @@ export default function TripPlanWorkspace({
             </MapContainer>
           </div>
         </section>
-        <div className="trip-planner-destination">
-          <TripMeetingPoint destination={destination} nextStop={nextStop} />
-          {nextStop && <NextStopWeather key={`${nextStop.id}:${nextStop.stop_date}`} tripId={trip.id} userId={userId} stop={nextStop} />}
-        </div>
       </div>
       <SavedPlacesPanel trip={trip} userId={userId} canEdit={canEdit} searchOrigin={searchOrigin} searchOriginLabel={searchOriginLabel} />
     </div>

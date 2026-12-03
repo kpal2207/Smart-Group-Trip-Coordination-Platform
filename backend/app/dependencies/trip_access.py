@@ -29,14 +29,14 @@ def require_trip_member(
     trip_id: int,
     user_id: int,
     *,
+    for_update: bool = False,
     missing_status: int = status.HTTP_403_FORBIDDEN,
     missing_detail: str = "You must be an active member of this trip.",
 ) -> TripMember:
-    membership = (
-        db.query(TripMember)
-        .filter(TripMember.trip_id == trip_id, TripMember.user_id == user_id)
-        .first()
-    )
+    query = db.query(TripMember).filter(TripMember.trip_id == trip_id, TripMember.user_id == user_id)
+    if for_update:
+        query = query.with_for_update()
+    membership = query.first()
     if membership is None:
         raise HTTPException(status_code=missing_status, detail=missing_detail)
     return membership

@@ -28,6 +28,11 @@ export function tripPhase(trip, now = new Date()) {
   return 'live';
 }
 
+/** The single frontend lifecycle rule (mirrors app.trip_lifecycle on the server). */
+export function isTripEnded(trip, now = new Date()) {
+  return Boolean(trip) && tripPhase(trip, now) === 'ended';
+}
+
 export function daysUntilStart(trip, now = new Date()) {
   const start = utcDay(trip?.start_date);
   return start == null ? null : Math.round((start - todayUtc(now)) / DAY_MS);

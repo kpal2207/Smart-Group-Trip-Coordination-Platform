@@ -198,3 +198,99 @@ def test_host_controls_require_authentication(client, host_control_trip, second_
         f"/trips/{trip_id}/host", json={"new_host_id": second_user.id}
     ).status_code == 401
     assert client.delete(f"/trips/{trip_id}/members/{second_user.id}").status_code == 401
+
+
+def _add_equal_expense(client, trip_id, payer, members, headers, amount=90.0, currency=None):
+    payload = {
+        "title": "Fuel",
+        "amount": amount,
+        "payer_id": payer.id,
+        "split_type": "equal",
+        "member_ids": [member.id for member in members],
+    }
+    if currency:
+        payload["currency"] = currency
+    created = client.post(f"/trips/{trip_id}/expenses", json=payload, headers=headers)
+    assert created.status_code == 201, created.text
+    return created.json()
+
+
+def _member_ids(client, trip_id, headers):
+    response = client.get(f"/trips/{trip_id}/members", headers=headers)
+    assert response.status_code == 200, response.text
+    return [item["user_id"] for item in response.json()]
+
+
+def test_host_cannot_remove_member_who_is_owed_money(
+    client, auth_header, auth_header_second, host_control_trip, second_user, test_user
+):
+    trip_id = host_control_trip["id"]
+    _add_equal_expense(client, trip_id, second_user, [test_user, second_user], auth_header_second)
+
+    response = client.delete(f"/trips/{trip_id}/members/{second_user.id}", headers=auth_header)
+
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert "45.00 owed to them" in detail
+    assert "Settle up before removing them" in detail
+    assert second_user.id in _member_ids(client, trip_id, auth_header)
+
+
+def test_host_cannot_remove_member_who_owes_money(
+    client, auth_header, host_control_trip, second_user, test_user
+):
+    trip_id = host_control_trip["id"]
+    _add_equal_expense(client, trip_id, test_user, [test_user, second_user], auth_header)
+
+    response = client.delete(f"/trips/{trip_id}/members/{second_user.id}", headers=auth_header)
+
+    assert response.status_code == 409, response.text
+    assert "45.00 they owe" in response.json()["detail"]
+    assert second_user.id in _member_ids(client, trip_id, auth_header)
+
+
+def test_host_can_remove_member_after_they_settle_up(
+    client, auth_header, auth_header_second, host_control_trip, second_user, test_user
+):
+    trip_id = host_control_trip["id"]
+    _add_equal_expense(client, trip_id, test_user, [test_user, second_user], auth_header)
+    settled = client.post(
+        f"/trips/{trip_id}/settlements",
+        json={"payee_id": test_user.id, "amount": 45.0},
+        headers=auth_header_second,
+    )
+    assert settled.status_code == 201, settled.text
+
+    response = client.delete(f"/trips/{trip_id}/members/{second_user.id}", headers=auth_header)
+
+    assert response.status_code == 200, response.text
+    assert _member_ids(client, trip_id, auth_header) == [test_user.id]
+
+    dashboard = client.get(f"/trips/{trip_id}/expenses/dashboard", headers=auth_header)
+    assert dashboard.status_code == 200, dashboard.text
+    assert dashboard.json()["all_balances_cleared"] is True
+
+
+def test_removal_check_counts_every_currency(db, test_user, second_user, host_control_trip):
+    from decimal import Decimal
+
+    from app.models.expense import Expense, ExpenseSplit, Settlement
+    from app.services.expense import member_unsettled_balances
+
+    trip_id = host_control_trip["id"]
+    expense = Expense(trip_id=trip_id, payer_id=second_user.id, title="Hotel", amount=Decimal("100.00"), currency="EUR")
+    db.add(expense)
+    db.flush()
+    db.add(ExpenseSplit(expense_id=expense.id, user_id=test_user.id, share_amount=Decimal("100.00")))
+    db.add(Settlement(trip_id=trip_id, payer_id=test_user.id, payee_id=second_user.id, amount=Decimal("40.00"), currency="EUR"))
+    db.add(Settlement(trip_id=trip_id, payer_id=second_user.id, payee_id=test_user.id, amount=Decimal("10.00"), currency="INR"))
+    db.commit()
+
+    assert member_unsettled_balances(db, trip_id, second_user.id) == {
+        "EUR": Decimal("60.00"),
+        "INR": Decimal("10.00"),
+    }
+    assert member_unsettled_balances(db, trip_id, test_user.id) == {
+        "EUR": Decimal("-60.00"),
+        "INR": Decimal("-10.00"),
+    }

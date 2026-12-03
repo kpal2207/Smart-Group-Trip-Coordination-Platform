@@ -7,7 +7,7 @@ import { settleBalance } from '../api/expense';
  * Matches activity diagram:
  *   Members settle balances -> Checks if all balances cleared.
  */
-const SettleUpModal = ({ tripId, members, defaultPayeeId, defaultAmount, isOpen, onClose, onSuccess }) => {
+const SettleUpModal = ({ tripId, currency, members, defaultPayeeId, defaultAmount, isOpen, onClose, onSuccess }) => {
   const [payeeId, setPayeeId] = useState(defaultPayeeId || (members[0]?.user_id || ''));
   const [amount, setAmount] = useState(defaultAmount ? defaultAmount.toString() : '');
   const [notes, setNotes] = useState('');
@@ -35,7 +35,7 @@ const SettleUpModal = ({ tripId, members, defaultPayeeId, defaultAmount, isOpen,
     try {
       await settleBalance(tripId, {
         payee_id: parseInt(payeeId, 10),
-        amount: parsedAmount,
+        amount,
         notes: notes.trim() || null,
       });
       onSuccess();
@@ -80,7 +80,7 @@ const SettleUpModal = ({ tripId, members, defaultPayeeId, defaultAmount, isOpen,
           </div>
 
           <div className="form-group">
-            <label htmlFor="settleAmount">Amount (USD) *</label>
+            <label htmlFor="settleAmount">Amount ({currency}) *</label>
             <input
               id="settleAmount"
               type="number"

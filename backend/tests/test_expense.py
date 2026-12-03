@@ -15,7 +15,7 @@ Verifies every path and decision in the activity diagram:
 """
 
 import pytest
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from fastapi.testclient import TestClient
 
@@ -59,8 +59,8 @@ def test_trip(db, test_users):
     trip = Trip(
         title="Goa Vacation",
         destination="Goa, India",
-        start_date=date(2026, 11, 1),
-        end_date=date(2026, 11, 10),
+        start_date=date.today() - timedelta(days=1),
+        end_date=date.today() + timedelta(days=9),
         host_id=test_users[0].id,
         trip_code="GOA12345",
     )
@@ -281,3 +281,86 @@ class TestSettlementWorkflow:
         assert dash["all_balances_cleared"] is True
         assert float(dash["pending_balance_amount"]) == 0.00
         assert dash["trip_status"] == "settled"
+
+
+class TestEndedTripExpenseLifecycle:
+    """Regression: an ended trip's ledger is read-only except for settlements."""
+
+    @staticmethod
+    def _expense_payload(users, payer):
+        return {
+            "title": "Fuel",
+            "amount": 60.00,
+            "currency": "USD",
+            "payer_id": payer.id,
+            "split_type": "equal",
+            "member_ids": [u.id for u in users],
+        }
+
+    def _record(self, client, trip, users, headers):
+        res = client.post(f"/trips/{trip.id}/expenses", json=self._expense_payload(users, users[0]),
+                          headers=headers[users[0].id])
+        assert res.status_code == 201, res.text
+        return res.json()
+
+    @staticmethod
+    def _end_by_host(db, trip):
+        trip.trip_status = "ended"
+        db.commit()
+
+    @staticmethod
+    def _end_by_schedule(db, trip):
+        trip.start_date = date.today() - timedelta(days=5)
+        trip.end_date = date.today() - timedelta(days=1)
+        db.commit()
+
+    def test_active_trip_reports_active_lifecycle(self, client, test_trip, test_users, auth_headers):
+        res = client.get(f"/trips/{test_trip.id}/expenses/dashboard", headers=auth_headers[test_users[0].id])
+        assert res.status_code == 200
+        assert res.json()["trip_lifecycle_status"] == "active"
+
+    @pytest.mark.parametrize("end_trip", ["_end_by_host", "_end_by_schedule"])
+    def test_ended_trip_rejects_new_expense(self, db, client, test_trip, test_users, auth_headers, end_trip):
+        getattr(self, end_trip)(db, test_trip)
+        res = client.post(f"/trips/{test_trip.id}/expenses",
+                          json=self._expense_payload(test_users, test_users[0]),
+                          headers=auth_headers[test_users[0].id])
+        assert res.status_code == 409
+        assert "ended" in res.json()["detail"].lower()
+        assert db.query(Expense).filter(Expense.trip_id == test_trip.id).count() == 0
+
+        dashboard = client.get(f"/trips/{test_trip.id}/expenses/dashboard",
+                               headers=auth_headers[test_users[1].id])
+        assert dashboard.status_code == 200
+        assert dashboard.json()["trip_lifecycle_status"] == "ended"
+
+    def test_ended_trip_rejects_disputes_and_nudges(self, db, client, test_trip, test_users, auth_headers):
+        expense = self._record(client, test_trip, test_users, auth_headers)
+        self._end_by_host(db, test_trip)
+
+        dispute = client.post(f"/expenses/{expense['id']}/dispute", json={"reason": "I was not there for this"},
+                              headers=auth_headers[test_users[1].id])
+        assert dispute.status_code == 409
+        assert db.query(Dispute).count() == 0
+
+        nudge = client.post(f"/trips/{test_trip.id}/expenses/nudge", headers=auth_headers[test_users[0].id])
+        assert nudge.status_code == 409
+
+    def test_ended_trip_keeps_history_and_allows_settlement(self, db, client, test_trip, test_users, auth_headers):
+        self._record(client, test_trip, test_users, auth_headers)
+        self._end_by_host(db, test_trip)
+
+        dashboard = client.get(f"/trips/{test_trip.id}/expenses/dashboard", headers=auth_headers[test_users[1].id])
+        assert dashboard.status_code == 200
+        body = dashboard.json()
+        assert len(body["expenses"]) == 1
+        assert body["who_owes_whom"]
+
+        settle = client.post(f"/trips/{test_trip.id}/settlements",
+                             json={"payee_id": test_users[0].id, "amount": 20.00},
+                             headers=auth_headers[test_users[1].id])
+        assert settle.status_code == 201, settle.text
+
+        export = client.get(f"/trips/{test_trip.id}/costs/expenses.csv", headers=auth_headers[test_users[1].id])
+        assert export.status_code == 200
+        assert "Fuel" in export.text

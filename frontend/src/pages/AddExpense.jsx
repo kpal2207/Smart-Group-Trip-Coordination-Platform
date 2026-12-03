@@ -13,6 +13,13 @@ import '../styles/expense.css';
  * 3. Submit Expense (Triggers validation)
  * 4. Validate expense Details -> [NO: Display error, Return] -> [YES: Calculate expense shares, Record in trip ledger]
  */
+function toHundredths(value) {
+  const match = /^(\d*)(?:\.(\d{1,2}))?$/.exec(value);
+  if (!match || (!match[1] && !match[2])) return NaN;
+  const units = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+  return Number.isSafeInteger(units) ? units : NaN;
+}
+
 const AddExpense = () => {
   const { tripId } = useParams();
   const navigate = useNavigate();
@@ -87,15 +94,17 @@ const AddExpense = () => {
     setPercentageShares((prev) => ({ ...prev, [userId]: val }));
   };
 
-  const currentCustomTotal = Object.values(customShares).reduce(
-    (acc, val) => acc + (parseFloat(val) || 0),
-    0
+  const amountInCents = toHundredths(amount);
+  const customTotalInCents = Object.values(customShares).reduce(
+    (sum, value) => sum + (value === '' ? 0 : toHundredths(value)),
+    0,
   );
-
-  const currentPercentageTotal = Object.values(percentageShares).reduce(
-    (acc, val) => acc + (parseFloat(val) || 0),
-    0
+  const percentageTotal = Object.values(percentageShares).reduce(
+    (sum, value) => sum + (value === '' ? 0 : toHundredths(value)),
+    0,
   );
+  const currentCustomTotal = customTotalInCents / 100;
+  const currentPercentageTotal = percentageTotal / 100;
 
   // Client-side validation before triggering submit
   const validateForm = () => {
@@ -105,8 +114,8 @@ const AddExpense = () => {
     }
 
     const parsedAmt = parseFloat(amount);
-    if (!parsedAmt || parsedAmt <= 0) {
-      errs.amount = 'Amount must be greater than 0.';
+    if (!Number.isSafeInteger(amountInCents) || amountInCents <= 0) {
+      errs.amount = 'Enter a positive amount with up to two decimal places.';
     }
 
     if (!payerId) {
@@ -118,13 +127,13 @@ const AddExpense = () => {
         errs.members = 'Select at least one member to split the expense with.';
       }
     } else if (splitType === 'custom') {
-      const diff = Math.abs(currentCustomTotal - parsedAmt);
-      if (diff > 0.05) {
+      if (!Number.isSafeInteger(customTotalInCents)) {
+        errs.custom = "Enter custom shares with up to two decimal places.";
+      } else if (customTotalInCents !== amountInCents) {
         errs.custom = `Custom shares sum to ${currentCustomTotal.toFixed(2)}, which must equal ${parsedAmt.toFixed(2)}.`;
       }
     } else if (splitType === 'percentage') {
-      const diff = Math.abs(currentPercentageTotal - 100);
-      if (diff > 0.01) {
+      if (!Number.isSafeInteger(percentageTotal) || percentageTotal !== 10000) {
         errs.percentage = `Percentages sum to ${currentPercentageTotal.toFixed(2)}%, which must equal 100%.`;
       }
       const activeShares = Object.entries(percentageShares).filter(([_, val]) => parseFloat(val) > 0);
@@ -151,7 +160,7 @@ const AddExpense = () => {
     try {
       const payload = {
         title: title.trim(),
-        amount: parseFloat(amount),
+        amount,
         currency: currency.toUpperCase(),
         category,
         description: description.trim() || null,
@@ -164,7 +173,7 @@ const AddExpense = () => {
                 .filter(([_, val]) => parseFloat(val) > 0)
                 .map(([uid, val]) => ({
                   user_id: parseInt(uid, 10),
-                  share_amount: parseFloat(val),
+                  share_amount: val,
                 }))
             : [],
         percentage_splits:
@@ -173,7 +182,7 @@ const AddExpense = () => {
                 .filter(([_, val]) => parseFloat(val) > 0)
                 .map(([uid, val]) => ({
                   user_id: parseInt(uid, 10),
-                  percentage: parseFloat(val),
+                  percentage: val,
                 }))
             : [],
       };
@@ -201,6 +210,20 @@ const AddExpense = () => {
         <div className="loading-container" style={{ height: '300px' }}>
           <div className="spinner"></div>
           <p>Loading trip members...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (ledger?.trip_lifecycle_status === 'ended') {
+    return (
+      <div className="page page--narrow">
+        <div className="empty-state" role="status">
+          <h1 className="empty-state__title">This trip has ended</h1>
+          <p className="empty-state__text">
+            New expenses can’t be added after a trip ends. You can still review balances, settle up and export the ledger.
+          </p>
+          <Link to={`/trips/${tripId}/expenses`} className="btn btn-primary">Back to expenses</Link>
         </div>
       </div>
     );
@@ -402,7 +425,7 @@ const AddExpense = () => {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px', fontSize: '0.85rem' }}>
                 <span>Total Shares: {currentCustomTotal.toFixed(2)}</span>
-                <span style={{ color: Math.abs(currentCustomTotal - (parseFloat(amount) || 0)) < 0.05 ? 'var(--success-color)' : 'var(--error-color)' }}>
+                <span style={{ color: customTotalInCents === amountInCents ? 'var(--success-color)' : 'var(--error-color)' }}>
                   Target: {(parseFloat(amount) || 0).toFixed(2)}
                 </span>
               </div>
@@ -445,7 +468,7 @@ const AddExpense = () => {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '8px', fontSize: '0.85rem' }}>
                 <span>Total: {currentPercentageTotal.toFixed(2)}%</span>
-                <span style={{ color: Math.abs(currentPercentageTotal - 100) < 0.01 ? 'var(--success-color)' : 'var(--error-color)' }}>
+                <span style={{ color: percentageTotal === 10000 ? 'var(--success-color)' : 'var(--error-color)' }}>
                   Target: 100.00%
                 </span>
               </div>
