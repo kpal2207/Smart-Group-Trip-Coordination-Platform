@@ -43,7 +43,7 @@ test('signed-in pages fit the screen and expose names to assistive tech', async 
   test.setTimeout(180_000);
   await signInAs(page, seeded.people.host);
   const id = seeded.trip.id;
-  const paths = ['/home', '/trips', '/trips/create', '/trips/join', `/trips/${id}/expenses`, `/trips/${id}/expenses/add`,
+  const paths = ['/home', '/trips', '/vacay', '/atlas', '/collections', '/journey', '/trips/create', '/trips/join', `/trips/${id}/expenses`, `/trips/${id}/expenses/add`,
     ...tabs.map((tab) => `/trips/${id}?tab=${tab}`)];
   const problems = [];
   for (const path of paths) {

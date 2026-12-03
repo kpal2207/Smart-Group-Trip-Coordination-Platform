@@ -1,3 +1,4 @@
+from app.models.travel_workspace import TravelRecord
 from app.models.user import User
 from app.models.trip import Trip, TripMember, MemberRole
 from app.models.convoy_telemetry import ConvoyTelemetry
@@ -18,6 +19,7 @@ from app.models.costs import TripSpendingCap
 from app.models.journal import TripJournalEntry
 
 __all__ = [
+    "TravelRecord",
     "User",
     "Trip",
     "TripMember",

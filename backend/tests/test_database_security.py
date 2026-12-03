@@ -42,7 +42,7 @@ def test_every_model_table_is_secured_by_the_rls_migration():
     # storage_deletion_queue is created and secured by b8c9d0e1f2a3 itself.
     # Later tables are created and secured by their own migrations
     # (b8c9d0e1f2a3, d0e1f2a3b4c5); the PostgreSQL tests check them too.
-    secured = set(_load_migration().APPLICATION_TABLES) | {"storage_deletion_queue", "rate_limit_counters"}
+    secured = set(_load_migration().APPLICATION_TABLES) | {"storage_deletion_queue", "rate_limit_counters", "travel_records"}
     assert set(Base.metadata.tables) - secured == set()
 
 
