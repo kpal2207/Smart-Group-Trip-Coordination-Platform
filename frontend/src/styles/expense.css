@@ -569,6 +569,21 @@
 }
 
 @media (max-width: 600px) {
+  .expense-header-stats { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 16px; }
+  .stat-card { padding: 14px 16px; }
+  .stat-card-value { font-size: clamp(1.35rem, 7vw, 1.8rem); white-space: normal; overflow-wrap: anywhere; }
+  .expense-dashboard-grid { gap: 16px; }
+  .settlement-banner-complete,
+  .settlement-banner-pending { align-items: flex-start; flex-direction: column; gap: 10px; padding: 14px; }
+  .owes-item { align-items: flex-start; gap: 10px; padding: 10px 12px; }
+  .expense-item-card { min-width: 0; }
+  .expense-card-top { align-items: flex-start; flex-wrap: wrap; gap: 8px; }
+  .expense-card-title { min-width: 0; overflow-wrap: anywhere; }
+  .expense-card-meta { flex-wrap: wrap; }
+  .expense-amount-badge { max-width: 100%; overflow-wrap: anywhere; }
+  .split-pills { flex-wrap: wrap; }
+  .modal-overlay { padding: 12px; align-items: flex-end; }
+  .modal-content { width: 100%; max-width: none; max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 16px 16px 10px 10px; }
   .trip-costs-panel {
     padding: 16px;
   }
@@ -585,4 +600,10 @@
   .trip-costs-cap-form button {
     width: 100%;
   }
+  .trip-costs-header,
+  .trip-cost-currency-heading,
+  .trip-cost-cap-label { align-items: flex-start; gap: 8px; }
+  .trip-costs-export { width: 100%; justify-content: center; min-height: 44px; }
+  .trip-cost-category-list li { align-items: flex-start; }
+  .trip-cost-category-list strong { white-space: normal; overflow-wrap: anywhere; }
 }
